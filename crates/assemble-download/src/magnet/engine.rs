@@ -12,6 +12,9 @@ use std::{net::SocketAddr, num::NonZeroU32, path::PathBuf, sync::Arc};
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
+#[cfg(test)]
+mod idle_tests;
+
 pub(crate) const MAX_FILES: usize = 10_000;
 pub(crate) const MAX_TOTAL: u64 = 1024 * 1024 * 1024 * 1024;
 pub(crate) const MAX_SELECTED: u64 = 100 * 1024 * 1024 * 1024;
@@ -217,17 +220,50 @@ impl Diagnostics {
     pub fn new() -> Self {
         Self(std::time::Instant::now())
     }
-    pub fn observe(&mut self, hosted: bool, stats: &librqbit::TorrentStats) {
+    pub fn observe(
+        &mut self,
+        hosted: bool,
+        stats: &librqbit::TorrentStats,
+        handle: &librqbit::ManagedTorrent,
+    ) {
         if !hosted || self.0.elapsed() < std::time::Duration::from_secs(10) {
             return;
         }
         self.0 = std::time::Instant::now();
         if let Some(live) = &stats.live {
+            let details = handle.live().map(|live| {
+                // 上游接受公开的可反序列化筛选器，但没有导出它的类型路径。
+                live.per_peer_stats_snapshot(
+                    serde_json::from_str(r#"{"state":"all"}"#).expect("fixed peer stats filter"),
+                )
+            });
+            let counters = details.as_ref().into_iter().flat_map(|d| d.peers.values());
+            let payload_peers = counters
+                .clone()
+                .filter(|p| p.counters.fetched_bytes > 0)
+                .count();
+            let attempts: u64 = counters
+                .clone()
+                .map(|p| u64::from(p.counters.connection_attempts))
+                .sum();
+            let errors: u64 = counters.clone().map(|p| u64::from(p.counters.errors)).sum();
+            let tcp_peers = counters
+                .clone()
+                .filter(|p| p.conn_kind.is_some_and(|k| k.to_string() == "tcp"))
+                .count();
+            let utp_peers = counters
+                .filter(|p| p.conn_kind.is_some_and(|k| k.to_string() == "uTP"))
+                .count();
             let peers = &live.snapshot.peer_stats;
             tracing::info!(
                 live_peers = peers.live,
                 connecting_peers = peers.connecting,
                 dead_peers = peers.dead,
+                payload_peers,
+                tcp_peers,
+                utp_peers,
+                connection_attempts = attempts,
+                peer_errors = errors,
                 fetched_bytes = live.snapshot.fetched_bytes,
                 checked_bytes = stats.progress_bytes,
                 uploaded_bytes = stats.uploaded_bytes,
@@ -253,6 +289,9 @@ pub(crate) async fn session(
             addresses=async { tokio::join!(options.network.addresses("dht.transmissionbt.com",6881,false),options.network.addresses("dht.libtorrent.org",25401,false)) }=>[addresses.0.unwrap_or_default(),addresses.1.unwrap_or_default()].into_iter().flatten().map(|a|a.to_string()).collect(),
         }
     };
+    // 对端的正常 keepalive 可间隔两分钟，等待上传槽位时也可能暂时没有入站帧。
+    // 连接建立仍限十秒；会话取消独立于空闲计时，暂停不能等待这三分钟。
+    let idle_timeout = std::time::Duration::from_secs(180);
     Session::new_with_opts(
         folder,
         SessionOptions {
@@ -271,6 +310,15 @@ pub(crate) async fn session(
             fastresume: false,
             cancellation_token: Some(cancel),
             peer_limit: Some(64),
+            connect: Some(librqbit::ConnectionOptions {
+                peer_opts: Some(librqbit::PeerConnectionOptions {
+                    connect_timeout: Some(std::time::Duration::from_secs(10)),
+                    read_write_timeout: Some(idle_timeout),
+                    keep_alive_interval: Some(std::time::Duration::from_secs(30)),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
             disable_local_service_discovery: true,
             allowlist_url: options.discovery.as_ref().map(|d| d.allowlist_url.clone()),
             ratelimits: librqbit::limits::LimitsConfig {

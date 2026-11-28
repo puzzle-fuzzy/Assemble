@@ -644,7 +644,7 @@ impl MagnetManager {
         loop {
             if cancel.is_cancelled() {return Err(DownloadError::Cancelled);}
             let stats=handle.stats();
-            diagnostics.observe(options.discovery.is_some(),&stats);
+            diagnostics.observe(options.discovery.is_some(),&stats,&handle);
             if stats.error.is_some() || matches!(stats.state,TorrentStatsState::Error) {return Err(DownloadError::Network);}
             let phase=if matches!(stats.state,TorrentStatsState::Initializing {..}) {DownloadPhase::Verifying}else{DownloadPhase::Downloading};
             let bytes: u64=record.selected.iter().map(|f|stats.file_progress.get(usize::try_from(f.id).unwrap_or(usize::MAX)).copied().unwrap_or(0).min(f.size)).sum();
