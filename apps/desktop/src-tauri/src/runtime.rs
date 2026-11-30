@@ -15,7 +15,6 @@ use std::time::Duration;
 use assemble_client::{ClientError, RequestOptions};
 use assemble_protocol::device::Device;
 use assemble_protocol::events::Event;
-use assemble_protocol::schedule::Planner;
 use assemble_protocol::sends::Send as SendRecord;
 use futures_util::StreamExt;
 use tauri::{AppHandle, Manager};
@@ -78,8 +77,8 @@ enum Next {
     Offered(SendRecord),
     /// 一次发送的状态变了。
     Updated(SendRecord),
-    /// 服务端给了一份新的日程名单。
-    Planner(Planner),
+    /// 日程有改动；没有修订号的事件内容不能用来覆盖随后读取的名单。
+    PlannerChanged,
     /// 断了，客户端正在重连。
     Reconnecting,
     /// 服务端不再认这台设备的登录。
@@ -99,7 +98,7 @@ fn handle(item: Option<Result<Event, ClientError>>, own_device: Option<&str>) ->
             }
             Event::SendOffered { send } => Next::Offered(send),
             Event::SendUpdated { send } => Next::Updated(send),
-            Event::PlannerChanged { planner } => Next::Planner(planner),
+            Event::PlannerChanged { .. } => Next::PlannerChanged,
             // 服务端认定的自己是另一台设备时，这条流不是我们的：当没连上处理。
             Event::Hello { .. } => Next::Nothing,
         },
@@ -114,12 +113,12 @@ async fn follow_events(app: AppHandle) {
     let state = app.state::<AppState>();
     let mut sessions = state.session_changes();
     loop {
+        if state.lifetime.is_cancelled() {
+            return;
+        }
         // 没登录：等到登录状态变了再说。
         if !state.client.has_bearer() {
-            let still_watched = tokio::select! {
-                () = state.lifetime.cancelled() => return,
-                result = sessions.changed() => result.is_ok(),
-            };
+            let still_watched = wait_session_change(&mut sessions, &state.lifetime).await;
             // 通道被关掉只可能是因为应用在退出。
             if !still_watched {
                 return;
@@ -129,8 +128,15 @@ async fn follow_events(app: AppHandle) {
         // 这一次登录的更替到此为止已经看过了；不然下面会把它当成"又登录了一次"。
         sessions.borrow_and_update();
 
-        let cancel = state.session_cancel();
-        let own_device = state.device_id();
+        let Some(planner_session) = state.planner_session() else {
+            // 恢复凭据之后还要等 /me 与采用会话；此时有 bearer 不代表有可用的本机所属。
+            if !wait_session_change(&mut sessions, &state.lifetime).await {
+                return;
+            }
+            continue;
+        };
+        let cancel = planner_session.cancel.clone();
+        let own_device = Some(planner_session.device_id.clone());
         state.set_stream(StreamState::Connecting);
         let mut stream = state.client.clone().events(cancel.child_token());
         let mut resync = tokio::time::interval(transfers::RESYNC_INTERVAL);
@@ -173,7 +179,7 @@ async fn follow_events(app: AppHandle) {
                         }
                     }
                     Next::Devices(devices) => state.set_devices(devices),
-                    Next::Planner(planner) => planner::arrived(&state, planner),
+                    Next::PlannerChanged => planner::invalidated(&state, &planner_session),
                     Next::Offered(send) => state.offer(&send),
                     Next::Updated(send) => {
                         // 本机已经放弃了这次发送，文件却到了服务端：去撤回，别让对面收到。
@@ -205,6 +211,16 @@ async fn follow_events(app: AppHandle) {
                 _ => {}
             }
         }
+    }
+}
+
+async fn wait_session_change(
+    sessions: &mut tokio::sync::watch::Receiver<u64>,
+    lifetime: &CancellationToken,
+) -> bool {
+    tokio::select! {
+        () = lifetime.cancelled() => false,
+        result = sessions.changed() => result.is_ok(),
     }
 }
 
@@ -241,6 +257,32 @@ mod tests {
     use assemble_protocol::sends::{Direction, SendState};
 
     use super::*;
+
+    #[tokio::test]
+    async fn credentials_without_an_adopted_owner_wait_instead_of_spinning() {
+        let (sessions, mut changes) = tokio::sync::watch::channel(0);
+        let lifetime = CancellationToken::new();
+        let mut waiting = Box::pin(wait_session_change(&mut changes, &lifetime));
+        assert!(futures_util::poll!(waiting.as_mut()).is_pending());
+        sessions.send_replace(1);
+        assert!(waiting.await);
+        lifetime.cancel();
+        assert!(!wait_session_change(&mut changes, &lifetime).await);
+    }
+
+    #[test]
+    fn unversioned_planner_events_are_only_invalidation_signals() {
+        let planner = assemble_protocol::schedule::Planner {
+            navigation: Vec::new(),
+            schedules: Vec::new(),
+            reminders: Vec::new(),
+            notifications: Vec::new(),
+        };
+        assert_eq!(
+            handle(Some(Ok(Event::PlannerChanged { planner })), Some("me")),
+            Next::PlannerChanged
+        );
+    }
 
     fn device(id: &str, online: bool) -> Device {
         Device {

@@ -19,11 +19,15 @@ Assemble 是一个全新的、自带服务端的项目，用来完全替换 jarv
 | 发起发送的入口：菜单栏"发送文件…"、拖进窗口、带着文件启动、Windows 右键菜单                   | 都已实现；Windows 右键菜单只在打包后的 Windows 运行里登记                                                                                                                                                                | 带着文件启动在 macOS 上验过未登录；Windows 经典右键菜单已核对，2026-11-27 用户确认右键发送到另一台 Mac 成功；拖放未验                                                                     |
 | 开机启动开关、右键菜单开关                                                                    | 已实现，只在打包后的运行里提供                                                                                                                                                                                           | 界面测试                                                                                                                                                                                  |
 | 日程规划                                                                                      | 日程、提醒、到点通知：服务端与桌面端都已实现（主窗口里的"日程"卡片、托盘里的"新建提醒…"、点通知定位到那一条）。手机上的提醒还没有做（[决策 0003](docs/decisions/0003-schedule-first-batch-and-conversational-entry.md)） | 自动化测试；服务端的调度与推送在真实运行里核对过。2026-11-26 助手经工具建出第一条真实日程；桌面上的提醒还没有等到过一次                                                                   |
-| 对话入口 `assemble-mcp`：让 Codex、ZCode 经 MCP 管理日程与提醒                                | 源码提供三十个具名工具：日程、提醒、通知标已读、私人备忘录、本机下载、远程电脑名单，以及云盘预览、目录组织与回收站读取和恢复；N2/N3 工具尚未发布                                                                         | 自动化测试（对着真实服务端）；2026-11-26 真人登录走通，并经工具建出一条日程。在 ZCode 里由它自己调工具仍待真人验收                                                                        |
+| 对话入口 `assemble-mcp`：让 Codex、ZCode 经 MCP 管理日程与提醒                                | 源码提供三十二个具名工具：日程、提醒（含按标识读取完整历史记录）、通知标已读、私人备忘录、本机下载、远程电脑名单，以及云盘预览、目录组织与回收站读取和恢复；N2/N3 工具尚未发布                                           | 自动化测试（对着真实服务端）；2026-11-26 真人登录走通，并经工具建出一条日程。在 ZCode 里由它自己调工具仍待真人验收                                                                        |
 | 持续集成                                                                                      | 仓库公开；每次推送在 macOS 与 Windows 上各跑一遍验证、构建服务端镜像；打标签或手动触发出安装包                                                                                                                           | 两个平台的验证都全绿过，两个平台的安装包都构建成功过                                                                                                                                      |
 | 部署到服务器                                                                                  | **已上线**：<https://as.yxswy.com>，Docker Compose 加 nginx；2026-11-25 已上线日程、公开邮箱验证注册与 GitHub 登录入口                                                                                                   | 正式升级与 SMTP 真发送已核对；账号按用户要求清空重来后，本人 2026-11-25 用 GitHub 注册并在两台电脑上登录                                                                                  |
 
 哪些还没有在真实运行里验证过，逐条列在[运行手册](docs/runbooks/verify-macos-launch.md)的"还没有做过的"一节。
+
+桌面日程卡片新增本次登录的名单更新时间、同步中状态与失败重试。失败保留旧名单，写入成功后的刷新错误不会诱导重复新建；观察状态不代表通知已经显示。候选及隔离验证范围见 [R2.1 实施记录](docs/reports/2026-11-30-desktop-planner-sync.md)，尚未发布。
+
+日程与提醒新增按标识读取完整记录的接口和 MCP 工具；近期名单之外的历史记录仍可读取，版本冲突后回读真实最新内容，不自动重试覆盖。候选范围见 [Q1 实施记录](docs/reports/2026-11-30-planner-resource-reads.md)，尚未发布。
 
 网络文件下载支持本机 M3U8、抖音单视频、磁力链及 Chrome 开发插件入口。视频需要本机 FFmpeg/ffprobe；磁力需要登录，由服务器解析和下载，再经 HTTPS 校验保存到 Mac，支持文件选择、暂停续传与重启后手动继续。每任务服务器上传限 256 KiB/秒、完成即停，客户端无需设置直连。使用和验证范围见[网络下载说明](docs/runbooks/network-downloads.md)、[决策 0019](docs/decisions/0019-hosted-magnet-downloads.md)与[插件说明](apps/browser-extension/README.md)。
 
@@ -74,9 +78,13 @@ bun run media:dev    # 影视展示站开发页面：127.0.0.1:1422/movies/，�
 bun run releases:dev # 产品下载页开发页面：127.0.0.1:1423/download/，复用本地服务端
 bun run mcp          # 构建给助手用的入口 target/release/assemble-mcp，连正式服务
 bun run build        # 打包桌面端安装包，版本是 0.1.<提交数>；macOS 上构建完接着用本地证书签名
+bun run release:check # 检查同一提交的三条 CI 与 Windows 包回执；不构建、不签名、不连接 SSH
+bun run release:ledger # 查看本机版本账本；发布、设备安装与未知状态分别记录
 bun run release:publish # 只在发布用的那台 Mac 上：取 Windows 安装包、构建并签名、送到服务器校验；加 --apply 才发布
 bun run sign:mac     # macOS 上用本地自签证书给刚构建的程序签名；build、mcp、browser:host 构建完会自动接着做
 ```
+
+桌面发布先用独立预检核对三条 CI、服务来源和实际包摘要，规则与账本范围见[发布预检手册](docs/runbooks/release-preflight.md)。服务器发布成功与设备安装成功分别记录，未采集的实际版本保持未知。
 
 `bun run acceptance` 启动前先按[账户配置手册](docs/runbooks/email-and-github.md)设置本机 SMTP；第一次运行时让你给本机账户 `dev` 设一个密码，再由本人在浏览器里补绑、验证邮箱，然后启动桌面应用；要你亲手做的只有三件：在应用里登录、往回发一个文件、从菜单栏退出。其余的——起服务端、让一台叫"工作电脑"的替身设备发文件、核对落盘的摘要与回执——都由它做。用完 `bun run acceptance stop` 收摊。只起其中一样、或者主流程之外的不顺利情况怎么试，见[运行手册](docs/runbooks/verify-macos-launch.md)。
 

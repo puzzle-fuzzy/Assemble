@@ -743,6 +743,32 @@ impl Client {
         self.call_json(Call::get("/v1/planner"), options).await
     }
 
+    /// 按标识读取完整日程，不受当前工作名单的时间与条数裁剪影响。
+    pub async fn schedule(
+        &self,
+        id: &str,
+        options: &RequestOptions<'_>,
+    ) -> Result<Schedule, ClientError> {
+        self.call_json(
+            Call::get(&format!("/v1/schedules/{}", id_segment(id)?)),
+            options,
+        )
+        .await
+    }
+
+    /// 按标识读取完整提醒，不推进到点状态或修改通知。
+    pub async fn reminder(
+        &self,
+        id: &str,
+        options: &RequestOptions<'_>,
+    ) -> Result<Reminder, ClientError> {
+        self.call_json(
+            Call::get(&format!("/v1/reminders/{}", id_segment(id)?)),
+            options,
+        )
+        .await
+    }
+
     /// 按所属记录重新授权导航，不接受调用者提供的目标 URL。
     pub async fn record_locations(
         &self,

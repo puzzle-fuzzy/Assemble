@@ -28,6 +28,8 @@
     "icons": "bun scripts/release/generate-icons.ts",
     "sign:mac": "bun scripts/release/sign-mac.ts",
     "release:publish": "bun scripts/release/publish.ts",
+    "release:check": "bun scripts/release/check.ts",
+    "release:ledger": "bun scripts/release/ledger.ts",
     "rust:fmt": "cargo fmt --all -- --check",
     "rust:fmt:write": "cargo fmt --all",
     "rust:clippy": "cargo clippy --workspace --all-targets -- -D warnings",

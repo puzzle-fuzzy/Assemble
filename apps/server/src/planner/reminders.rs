@@ -78,6 +78,17 @@ pub async fn load(
         .ok_or_else(ApiError::not_found)
 }
 
+/// `GET /v1/reminders/{id}`：按所属账户读取完整记录，不因到点、办完或离开工作名单而隐藏。
+pub async fn get(
+    State(state): State<Shared>,
+    identity: Identity,
+    Path(id): Path<String>,
+) -> Result<Json<Reminder>, ApiError> {
+    Ok(Json(
+        load(&state.pool, &identity.account_id, &id).await?.view(),
+    ))
+}
+
 /// `POST /v1/reminders`：新建一条提醒。带了 `Idempotency-Key` 而且这个键用过，拿回原来那一条。
 pub async fn create(
     State(state): State<Shared>,

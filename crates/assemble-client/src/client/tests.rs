@@ -29,6 +29,102 @@ use assemble_protocol::primitives::Platform;
 use assemble_protocol::sends::{Direction, FailReason, SendState};
 
 #[tokio::test]
+async fn planner_resources_get_full_records_with_bearer_and_without_a_body() {
+    let schedule = json!({
+        "id": "schedule-501", "version": 12, "status": "cancelled",
+        "createdBy": "另一台设备", "createdAt": "2025-01-01T00:00:00.000Z",
+        "updatedAt": "2025-01-02T00:00:00.000Z", "title": "旧日程",
+        "startAt": "2025-01-03T00:00:00.000Z", "endAt": "2025-01-03T01:00:00.000Z",
+        "repeat": "weekly", "repeatUntil": "2025-02-03T00:00:00.000Z",
+        "remindBefore": 30, "notes": "完整备注",
+        "location": {"label": "车站", "address": "杭州站"}
+    });
+    let reminder = json!({
+        "id": "reminder-501", "version": 9, "status": "dismissed",
+        "createdBy": "助手", "createdAt": "2025-01-01T00:00:00.000Z",
+        "updatedAt": "2025-01-02T00:00:00.000Z", "title": "旧提醒",
+        "dueAt": "2025-01-03T00:00:00.000Z", "notes": "已处理的内容"
+    });
+    let expected_schedule = schedule.clone();
+    let expected_reminder = reminder.clone();
+    let server = Server::start(with(move |request| match request.path.as_str() {
+        "/v1/schedules/schedule-501" => json_response(StatusCode::OK, schedule.clone()),
+        "/v1/reminders/reminder-501" => json_response(StatusCode::OK, reminder.clone()),
+        _ => panic!("unexpected resource path"),
+    }))
+    .await;
+    let client = server.client();
+    client.set_bearer(Some(SecretString::new("fixture-resource-token")));
+    let cancel = CancellationToken::new();
+    let options = RequestOptions::new(&cancel);
+    let schedule = client.schedule("schedule-501", &options).await.unwrap();
+    let reminder = client.reminder("reminder-501", &options).await.unwrap();
+    assert_eq!(serde_json::to_value(schedule).unwrap(), expected_schedule);
+    assert_eq!(serde_json::to_value(reminder).unwrap(), expected_reminder);
+    let requests = server.requests(2).await;
+    for request in requests {
+        assert_eq!(request.method, Method::GET);
+        assert!(request.query.is_empty());
+        assert!(request.body.is_empty());
+        assert_eq!(
+            request.header("authorization"),
+            Some("Bearer fixture-resource-token")
+        );
+    }
+}
+
+#[tokio::test]
+async fn planner_resource_gets_reject_bad_ids_and_cancellation_without_requests() {
+    let server = Server::start(instant(StatusCode::OK, json!({}))).await;
+    let client = server.client();
+    let cancel = CancellationToken::new();
+    let options = RequestOptions::new(&cancel);
+    for bad_id in ["", ".", "..", "a/b", "a?b", "a#b", "a%2fb", "a b", "a\nb"] {
+        assert_eq!(
+            client.schedule(bad_id, &options).await.unwrap_err(),
+            ClientError::InvalidRequest
+        );
+        assert_eq!(
+            client.reminder(bad_id, &options).await.unwrap_err(),
+            ClientError::InvalidRequest
+        );
+    }
+    cancel.cancel();
+    assert_eq!(
+        client.schedule("saved-id", &options).await.unwrap_err(),
+        ClientError::Cancelled
+    );
+    assert_eq!(
+        client.reminder("saved-id", &options).await.unwrap_err(),
+        ClientError::Cancelled
+    );
+    assert_eq!(server.received(), 0);
+}
+
+#[tokio::test]
+async fn planner_resource_not_found_preserves_the_http_error_without_falling_back() {
+    let server = Server::start(instant(
+        StatusCode::NOT_FOUND,
+        json!({"error": {"code": "NOT_FOUND"}}),
+    ))
+    .await;
+    let client = server.client();
+    client.set_bearer(Some(SecretString::new("fixture-resource-token")));
+    let cancel = CancellationToken::new();
+    let options = RequestOptions::new(&cancel);
+    for error in [
+        client.schedule("gone", &options).await.unwrap_err(),
+        client.reminder("gone", &options).await.unwrap_err(),
+    ] {
+        assert!(matches!(error, ClientError::Http { status: 404, .. }));
+    }
+    let requests = server.requests(2).await;
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0].path, "/v1/schedules/gone");
+    assert_eq!(requests[1].path, "/v1/reminders/gone");
+}
+
+#[tokio::test]
 async fn resumable_capability_only_falls_back_for_explicit_not_found() {
     for status in [
         StatusCode::NOT_FOUND,

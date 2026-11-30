@@ -8,7 +8,7 @@ final class StubServer: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var answer: (@Sendable (String, Data?) -> Reply)?
     nonisolated(unsafe) static var paths: [String] = []
 
-    struct Reply {
+    struct Reply: Sendable {
         var status = 200
         var body = Data()
         var headers: [String: String] = [:]
@@ -67,20 +67,21 @@ final class Clock: @unchecked Sendable {
 
 /// 记下每一次排布的"系统通知"。
 final class FakeScheduler: NotificationScheduling, @unchecked Sendable {
-    var authorization: UNAuthorizationStatus = .authorized
+    var authorization: NotificationAuthorization = .authorized
     var scheduled: [String: (fireAt: Int64, body: String)] = [:]
     var presented: [String] = []
     var removed: [String] = []
     var removeAllCalls = 0
 
-    func status() async -> UNAuthorizationStatus { authorization }
-    func requestAuthorization() async -> Bool {
+    func settings() async -> NotificationSettingsState {
+        NotificationSettingsState(authorization: authorization)
+    }
+    func requestAuthorization() async throws {
         authorization = .authorized
-        return true
     }
 
-    func pending() async -> [String: Int64] {
-        scheduled.mapValues(\.fireAt)
+    func pending() async -> [PendingSystemNotification] {
+        scheduled.map { PendingSystemNotification(id: $0.key, nextTriggerAt: $0.value.fireAt) }
     }
 
     func schedule(_ notification: PlannedNotification, body: String) async throws {
@@ -190,13 +191,14 @@ struct AppModelTests {
         #expect(StubServer.paths.contains("/v1/pairing/claim"))
         #expect(model.phase == .signedOut, "本人点了允许之前不登录")
 
-        // 等它自己问出结果。
-        waited = 0
-        while model.phase != .signedIn, waited < 400 {
+        // 登录先成立，首次权限核查与名单读取随后异步完成；等真实应用名单，不能只等登录阶段。
+        let deadline = ContinuousClock.now.advanced(by: .seconds(8))
+        while (model.phase != .signedIn || model.plannerSync.lastAppliedAt == nil
+            || model.plannerSync.refreshing || model.notificationsRefreshing), ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(20))
-            waited += 1
         }
         #expect(model.phase == .signedIn)
+        #expect(model.plannerSync.lastAppliedAt != nil && model.plannerSync.lastError == nil)
         #expect(model.pairing == .idle)
         #expect(model.account?.username == "alex")
         #expect(try store.load()?.token == String(repeating: "t", count: 43))

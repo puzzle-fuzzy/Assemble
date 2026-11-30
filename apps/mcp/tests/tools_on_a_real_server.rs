@@ -487,8 +487,12 @@ async fn a_stale_version_is_reported_with_what_the_schedule_looks_like_now() {
         .unwrap_err();
     match stale {
         Failure::ChangedElsewhere(current) => {
-            assert!(current.contains(&format!("火车 [id {id} v2]")), "{current}");
-            assert!(current.contains("带身份证"), "{current}");
+            let current: assemble_protocol::schedule::Schedule =
+                serde_json::from_str(&current).unwrap();
+            assert_eq!(current.id, id);
+            assert_eq!(current.version, 2);
+            assert_eq!(current.status, ScheduleStatus::Upcoming);
+            assert_eq!(current.content.notes.as_deref(), Some("带身份证"));
         }
         other => panic!("expected a version conflict, got {other:?}"),
     }

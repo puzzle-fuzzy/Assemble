@@ -1432,8 +1432,8 @@ fn submission_key() -> String {
 }
 
 /// 改动之后以服务端的名单为准。事件流会推一份过来，但万一它正断着，这里再拉一次。
-async fn settle_planner(state: &AppState) {
-    if let Err(error) = crate::planner::refresh(state, &state.lifetime).await {
+async fn settle_planner<R: tauri::Runtime>(state: &AppState<R>, session: &crate::planner::Session) {
+    if let Err(error) = crate::planner::refresh_after_change(state, session).await {
         tracing::debug!(%error, "the planner could not be listed after a change");
     }
 }
@@ -1457,12 +1457,15 @@ fn planner_error(error: &assemble_client::ClientError) -> CommandError {
     }
 }
 
-async fn planner_change<T>(
-    state: &AppState,
+pub(crate) async fn planner_change<T, R: tauri::Runtime>(
+    state: &AppState<R>,
     action: impl std::future::Future<Output = Result<T, assemble_client::ClientError>>,
 ) -> Result<crate::state::Snapshot, CommandError> {
+    let session = state
+        .planner_session()
+        .ok_or_else(|| CommandError::from(&assemble_client::ClientError::Cancelled))?;
     action.await.map_err(|error| planner_error(&error))?;
-    settle_planner(state).await;
+    settle_planner(state, &session).await;
     Ok(state.snapshot())
 }
 

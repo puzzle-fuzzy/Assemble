@@ -14,7 +14,7 @@ use axum::http::header;
 use axum::http::header::HeaderValue;
 use axum::http::{Method, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, patch, post, put};
+use axum::routing::{get, patch, post};
 use serde::de::DeserializeOwned;
 use sqlx::SqlitePool;
 use tokio::net::TcpListener;
@@ -26,6 +26,7 @@ use crate::blobs::BlobStore;
 use crate::config::Config;
 use crate::error::ApiError;
 use crate::events::{Hub, stream};
+use crate::planner::{reminders, schedules};
 use crate::presence::Presence;
 use crate::web::LoginThrottle;
 
@@ -189,11 +190,8 @@ pub fn router(state: Shared) -> Router {
         .merge(drive_file_routes())
         // 日程规划：日程、提醒与通知。改动带着版本号，新建可以带幂等键。
         .route("/v1/planner", get(crate::planner::planner))
+        .merge(planner_resource_routes())
         .route("/v1/schedules", post(crate::planner::schedules::create))
-        .route(
-            "/v1/schedules/{id}",
-            put(crate::planner::schedules::update).delete(crate::planner::schedules::remove),
-        )
         .route(
             "/v1/schedules/{id}/complete",
             post(crate::planner::schedules::complete),
@@ -207,10 +205,6 @@ pub fn router(state: Shared) -> Router {
             post(crate::planner::schedules::reopen),
         )
         .route("/v1/reminders", post(crate::planner::reminders::create))
-        .route(
-            "/v1/reminders/{id}",
-            put(crate::planner::reminders::update).delete(crate::planner::reminders::remove),
-        )
         .route(
             "/v1/reminders/{id}/dismiss",
             post(crate::planner::reminders::dismiss),
@@ -229,6 +223,22 @@ pub fn router(state: Shared) -> Router {
         )
         .layer(DefaultBodyLimit::max(upload_limit()))
         .with_state(state)
+}
+
+fn planner_resource_routes() -> Router<Shared> {
+    Router::new()
+        .route(
+            "/v1/schedules/{id}",
+            get(schedules::get)
+                .put(schedules::update)
+                .delete(schedules::remove),
+        )
+        .route(
+            "/v1/reminders/{id}",
+            get(reminders::get)
+                .put(reminders::update)
+                .delete(reminders::remove),
+        )
 }
 
 /// 解析一个 JSON 正文。不合法的正文按"请求不合法"回答，不回显内容。

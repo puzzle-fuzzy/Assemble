@@ -4,11 +4,11 @@ import UserNotifications
 
 /// 系统通知在本应用里的用法。正式运行是 `UNUserNotificationCenter`，测试给一个替身。
 protocol NotificationScheduling: Sendable {
-    func status() async -> UNAuthorizationStatus
-    /// 第一次会问用户；已经拒绝过的不再问，直接回 `false`。
-    func requestAuthorization() async -> Bool
-    /// 已经排着的通知：标识到它该响的时刻。
-    func pending() async -> [String: Int64]
+    func settings() async -> NotificationSettingsState
+    /// 是否询问由模型决定；系统错误不冒充用户拒绝，申请后重新读设置。
+    func requestAuthorization() async throws
+    /// 保留系统里的全部请求；不能确定时刻的也占用待发名额。
+    func pending() async -> [PendingSystemNotification]
     /// 排一条到点才响的。
     func schedule(_ notification: PlannedNotification, body: String) async throws
     /// 现在就响一条。
@@ -23,31 +23,59 @@ struct SystemNotificationScheduler: NotificationScheduling {
         UNUserNotificationCenter.current()
     }
 
-    func status() async -> UNAuthorizationStatus {
-        await center.notificationSettings().authorizationStatus
+    func settings() async -> NotificationSettingsState {
+        let settings = await center.notificationSettings()
+        return NotificationSettingsState(
+            authorization: Self.authorization(settings.authorizationStatus),
+            alert: Self.feature(settings.alertSetting),
+            sound: Self.feature(settings.soundSetting),
+            scheduledDelivery: Self.feature(settings.scheduledDeliverySetting)
+        )
     }
 
-    func requestAuthorization() async -> Bool {
-        (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+    func requestAuthorization() async throws {
+        _ = try await center.requestAuthorization(options: [.alert, .sound, .badge])
     }
 
-    func pending() async -> [String: Int64] {
-        var result: [String: Int64] = [:]
-        for request in await center.pendingNotificationRequests() {
-            guard let trigger = request.trigger else { continue }
-            let date: Date?
-            if let calendar = trigger as? UNCalendarNotificationTrigger {
-                date = calendar.nextTriggerDate()
-            } else if let interval = trigger as? UNTimeIntervalNotificationTrigger {
-                date = interval.nextTriggerDate()
-            } else {
-                date = nil
-            }
-            if let date {
-                result[request.identifier] = Int64(date.timeIntervalSince1970 * 1000)
-            }
+    func pending() async -> [PendingSystemNotification] {
+        await center.pendingNotificationRequests().map(Self.pending)
+    }
+
+    static func authorization(_ status: UNAuthorizationStatus) -> NotificationAuthorization {
+        switch status {
+        case .notDetermined: .notDetermined
+        case .denied: .denied
+        case .authorized: .authorized
+        case .provisional: .provisional
+        case .ephemeral: .ephemeral
+        @unknown default: .unknown
         }
-        return result
+    }
+
+    static func feature(_ setting: UNNotificationSetting) -> NotificationFeatureSetting {
+        switch setting {
+        case .enabled: .enabled
+        case .disabled: .disabled
+        case .notSupported: .notSupported
+        @unknown default: .unknown
+        }
+    }
+
+    static func pending(_ request: UNNotificationRequest) -> PendingSystemNotification {
+        let date: Date?
+        switch request.trigger {
+        case let calendar as UNCalendarNotificationTrigger:
+            date = calendar.nextTriggerDate()
+        case let interval as UNTimeIntervalNotificationTrigger:
+            date = interval.nextTriggerDate()
+        default:
+            date = nil
+        }
+        return PendingSystemNotification(
+            id: request.identifier,
+            nextTriggerAt: date.map { Int64($0.timeIntervalSince1970 * 1000) },
+            repeats: request.trigger?.repeats ?? false
+        )
     }
 
     func schedule(_ notification: PlannedNotification, body: String) async throws {

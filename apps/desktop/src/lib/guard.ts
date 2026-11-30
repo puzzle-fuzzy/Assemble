@@ -14,6 +14,7 @@ import type {
   Location,
   Notice,
   NotificationView,
+  PlannerSync,
   PlannerView,
   Platform,
   ReminderView,
@@ -327,11 +328,27 @@ export function isSessionView(value: unknown): value is SessionView {
 import { isSystemNotifications } from "@assemble/ui/lib/system-notifications";
 import { isDownloadsView } from "./downloads";
 import { isRemoteView } from "./remote";
+import { isSnapshotRevision } from "./snapshot-order";
+
+export function isPlannerSync(value: unknown): value is PlannerSync {
+  return (
+    isRecord(value) &&
+    (value.lastAppliedAt === null ||
+      (typeof value.lastAppliedAt === "string" &&
+        /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/.test(
+          value.lastAppliedAt,
+        ) &&
+        Number.isFinite(Date.parse(value.lastAppliedAt)))) &&
+    typeof value.refreshing === "boolean" &&
+    (value.lastError === null || value.lastError === "fetchFailed")
+  );
+}
 
 export function isSnapshot(value: unknown): value is Snapshot {
   if (!isRecord(value)) return false;
   const service = value.service;
   return (
+    isSnapshotRevision(value.snapshotRevision) &&
     isRecord(service) &&
     isSystemNotifications(value.systemNotifications) &&
     isDownloadsView(value.downloads) &&
@@ -357,6 +374,7 @@ export function isSnapshot(value: unknown): value is Snapshot {
     isLaunchState(value.launchAtLogin) &&
     (value.notice === null || isNotice(value.notice)) &&
     (value.planner === null || isPlannerView(value.planner)) &&
+    isPlannerSync(value.plannerSync) &&
     typeof value.plannerMuted === "boolean" &&
     isUpdateView(value.update)
   );

@@ -11,6 +11,7 @@ import XCTest
 @MainActor
 final class PairingFlowUITests: XCTestCase {
     private var web: WebSide!
+    private var control: PlannerControl!
     private let app = XCUIApplication()
     private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
 
@@ -21,9 +22,19 @@ final class PairingFlowUITests: XCTestCase {
             let environment = ProcessInfo.processInfo.environment
             return environment[name] ?? environment["TEST_RUNNER_\(name)"]
         }
-        let origin = setting("ASSEMBLE_ORIGIN") ?? "http://127.0.0.1:8792"
+        let origin = try XCTUnwrap(setting("ASSEMBLE_ORIGIN"), "the isolated runner must provide ASSEMBLE_ORIGIN")
+        let url = try XCTUnwrap(URL(string: origin))
+        guard url.scheme == "http", url.host == "127.0.0.1", url.port != nil,
+              url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
+              url.path.isEmpty || url.path == "/"
+        else { throw WebSide.Failure(description: "UI acceptance only permits the owned loopback service") }
+        let controlURL = try XCTUnwrap(URL(string: try XCTUnwrap(setting("ASSEMBLE_TEST_CONTROL"))))
+        guard controlURL.scheme == url.scheme, controlURL.host == url.host, controlURL.port == url.port,
+              controlURL.path.hasPrefix("/__assemble_ios_driver/")
+        else { throw WebSide.Failure(description: "the planner fault control must belong to the isolated proxy") }
+        control = PlannerControl(endpoint: controlURL)
         web = WebSide(
-            origin: URL(string: origin)!,
+            origin: url,
             email: setting("ASSEMBLE_EMAIL") ?? "iostest@example.test",
             password: try XCTUnwrap(setting("ASSEMBLE_PASSWORD"), "ASSEMBLE_PASSWORD must reach the test process")
         )
@@ -68,6 +79,10 @@ final class PairingFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["iOS 验收日程"].waitForExistence(timeout: 30), "登录之后名单里要有那条日程")
         keepScreenshot("02-登录之后的名单")
 
+        // 先验同步与排程，再建立即将到点的提醒，避免测试动作吃掉通知的等待窗口。
+        try await verifySyncFailureAndRecovery()
+        try await verifyPendingRequestsAndRelaunch()
+
         // 登录之后再放一条到点的提醒：它得在"打开到点提醒"之后才到点，并且安排在服务端刚查完之后——
         // 这样等测试点开横幅时，名单里它已经被标成"已到点"了。真人多是通知响了一会儿才点，走的就是这条路
         // （提醒一到点、详情就自己关上的毛病，就是这样撞出来的）。
@@ -75,27 +90,13 @@ final class PairingFlowUITests: XCTestCase {
         try await web.createReminder(token: desktop, title: "iOS 验收提醒", dueAt: dueAt)
         XCTAssertTrue(app.staticTexts["iOS 验收提醒"].waitForExistence(timeout: 40), "名单里要有那条提醒")
 
-        // ---- 打开到点提醒（系统会问一次）----
+        // ---- 真实系统回读要包含刚刚建立的到点提醒 ----
         app.buttons["home.account"].tap()
-        let toggle = app.switches["account.reminders"]
-        XCTAssertTrue(toggle.waitForExistence(timeout: 10))
-        // 这一行中间是空的：点右端那颗真的开关。点在行中间不会切换（2026-11-27 试过两回，开关纹丝不动）。
-        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
-        keepScreenshot("02a-点了到点提醒的开关")
-        // 系统问"允许通知吗"的时候替用户点允许；点了之后开关才会变成开。
-        let deadline = Date().addingTimeInterval(30)
-        var turnedOn = false
-        while Date() < deadline && !turnedOn {
-            allowNotificationPermissionIfAsked()
-            turnedOn = Self.isOn(toggle)
-            if !turnedOn {
-                try await Task.sleep(for: .milliseconds(500))
-            }
+        try reveal("account.notifications.pendingCount")
+        try await waitFor("the actual pending system requests include schedule and reminder") {
+            (self.count("account.notifications.pendingCount") ?? 0) >= 2
         }
-        XCTAssertTrue(turnedOn, "打开开关之后它应当是开的（读到的是 \(String(describing: toggle.value))）")
-        // 异步的测试里断言失败不会自己停：后面每一步都依赖这一步，停在这里，别带着失败往下走。
-        guard turnedOn else { throw WebSide.Failure(description: "the reminders switch did not turn on") }
-        keepScreenshot("02b-打开了到点提醒")
+        keepScreenshot("02b-系统里确实排着日程与提醒")
         app.buttons["完成"].tap()
         XCTAssertTrue(app.buttons["home.account"].waitForExistence(timeout: 5))
 
@@ -161,6 +162,167 @@ final class PairingFlowUITests: XCTestCase {
         XCTAssertEqual(reminder["status"] as? String, "dismissed")
     }
 
+    private func verifySyncFailureAndRecovery() async throws {
+        app.buttons["home.account"].tap()
+        try await waitFor("the initial planner success is observable") {
+            self.element("account.sync.lastApplied").exists &&
+                self.element("account.sync.status").label == "名单已取得"
+        }
+        try await control.setMode("hold")
+        try await tapRefresh()
+        try await control.waitUntilHeld()
+        try await waitFor("the actual held planner HTTP request is shown as refreshing") {
+            self.element("account.sync.status").label == "正在同步名单…"
+        }
+        let lastSuccess = try XCTUnwrap(value("account.sync.lastApplied"))
+        XCTAssertFalse(lastSuccess.isEmpty)
+        XCTAssertEqual(value("account.sync.lastApplied"), lastSuccess, "读取中不能把最后成功时间改成开始时间")
+        try await control.setMode("fail")
+        try await waitFor("failed HTTP keeps the prior successful planner") {
+            self.element("account.sync.status").label == "同步失败，保留上次名单"
+        }
+        XCTAssertEqual(value("account.sync.lastApplied"), lastSuccess, "失败不能改写最后成功时间")
+        keepScreenshot("R22-01-真实HTTP失败保留上次成功时间")
+        app.buttons["完成"].tap()
+        XCTAssertTrue(app.staticTexts["iOS 验收日程"].waitForExistence(timeout: 10), "失败后仍保留真实旧名单")
+        XCTAssertTrue(element("home.syncFailure").waitForExistence(timeout: 10))
+
+        try await control.setMode("pass")
+        app.buttons["home.account"].tap()
+        try await tapRefresh()
+        try await waitFor("recovering HTTP clears the planner failure") {
+            self.element("account.sync.status").label == "名单已取得"
+        }
+        XCTAssertNotNil(value("account.sync.lastApplied"))
+        keepScreenshot("R22-02-真实HTTP恢复后同步成功")
+        app.buttons["完成"].tap()
+        try await waitFor("the recovered home view has no stale sync error") {
+            !self.element("home.syncFailure").exists
+        }
+    }
+
+    private func verifyPendingRequestsAndRelaunch() async throws {
+        app.buttons["home.account"].tap()
+        try await setReminders(true)
+        try reveal("account.notifications.pendingCount")
+        try await waitFor("authorized system settings and actual pending readback are shown") {
+            self.value("account.notifications.permission")?.hasPrefix("已允许") == true &&
+                (self.count("account.notifications.pendingCount") ?? 0) >= 1
+        }
+        let latest = try XCTUnwrap(value("account.notifications.pendingLatest"))
+        XCTAssertTrue(latest.contains("年") && latest.contains(":"), "最晚时间是系统回读出的完整日期时间")
+        XCTAssertTrue(element("account.notifications.permissionObserved").exists)
+        XCTAssertTrue(element("account.notifications.pendingObserved").exists)
+        XCTAssertFalse(element("account.notifications.pendingUnknown").exists)
+        try reveal("account.notifications.failed")
+        XCTAssertEqual(count("account.notifications.failed"), 0)
+        keepScreenshot("R22-03-系统权限与实际待发通知")
+
+        try await setReminders(false)
+        try reveal("account.notifications.pendingCount")
+        try await waitFor("turning reminders off actually removes all pending requests") {
+            self.count("account.notifications.pendingCount") == 0
+        }
+        XCTAssertEqual(value("account.notifications.pendingLatest"), "没有待发通知")
+        XCTAssertTrue(value("account.notifications.permission")?.hasPrefix("已允许") == true, "本机开关不冒充系统权限")
+        keepScreenshot("R22-04-关闭后系统待发归零")
+        try await setReminders(true)
+        try reveal("account.notifications.pendingCount")
+        try await waitFor("turning reminders back on restores actual system requests") {
+            (self.count("account.notifications.pendingCount") ?? 0) >= 1
+        }
+        app.buttons["完成"].tap()
+
+        // 同一本次专用模拟器里真的结束并重开；不卸载、不预置登录，检验系统权限与会话持久化。
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.staticTexts["iOS 验收日程"].waitForExistence(timeout: 30), "冷启动用真实保存的合成账户登录恢复名单")
+        app.buttons["home.account"].tap()
+        try reveal("account.notifications.pendingCount")
+        try await waitFor("relaunch preserves granted permission, local preference and actual requests") {
+            Self.isOn(self.app.switches["account.reminders"]) &&
+                self.value("account.notifications.permission")?.hasPrefix("已允许") == true &&
+                (self.count("account.notifications.pendingCount") ?? 0) >= 1 &&
+                self.element("account.sync.status").label == "名单已取得"
+        }
+        keepScreenshot("R22-05-同一隔离设备冷启动恢复")
+        app.buttons["完成"].tap()
+    }
+
+    private func element(_ identifier: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: identifier).firstMatch
+    }
+
+    private func value(_ identifier: String) -> String? {
+        let field = element(identifier)
+        return field.exists ? field.value as? String : nil
+    }
+
+    private func count(_ identifier: String) -> Int? {
+        value(identifier).flatMap { Int($0) }
+    }
+
+    private func reveal(_ identifier: String) throws {
+        let field = element(identifier)
+        for _ in 0..<8 where !field.isHittable { app.swipeUp() }
+        guard field.exists else { throw WebSide.Failure(description: "the account status field is unavailable: \(identifier)") }
+    }
+
+    private func tapRefresh() async throws {
+        let button = app.buttons["account.sync.refresh"]
+        for _ in 0..<8 where !button.isHittable { app.swipeUp() }
+        guard button.isHittable else {
+            throw WebSide.Failure(description: "the account refresh action is not available")
+        }
+        try await waitFor("the account refresh action is enabled") { button.isEnabled }
+        button.tap()
+    }
+
+    private func setReminders(_ enabled: Bool) async throws {
+        // Form 会把屏幕外的虚拟行也报告成 hittable。重新打开账户页回到开头，
+        // 再核对真实窗口内的几何位置，不能照旧行的坐标点到下面的状态区。
+        let done = app.buttons["完成"]
+        guard done.exists else { throw WebSide.Failure(description: "the account sheet is not open") }
+        done.tap()
+        let account = app.buttons["home.account"]
+        try await waitFor("the account sheet is dismissed before reopening") {
+            !done.exists && account.isHittable
+        }
+        account.tap()
+        let toggle = app.switches["account.reminders"]
+        try await waitFor("the reopened account sheet contains the reminders toggle") { toggle.exists }
+        for _ in 0..<8 where !remindersToggleIsInViewport(toggle) { app.swipeDown() }
+        try await waitFor("the reminders toggle is physically visible and enabled") {
+            self.remindersToggleIsInViewport(toggle) && toggle.isHittable && toggle.isEnabled
+        }
+        if Self.isOn(toggle) != enabled {
+            // 行中间是空的：点右端的真实开关。
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        }
+        try await waitFor("the reminders preference is applied", timeout: 30) {
+            if enabled { self.allowNotificationPermissionIfAsked() }
+            return Self.isOn(toggle) == enabled && !self.element("account.notifications.refreshing").exists
+        }
+    }
+
+    private func remindersToggleIsInViewport(_ toggle: XCUIElement) -> Bool {
+        guard toggle.exists else { return false }
+        let window = app.windows.firstMatch.frame
+        let top = max(window.minY, app.navigationBars["账户"].frame.maxY)
+        let viewport = CGRect(x: window.minX, y: top, width: window.width, height: window.maxY - top)
+        let frame = toggle.frame
+        return frame.width > 0 && frame.height > 0 && viewport.contains(frame)
+    }
+
+    private func waitFor(_ description: String, timeout: TimeInterval = 20, _ condition: () -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition(), Date() < deadline { try await Task.sleep(for: .milliseconds(200)) }
+        guard condition() else {
+            XCTFail(description)
+            throw WebSide.Failure(description: description)
+        }
+    }
+
     /// 留一张截图在测试报告里：看完之后可以去核对界面。截的是整块屏幕——
     /// 应用在后台的时候截它自己是黑的。
     private func keepScreenshot(_ name: String) {
@@ -199,6 +361,39 @@ final class PairingFlowUITests: XCTestCase {
                 }
             }
         }
+    }
+}
+
+/// 驱动自己提供的回环故障门；应用与服务端没有测试专属接口。
+final class PlannerControl: @unchecked Sendable {
+    private let endpoint: URL
+    private let session = URLSession(configuration: .ephemeral)
+
+    init(endpoint: URL) { self.endpoint = endpoint }
+
+    func setMode(_ mode: String) async throws {
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["mode": mode])
+        let (_, response) = try await session.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            throw WebSide.Failure(description: "the isolated planner fault gate rejected a mode change")
+        }
+    }
+
+    func waitUntilHeld() async throws {
+        let deadline = Date().addingTimeInterval(15)
+        while Date() < deadline {
+            let (data, response) = try await session.data(from: endpoint)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+                throw WebSide.Failure(description: "the isolated planner fault gate is unavailable")
+            }
+            let state = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+            if (state?["held"] as? Int ?? 0) > 0 { return }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        throw WebSide.Failure(description: "the app made no planner HTTP request to the isolated hold gate")
     }
 }
 

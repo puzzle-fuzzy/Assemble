@@ -306,11 +306,8 @@ describe("日程", () => {
     const view = await renderApp(source, "日程与提醒");
     await settle();
     expect(source.calls).toEqual(["plannerRefresh"]);
-    expect(
-      card(view.host, "日程").querySelector(
-        '[role="status"][aria-label="正在读取日程…"]',
-      ),
-    ).not.toBeNull();
+    expect(text(card(view.host, "日程"))).toContain("尚未同步");
+    expect(text(card(view.host, "日程"))).not.toContain("暂无即将到来的安排");
 
     // 还是没拿到：不重复要。
     await act(async () => {

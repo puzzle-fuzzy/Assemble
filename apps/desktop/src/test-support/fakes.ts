@@ -178,6 +178,7 @@ export function snapshot(overrides: Overrides = {}): Snapshot {
         ? signedIn()
         : { phase: "signedOut" };
   return {
+    snapshotRevision: "0",
     service: service(),
     systemNotifications: { items: [], available: true },
     remote: { sessions: [] },
@@ -204,6 +205,14 @@ export function snapshot(overrides: Overrides = {}): Snapshot {
     notice: null,
     // 登录之后连上服务时，Rust 会把日程名单拿回来。
     planner: phase === "signedIn" ? PLANNER : null,
+    plannerSync: {
+      lastAppliedAt:
+        phase === "signedIn" && rest.planner !== null
+          ? "2026-11-25T01:00:00.000Z"
+          : null,
+      refreshing: false,
+      lastError: null,
+    },
     plannerMuted: false,
     update: UPDATE,
     ...rest,
@@ -240,6 +249,7 @@ export function transfer(overrides: Partial<TransferView> = {}): TransferView {
 
 /** 记录调用、可注入失败的替身桥接。 */
 export class FakeBridge implements Bridge {
+  private revision: bigint;
   driveTrash: import("@assemble/ui/lib/drive-trash").TrashSource = {
     list: async () => {
       throw { code: "NOT_FOUND" };
@@ -325,6 +335,14 @@ export class FakeBridge implements Bridge {
 
   constructor(initial: Snapshot) {
     this.current = initial;
+    this.revision = BigInt(initial.snapshotRevision);
+  }
+
+  private capture(next: Snapshot): Snapshot {
+    if (this.revision === 18_446_744_073_709_551_615n)
+      throw new Error("snapshot revision exhausted");
+    this.revision += 1n;
+    return { ...next, snapshotRevision: this.revision.toString() };
   }
 
   /**
@@ -368,6 +386,7 @@ export class FakeBridge implements Bridge {
   }
 
   snapshot() {
+    this.current = this.capture(this.current);
     return Promise.resolve(this.current);
   }
 
@@ -626,7 +645,7 @@ export class FakeBridge implements Bridge {
 
   /** 模拟 Rust 推来新的状态。 */
   push(next: Snapshot) {
-    this.current = next;
-    for (const listener of this.listeners) listener(next);
+    this.current = this.capture(next);
+    for (const listener of this.listeners) listener(this.current);
   }
 }

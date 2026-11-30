@@ -16,6 +16,8 @@
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildReceiptIdentity, writeBuildReceipt } from "./build-receipt.ts";
+import { targetDirectory } from "./sign-mac.ts";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 
@@ -88,8 +90,22 @@ if (import.meta.main) {
     process.exit(0);
   }
   const forwarded = args[0] === "--" ? args.slice(1) : args;
+  const commit = runGit(["rev-parse", "HEAD"]).trim();
+  const receipt = buildReceiptIdentity({
+    commit,
+    version,
+    environment: process.env,
+    forwarded,
+    platform: process.platform,
+    arch: process.arch,
+  });
   // 界面构建（vite）读的是这个环境变量：配置文件里的版本不是这次真正装进应用的那一个。
-  const environment = { ...process.env, ASSEMBLE_BUILD_VERSION: version };
+  const environment = {
+    ...process.env,
+    ASSEMBLE_BUILD_VERSION: version,
+    ASSEMBLE_BUILD_COMMIT: commit,
+    ...(receipt ? { ASSEMBLE_SERVER_ORIGIN: receipt.serverOrigin } : {}),
+  };
   const build = spawnSync("bun", buildArguments(version, forwarded), {
     cwd: join(root, "apps/desktop"),
     stdio: "inherit",
@@ -103,5 +119,15 @@ if (import.meta.main) {
     stdio: "inherit",
     env: environment,
   });
-  process.exit(sign.status ?? 1);
+  if (sign.status !== 0) process.exit(sign.status ?? 1);
+  if (receipt) {
+    await writeBuildReceipt({
+      ...receipt,
+      directory: join(
+        targetDirectory(),
+        "release/bundle",
+        receipt.platform === "windows-x86_64" ? "nsis" : "dmg",
+      ),
+    });
+  }
 }

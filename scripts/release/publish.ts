@@ -1,55 +1,32 @@
-// 发布桌面端的更新。只在发布用的那台 Mac 上跑：更新签名用的私钥只在那里，Mac 的应用包也要
-// 在那里用本地证书签（换了证书，更新之后系统会再问一次钥匙串，见 scripts/release/stage.ts）。
-//
-//   bun run release:publish             做完前面每一步，送到服务器上只校验，不发布
-//   bun run release:publish --apply     同上，校验通过就发布
-//
-// 它做四件事：取这个提交的 Windows 安装包（只有"安装包"流程出）；对着正式地址构建 Mac 应用
-// 并用本地证书签名；给两个包签名、写发布目录（scripts/release/stage.ts）；交给
-// deploy/push-update.sh。发出去的是提交，不是这台机器上没提交的改动，所以工作树必须干净。
-// 完整步骤见 docs/runbooks/deploy.md。
+// 发布前先核对同一提交的三条 CI 和安装包回执，再构建、签名与发送。
+// release:check 只做独立预检；这里缺省仍送服务器校验，--apply 才发布。
+// 签名私钥始终只留在发布用 Mac，不能由回执或 CI 代替验签。
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { commitCount, versionFor } from "./build-desktop.ts";
 import { PRODUCTION_ORIGIN } from "./build-info.mts";
+import { validateWindowsReceipt } from "./build-receipt.ts";
+import {
+  appendLedger,
+  createLedger,
+  ledgerSummary,
+  type ReleaseLedger,
+} from "./ledger.ts";
+import {
+  assertPreflight,
+  assertSourceUnchanged,
+  collectPreflight,
+  type PreflightReport,
+} from "./preflight.ts";
 import { LOCAL_IDENTITY, targetDirectory } from "./sign-mac.ts";
 import { artifactNames, signingIdentity, stage } from "./stage.ts";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
-
-/** "安装包"流程产出的 Windows 安装包在哪个产物里（.github/workflows/release.yml）。 */
 const WINDOWS_ARTIFACT = "assemble-windows-x64";
 
-export interface InstallerRun {
-  databaseId: number;
-  headBranch: string;
-  headSha: string;
-  event: string;
-  status: string;
-  conclusion: string | null;
-  createdAt: string;
-}
-
-/** "安装包"流程为这个提交跑完并且成功的那一次，几次都成功时取最新的一次。 */
-export function installerRun(
-  runs: InstallerRun[],
-  sha: string,
-): InstallerRun | undefined {
-  return runs
-    .filter(
-      (run) =>
-        run.headSha === sha &&
-        run.status === "completed" &&
-        run.conclusion === "success",
-    )
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
-}
-
-/** 跑一条命令，输出原样透出来；失败了就带着退出码停下。 */
 function exec(
   program: string,
   args: string[],
@@ -60,28 +37,26 @@ function exec(
     env: environment,
     stdio: "inherit",
   });
-  if (result.status !== 0) {
-    throw new Error(`${program} ${args[0]} 没有成（${result.status}）`);
-  }
+  if (result.status !== 0)
+    throw new Error(`${program} ${args[0]} failed (${result.status})`);
 }
 
-/** 跑一条命令，只要它的输出。 */
+/** gh 的错误正文不透出也不进账本，避免把来源或账户诊断混入回执。 */
 function capture(program: string, args: string[]): string {
   const result = spawnSync(program, args, {
     cwd: root,
     encoding: "utf8",
-    stdio: ["ignore", "pipe", "inherit"],
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout: 120_000,
+    maxBuffer: 2 * 1024 * 1024,
+    windowsHide: true,
   });
-  if (result.status !== 0 || typeof result.stdout !== "string") {
-    throw new Error(`${program} ${args.join(" ")} 没有成（${result.status}）`);
-  }
+  if (result.status !== 0 || typeof result.stdout !== "string")
+    throw new Error(`${program} ${args[0]} failed`);
   return result.stdout;
 }
 
-/**
- * 发出去的 Mac 应用包必须是本地那张证书签的，签名还得是完整的。
- * 签名脚本找不到证书时会跳过签名（不算失败），所以这里再认一次。
- */
+/** 本地证书缺失时签名脚本会跳过，所以发布前还要核对身份和完整性。 */
 export function assertLocallySigned(bundle: string): void {
   const identity = signingIdentity(bundle);
   if (identity !== LOCAL_IDENTITY) {
@@ -98,109 +73,227 @@ export function assertLocallySigned(bundle: string): void {
       stdio: ["ignore", "pipe", "pipe"],
     },
   );
-  if (verify.status !== 0) {
-    throw new Error(
-      `${bundle} 的签名不完整：${verify.stderr.toString().trim()}`,
-    );
-  }
+  if (verify.status !== 0) throw new Error(`${bundle} 的签名不完整`);
 }
 
-function main(): void {
-  const apply = process.argv.includes("--apply");
-  const sha = capture("git", ["rev-parse", "HEAD"]).trim();
-  if (capture("git", ["status", "--porcelain"]).trim() !== "") {
-    throw new Error(
-      "工作树里有没提交的改动。发出去的是提交：先提交，或者把它们收起来。",
-    );
-  }
-  const version = versionFor(commitCount((args) => capture("git", args)));
+export interface ReleaseCheckOptions {
+  root?: string;
+  run?: (program: string, args: string[]) => string;
+  inspect?: (root: string) => PreflightReport;
+  save?: (record: ReleaseLedger) => string;
+}
 
-  const runs = JSON.parse(
-    capture("gh", [
-      "run",
-      "list",
-      "--workflow",
-      "release.yml",
-      "--commit",
-      sha,
-      "--limit",
-      "20",
-      "--json",
-      "databaseId,headBranch,headSha,event,status,conclusion,createdAt",
-    ]),
-  ) as InstallerRun[];
-  const installer = installerRun(runs, sha);
-  if (!installer) {
-    throw new Error(
-      `"安装包"流程还没有为 ${sha.slice(0, 7)} 成功地跑完，Windows 的安装包只能从那里来。` +
-        "手动触发它（或者推一个标签），等它绿了再来。",
-    );
-  }
+export interface PreparedRelease {
+  ledger: ReleaseLedger;
+  windows: string;
+  receiptPath: string;
+  close: () => void;
+}
 
-  const download = mkdtempSync(join(tmpdir(), "assemble-release-"));
+/** 独立预检只下载到临时目录，不构建、不签名、不连接 SSH。 */
+export async function checkRelease(
+  options: ReleaseCheckOptions = {},
+): Promise<PreparedRelease> {
+  const checkout = options.root ?? root;
+  const run = options.run ?? capture;
+  const save = options.save ?? appendLedger;
+  const report = options.inspect
+    ? options.inspect(checkout)
+    : collectPreflight({ root: checkout, run });
+  const ledger = createLedger(report);
+  let receiptPath = save(ledger);
+  let download: string | undefined;
   try {
-    console.log(
-      `版本 ${version}（${sha.slice(0, 7)}），Windows 安装包取自运行 ${installer.databaseId}`,
-    );
-    capture("gh", [
+    assertPreflight(report);
+    const installer = report.checks.find(
+      (check) => check.workflow === "release.yml",
+    )?.run;
+    if (!installer) throw new Error("RELEASE_INSTALLER_RUN_MISSING");
+    download = mkdtempSync(join(tmpdir(), "assemble-release-"));
+    run("gh", [
       "run",
       "download",
-      String(installer.databaseId),
+      String(installer.id),
+      "--repo",
+      `github.com/${report.source.repository}`,
       "--name",
       WINDOWS_ARTIFACT,
       "--dir",
       download,
     ]);
-    const windows = join(
-      download,
-      "nsis",
-      artifactNames(version)["windows-x86_64"],
-    );
-    if (!existsSync(windows)) {
-      throw new Error(
-        `产物里没有 ${artifactNames(version)["windows-x86_64"]}：那次运行构建的不是版本 ${version}。`,
-      );
-    }
-
-    // 对着正式地址构建：装出去的应用只认这一个服务，更新清单也在它那里。
-    console.log(`构建 Mac 应用，连 ${PRODUCTION_ORIGIN}`);
-    exec("bun", ["run", "build"], {
-      ...process.env,
-      ASSEMBLE_SERVER_ORIGIN: PRODUCTION_ORIGIN,
-      // 版本由构建脚本自己算；外面要是设了这个变量，发出去的就不是这个提交的版本。
-      ASSEMBLE_BUILD_VERSION: "",
+    const directory = join(download, "nsis");
+    ledger.windowsArtifact = await validateWindowsReceipt(directory, {
+      commit: report.source.commit,
+      version: report.source.version,
+      serverOrigin: PRODUCTION_ORIGIN,
+      runId: installer.id,
+      runAttempt: installer.attempt,
     });
-    const bundle = join(targetDirectory(), "release/bundle/macos/Assemble.app");
-    assertLocallySigned(bundle);
-
-    const out = join(root, "data/local/release", version);
-    rmSync(out, { recursive: true, force: true });
-    const staged = stage({ bundle, windows, out });
-    if (staged.version !== version) {
-      throw new Error(`应用包的版本是 ${staged.version}，该是 ${version}。`);
+    assertSourceUnchanged(checkout, report, run);
+    ledger.phase = "windows_verified";
+    ledger.recordedAt = new Date().toISOString();
+    receiptPath = save(ledger);
+    const directoryToClean = download;
+    return {
+      ledger,
+      windows: join(
+        directory,
+        artifactNames(report.source.version)["windows-x86_64"],
+      ),
+      receiptPath,
+      close: () => rmSync(directoryToClean, { recursive: true, force: true }),
+    };
+  } catch (error) {
+    ledger.phase = "failed";
+    ledger.recordedAt = new Date().toISOString();
+    ledger.failureCode = report.ready
+      ? "INSTALLER_VERIFICATION_FAILED"
+      : "PREFLIGHT_BLOCKED";
+    try {
+      receiptPath = save(ledger);
+    } finally {
+      if (download) rmSync(download, { recursive: true, force: true });
     }
-    exec("deploy/push-update.sh", [
-      staged.directory,
-      ...(apply ? ["--apply"] : []),
-    ]);
-    // 发送成功就清掉；没成的那一次留着，看得出送出去的是什么。
+    const code =
+      error instanceof Error && /^[A-Z_]+$/.test(error.message)
+        ? error.message
+        : "RELEASE_CHECK_BLOCKED";
+    throw new Error(
+      `${code}\n${ledgerSummary(ledger)}\n版本回执：${receiptPath}`,
+    );
+  }
+}
+
+interface PublishOperations {
+  build: () => void;
+  assertSigned: (bundle: string) => void;
+  stage: typeof stage;
+  push: (directory: string, apply: boolean) => void;
+}
+
+/** 发布始终经过同一个预检入口；测试替换副作用，不接触签名钥匙。 */
+export async function publishRelease(
+  apply: boolean,
+  options: ReleaseCheckOptions & { operations?: PublishOperations } = {},
+): Promise<void> {
+  const checkout = options.root ?? root;
+  const run = options.run ?? capture;
+  const save = options.save ?? appendLedger;
+  const prepared = await checkRelease(options);
+  const { ledger, windows } = prepared;
+  const { version, commit } = ledger.preflight.source;
+  const operations: PublishOperations = options.operations ?? {
+    build: () =>
+      exec("bun", ["run", "build"], {
+        ...process.env,
+        ASSEMBLE_SERVER_ORIGIN: PRODUCTION_ORIGIN,
+        ASSEMBLE_BUILD_CHANNEL: "stable",
+        ASSEMBLE_BUILD_COMMIT: commit,
+        ASSEMBLE_BUILD_VERSION: "",
+      }),
+    assertSigned: assertLocallySigned,
+    stage,
+    push: (directory, shouldApply) =>
+      exec("deploy/push-update.sh", [
+        directory,
+        ...(shouldApply ? ["--apply"] : []),
+      ]),
+  };
+  let failureCode = "SOURCE_CHANGED";
+  const recheck = () => {
+    const fresh = options.inspect
+      ? options.inspect(checkout)
+      : collectPreflight({ root: checkout, run });
+    const installer = (report: PreflightReport) =>
+      report.checks.find((check) => check.workflow === "release.yml");
+    const before = installer(ledger.preflight);
+    const after = installer(fresh);
+    // 同一候选提交的新失败也要落进回执，不能只记一个失去上下文的失败阶段。
+    if (fresh.source.commit === commit && fresh.source.version === version)
+      ledger.preflight = fresh;
+    assertPreflight(fresh);
+    if (
+      fresh.source.commit !== commit ||
+      fresh.source.version !== version ||
+      before?.run?.id !== after?.run?.id ||
+      before?.run?.attempt !== after?.run?.attempt ||
+      before?.artifactId !== after?.artifactId
+    ) {
+      throw new Error("RELEASE_EVIDENCE_CHANGED");
+    }
+    ledger.preflight = fresh;
+  };
+  try {
+    assertSourceUnchanged(checkout, ledger.preflight, run);
+    console.log(`构建 Mac 应用 ${version}，连 ${PRODUCTION_ORIGIN}`);
+    failureCode = "MAC_BUILD_FAILED";
+    operations.build();
+    const bundle = join(targetDirectory(), "release/bundle/macos/Assemble.app");
+    operations.assertSigned(bundle);
+    assertSourceUnchanged(checkout, ledger.preflight, run);
+    ledger.phase = "mac_built";
+    ledger.macBuild = { commit, version, serverOrigin: PRODUCTION_ORIGIN };
+    ledger.recordedAt = new Date().toISOString();
+    save(ledger);
+
+    const out = join(checkout, "data/local/release", version);
+    failureCode = "PREFLIGHT_CHANGED";
+    recheck();
     rmSync(out, { recursive: true, force: true });
+    failureCode = "STAGING_FAILED";
+    const staged = operations.stage({ bundle, windows, out });
+    if (staged.version !== version)
+      throw new Error(`应用包的版本是 ${staged.version}，该是 ${version}。`);
+    failureCode = "PREFLIGHT_CHANGED";
+    recheck();
+    assertSourceUnchanged(checkout, ledger.preflight, run);
+    failureCode = "SERVER_ACTION_FAILED";
+    // SSH 失败无法证明服务端没执行；先落盘未知，再发起服务器操作。
+    ledger.serverAction = "outcome_unknown";
+    ledger.serverIntent = apply ? "publish" : "validate";
+    ledger.recordedAt = new Date().toISOString();
+    save(ledger);
+    operations.push(staged.directory, apply);
+    ledger.serverAction = apply
+      ? "publication_succeeded"
+      : "validation_succeeded";
+    ledger.phase = apply ? "published" : "server_validated";
+    ledger.recordedAt = new Date().toISOString();
+    failureCode = "LEDGER_WRITE_FAILED";
+    console.log(`版本回执：${save(ledger)}`);
+    failureCode = "LOCAL_CLEANUP_FAILED";
+    rmSync(out, { recursive: true, force: true });
+  } catch (error) {
+    if (
+      ledger.serverAction !== "publication_succeeded" &&
+      ledger.serverAction !== "validation_succeeded"
+    )
+      ledger.phase = "failed";
+    ledger.failureCode = failureCode;
+    ledger.recordedAt = new Date().toISOString();
+    save(ledger);
+    throw error;
   } finally {
-    rmSync(download, { recursive: true, force: true });
+    prepared.close();
   }
 }
 
 if (import.meta.main) {
   if (process.platform !== "darwin") {
-    console.error(
-      "发布只在 macOS 上做：更新签名用的私钥和本地证书都在那台 Mac 上。",
-    );
+    console.error("发布只在 macOS 上做：更新私钥和本地证书都在发布用 Mac 上。");
     process.exit(2);
   }
   try {
-    main();
+    if (process.argv.slice(2).some((arg) => arg !== "--apply")) {
+      throw new Error(
+        "用法：bun run release:publish [--apply]；独立预检用 release:check。",
+      );
+    }
+    await publishRelease(process.argv.includes("--apply"));
   } catch (error) {
-    console.error(error instanceof Error ? error.message : error);
-    process.exit(1);
+    console.error(
+      error instanceof Error ? error.message : "RELEASE_PUBLISH_FAILED",
+    );
+    process.exitCode = 1;
   }
 }

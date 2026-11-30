@@ -53,6 +53,7 @@ test("认得手机和兜底的平台；只有电脑上的应用能收文件", ()
 });
 
 const VALID: Snapshot = {
+  snapshotRevision: "0",
   driveTree: null,
   driveTrash: null,
   remote: { sessions: [] },
@@ -75,6 +76,7 @@ const VALID: Snapshot = {
   launchAtLogin: "disabled",
   notice: null,
   planner: null,
+  plannerSync: { lastAppliedAt: null, refreshing: false, lastError: null },
   plannerMuted: false,
   update: {
     state: "idle",

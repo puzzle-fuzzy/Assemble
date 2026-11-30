@@ -1,0 +1,8 @@
+{
+  "never": "Not synced yet",
+  "updated": "Updated at {{at}}",
+  "refreshing": "Syncing…",
+  "failed": "Sync failed. No list has been received yet.",
+  "failedRetained": "Sync failed. Showing the list from {{at}}.",
+  "retry": "Sync again"
+}
