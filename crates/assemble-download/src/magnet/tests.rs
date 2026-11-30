@@ -3,6 +3,97 @@ use assemble_store::secret::MemorySecretStore;
 use librqbit::{
     AddTorrent, AddTorrentOptions, CreateTorrentOptions, Session, SessionOptions, create_torrent,
 };
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+struct TrackerFixture {
+    task: JoinHandle<()>,
+    announces: Arc<AtomicUsize>,
+    packet_errors: Arc<AtomicUsize>,
+}
+
+fn tracker_packet_error(error: &std::io::Error) -> bool {
+    matches!(
+        error.kind(),
+        std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionRefused
+    )
+}
+
+fn spawn_tracker(tracker: tokio::net::UdpSocket, port: u16) -> TrackerFixture {
+    let announces = Arc::new(AtomicUsize::new(0));
+    let calls = Arc::clone(&announces);
+    let packet_errors = Arc::new(AtomicUsize::new(0));
+    let errors = Arc::clone(&packet_errors);
+    let task = tokio::spawn(async move {
+        let mut request = [0_u8; 2048];
+        loop {
+            // 引导客户端发出 stopped 后立即关端口；回包产生的 ICMP 在 Windows 上可能让
+            // 下一次 UDP recvfrom 报 ConnectionReset。它只涉及此前的数据报，不能终止整个夹具。
+            // https://learn.microsoft.com/en-us/windows/win32/api/winsock2/nf-winsock2-recvfrom
+            let (size, remote) = match tracker.recv_from(&mut request).await {
+                Ok(value) => value,
+                Err(error) if tracker_packet_error(&error) => {
+                    errors.fetch_add(1, Ordering::SeqCst);
+                    continue;
+                }
+                Err(error) => panic!("tracker fixture receive failed: {error}"),
+            };
+            if size < 16 {
+                continue;
+            }
+            let action = u32::from_be_bytes(request[8..12].try_into().unwrap());
+            let mut response = Vec::new();
+            response.extend_from_slice(&action.to_be_bytes());
+            response.extend_from_slice(&request[12..16]);
+            if action == 0 {
+                response.extend_from_slice(&42_u64.to_be_bytes());
+            } else if action == 1 {
+                calls.fetch_add(1, Ordering::SeqCst);
+                response.extend_from_slice(&60_u32.to_be_bytes());
+                response.extend_from_slice(&0_u32.to_be_bytes());
+                response.extend_from_slice(&1_u32.to_be_bytes());
+                response.extend_from_slice(&[127, 0, 0, 1]);
+                response.extend_from_slice(&port.to_be_bytes());
+            } else {
+                continue;
+            }
+            if let Err(error) = tracker.send_to(&response, remote).await {
+                if tracker_packet_error(&error) {
+                    errors.fetch_add(1, Ordering::SeqCst);
+                    continue;
+                }
+                panic!("tracker fixture send failed: {error}");
+            }
+        }
+    });
+    TrackerFixture {
+        task,
+        announces,
+        packet_errors,
+    }
+}
+
+fn fixture_progress(
+    task: &DownloadTask,
+    announces: &AtomicUsize,
+    packet_errors: &AtomicUsize,
+    seeder: &librqbit::ManagedTorrent,
+) -> String {
+    let seed = seeder.stats();
+    format!(
+        "phase={:?} received={} total={:?} error={:?} announces={} udp_packet_errors={} seed_state={:?} seed_progress={} seed_total={} seed_uploaded={} seed_finished={}",
+        task.phase,
+        task.received_bytes,
+        task.total_bytes,
+        task.error_code,
+        announces.load(Ordering::SeqCst),
+        packet_errors.load(Ordering::SeqCst),
+        seed.state,
+        seed.progress_bytes,
+        seed.total_bytes,
+        seed.uploaded_bytes,
+        seed.finished,
+    )
+}
 
 #[test]
 fn rejects_unsafe_paths_and_unsupported_sources() {
@@ -24,20 +115,35 @@ fn rejects_unsafe_paths_and_unsupported_sources() {
 async fn wait_for(
     manager: &MagnetManager,
     id: &str,
+    stage: &str,
     condition: impl Fn(&DownloadTask) -> bool,
+    tracker: &mut TrackerFixture,
+    seeder: &librqbit::ManagedTorrent,
 ) -> DownloadTask {
-    tokio::time::timeout(Duration::from_secs(45), async {
-        loop {
-            let task = manager.record(id).unwrap().view;
-            assert_ne!(task.phase, DownloadPhase::Failed, "{:?}", task.error_code);
-            if condition(&task) {
-                return task;
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
+    let deadline = tokio::time::sleep(Duration::from_secs(45));
+    tokio::pin!(deadline);
+    loop {
+        let task = manager.record(id).unwrap().view;
+        let details = fixture_progress(&task, &tracker.announces, &tracker.packet_errors, seeder);
+        if tracker.task.is_finished() {
+            let result = (&mut tracker.task).await;
+            panic!("tracker fixture exited during {stage}: {result:?}; {details}");
         }
-    })
-    .await
-    .expect("torrent did not reach expected state")
+        assert_ne!(task.phase, DownloadPhase::Failed, "{stage}: {details}");
+        if condition(&task) {
+            return task;
+        }
+        assert!(
+            task.phase.active(),
+            "unexpected terminal state during {stage}: {details}"
+        );
+        tokio::select! {
+            biased;
+            result = &mut tracker.task => panic!("tracker fixture exited during {stage}: {result:?}; {details}"),
+            () = &mut deadline => panic!("torrent timed out during {stage}; tracker=running; {details}"),
+            () = tokio::time::sleep(Duration::from_millis(50)) => {}
+        }
+    }
 }
 
 /// 不依赖公网资源：在回环地址实际交换元数据和分片，暂停后销毁管理器，再读盘恢复。
@@ -116,33 +222,7 @@ async fn selects_files_pauses_and_recovers_after_restart() {
     // 只让 Tracker 返回种子地址；不提供 x.pe 且禁用 DHT，元数据必须真正经过 tr 找节点。
     let tracker = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let tracker_addr = tracker.local_addr().unwrap();
-    let announces = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let calls = Arc::clone(&announces);
-    let tracker_task = tokio::spawn(async move {
-        let mut request = [0_u8; 2048];
-        while let Ok((size, remote)) = tracker.recv_from(&mut request).await {
-            if size < 16 {
-                continue;
-            }
-            let action = u32::from_be_bytes(request[8..12].try_into().unwrap());
-            let mut response = Vec::new();
-            response.extend_from_slice(&action.to_be_bytes());
-            response.extend_from_slice(&request[12..16]);
-            if action == 0 {
-                response.extend_from_slice(&42_u64.to_be_bytes());
-            } else if action == 1 {
-                calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                response.extend_from_slice(&60_u32.to_be_bytes());
-                response.extend_from_slice(&0_u32.to_be_bytes());
-                response.extend_from_slice(&1_u32.to_be_bytes());
-                response.extend_from_slice(&[127, 0, 0, 1]);
-                response.extend_from_slice(&port.to_be_bytes());
-            } else {
-                continue;
-            }
-            tracker.send_to(&response, remote).await.unwrap();
-        }
-    });
+    let mut tracker = spawn_tracker(tracker, port);
     let source =
         format!("magnet:?xt=urn:btih:{hash}&tr=udp://{tracker_addr}/announce&dn=credential-marker");
     let store = Arc::new(MemorySecretStore::default());
@@ -161,15 +241,16 @@ async fn selects_files_pauses_and_recovers_after_restart() {
         .unwrap()
     };
     let manager = open();
-    let preview = manager
-        .prepare(
+    let preview = tokio::select! {
+        biased;
+        result = &mut tracker.task => panic!("tracker fixture exited during metadata preparation: {result:?}"),
+        result = manager.prepare(
             &source,
             None,
             assemble_protocol::downloads::MagnetNetwork::Direct,
-        )
-        .await
-        .unwrap();
-    assert!(announces.load(std::sync::atomic::Ordering::SeqCst) > 0);
+        ) => result.unwrap(),
+    };
+    assert!(tracker.announces.load(Ordering::SeqCst) > 0);
     assert_eq!(
         preview.magnet_network,
         Some(assemble_protocol::downloads::MagnetNetwork::Direct)
@@ -191,9 +272,14 @@ async fn selects_files_pauses_and_recovers_after_restart() {
         .start(&preview.id, &ids, receive.path().to_owned(), None)
         .await
         .unwrap();
-    wait_for(&manager, &id, |t| {
-        t.received_bytes >= 16384 && t.received_bytes < payload.len() as u64
-    })
+    wait_for(
+        &manager,
+        &id,
+        "first-partial-progress",
+        |t| t.received_bytes >= 16384 && t.received_bytes < payload.len() as u64,
+        &mut tracker,
+        &seeder,
+    )
     .await;
     manager.pause(&id).await.unwrap();
     let paused = manager.record(&id).unwrap().view;
@@ -213,13 +299,14 @@ async fn selects_files_pauses_and_recovers_after_restart() {
             && !json.contains("credential-marker")
             && !json.contains("127.0.0.1")
     );
+    // 先结束旧管理器，再破坏其留下的缓存，避免把旧引擎仍持有的文件句柄混进重启验证。
+    manager.shutdown().await;
+    drop(manager);
     // 恢复时不能相信磁盘上的分片，故意破坏已有数据，必须重新下载并校验。
     let cached = cache.join("data/目录/selected.bin");
     tokio::fs::write(&cached, vec![0; payload.len()])
         .await
         .unwrap();
-    manager.shutdown().await;
-    drop(manager);
     let recovered = open();
     assert_eq!(
         recovered.record(&id).unwrap().view.magnet_network,
@@ -238,7 +325,15 @@ async fn selects_files_pauses_and_recovers_after_restart() {
         .await
         .unwrap();
     recovered.resume(&id).await.unwrap();
-    wait_for(&recovered, &id, |t| t.phase == DownloadPhase::Completed).await;
+    wait_for(
+        &recovered,
+        &id,
+        "after-restart-completed",
+        |t| t.phase == DownloadPhase::Completed,
+        &mut tracker,
+        &seeder,
+    )
+    .await;
     let published = recovered.completed_path(&id).await.unwrap();
     assert_ne!(published, receive.path().join(&title));
     assert_eq!(
@@ -262,8 +357,12 @@ async fn selects_files_pauses_and_recovers_after_restart() {
     tokio::time::sleep(Duration::from_millis(1200)).await;
     assert_eq!(seeder.stats().uploaded_bytes, uploaded);
     seed.stop().await;
-    tracker_task.abort();
-    let _ = tracker_task.await;
+    tracker.task.abort();
+    let stopped = tracker.task.await;
+    assert!(
+        matches!(&stopped, Err(error) if error.is_cancelled()),
+        "tracker fixture failed before shutdown: {stopped:?}"
+    );
 }
 
 #[test]
