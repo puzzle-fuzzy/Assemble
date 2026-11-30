@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { join, resolve } from "node:path";
 import {
   isolatedEnvironment,
   PlannerFaultController,
@@ -57,14 +58,16 @@ test("隔离环境移除真实服务与测试注入变量，保留工具链和�
     HOME: "/home/test",
     CARGO_TARGET_DIR: "/isolated/target",
   });
-  expect(serverExecutable("/project", undefined)).toBe(
-    "/project/target/debug/assemble-server",
+  const project = resolve("project");
+  const independentTarget = resolve("unique", "target");
+  expect(serverExecutable(project, undefined)).toBe(
+    join(project, "target", "debug", "assemble-server"),
   );
-  expect(serverExecutable("/project", "target/r21")).toBe(
-    "/project/target/r21/debug/assemble-server",
+  expect(serverExecutable(project, join("target", "r21"))).toBe(
+    join(project, "target", "r21", "debug", "assemble-server"),
   );
-  expect(serverExecutable("/project", "/unique/target")).toBe(
-    "/unique/target/debug/assemble-server",
+  expect(serverExecutable(project, independentTarget)).toBe(
+    join(independentTarget, "debug", "assemble-server"),
   );
 });
 
