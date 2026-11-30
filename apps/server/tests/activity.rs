@@ -4,7 +4,7 @@ mod common;
 
 use assemble_client::{OutgoingFile, TransferOptions};
 use assemble_protocol::{
-    activity::{ActivitySnapshot, AdminActivity, AdminActivityTarget},
+    activity::{ActivitySnapshot, ActivitySourceKind, AdminActivity, AdminActivityTarget},
     admin::{AdminPage, AdminSession},
     primitives::{Platform, Timestamp},
     remote::{RemoteEndReason, RemotePhase, RemoteRequest, RemoteSession},
@@ -29,6 +29,180 @@ async fn setup() -> Fixture {
         .unwrap();
     log_in(&f.browser).await;
     f
+}
+
+#[tokio::test]
+async fn sources_keep_authenticated_identity_separate_from_execution_entry_and_legacy_gaps() {
+    let mut f = setup().await;
+    let device = register(&f, 's', "Codex 的助手", Platform::Macos).await;
+    let pool = &f.server.state.pool;
+    let owner: String = sqlx::query_scalar("SELECT account_id FROM devices WHERE id=?")
+        .bind(&device.device.id)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    for (id, source, device_id) in [
+        ("source-web", audit::Source::Web, None),
+        (
+            "source-device",
+            audit::Source::Device,
+            Some(device.device.id.as_str()),
+        ),
+        (
+            "source-maintenance",
+            audit::Source::Maintenance("audit-maintainer"),
+            None,
+        ),
+        // 清理任务可关联原设备，但执行者仍是系统，不能按非空设备推断入口。
+        (
+            "source-system",
+            audit::Source::System,
+            Some(device.device.id.as_str()),
+        ),
+    ] {
+        audit::record(
+            pool,
+            Some(&owner),
+            device_id,
+            source,
+            "drive.created",
+            Some(id),
+        )
+        .await;
+    }
+    sqlx::query("INSERT INTO audit_log(account_id,device_id,action,target,created_at) VALUES(?,?,'drive.created','source-legacy',?)")
+        .bind(&owner).bind(&device.device.id).bind(Timestamp::now().as_millis())
+        .execute(pool).await.unwrap();
+    sqlx::query("INSERT INTO audit_log(account_id,action,target,created_at) VALUES(?,'send.expired','source-legacy-expiry',?)")
+        .bind(&owner).bind(Timestamp::now().as_millis()).execute(pool).await.unwrap();
+    let records = listing(&f, "q=source-&pageSize=100").await;
+    assert_eq!(records.total, 6);
+    let event = |id: &str| {
+        records
+            .items
+            .iter()
+            .find(|row| row.subject.as_ref().is_some_and(|s| s.id == id))
+            .unwrap()
+    };
+    assert_eq!(event("source-web").source.kind, ActivitySourceKind::Web);
+    assert!(event("source-web").actor.device_id.is_none());
+    assert_eq!(
+        event("source-device").source.kind,
+        ActivitySourceKind::Device
+    );
+    assert_eq!(
+        event("source-device").actor.device_name.as_deref(),
+        Some("Codex 的助手")
+    );
+    assert!(event("source-device").source.name.is_none());
+    assert_eq!(
+        event("source-maintenance").source.kind,
+        ActivitySourceKind::Maintenance
+    );
+    assert_eq!(
+        event("source-maintenance").source.name.as_deref(),
+        Some("audit-maintainer")
+    );
+    assert_eq!(
+        event("source-maintenance").actor.account_id.as_deref(),
+        Some(owner.as_str())
+    );
+    assert_eq!(
+        event("source-system").source.kind,
+        ActivitySourceKind::System
+    );
+    assert!(event("source-system").actor.account_id.is_none());
+    assert_eq!(
+        event("source-system").actor.device_id.as_deref(),
+        Some(device.device.id.as_str())
+    );
+    assert_eq!(
+        event("source-legacy").source.kind,
+        ActivitySourceKind::Unknown
+    );
+    assert_eq!(
+        event("source-legacy").actor.device_name.as_deref(),
+        Some("Codex 的助手")
+    );
+    assert_eq!(
+        event("source-legacy-expiry").source.kind,
+        ActivitySourceKind::Unknown
+    );
+    assert!(event("source-legacy-expiry").actor.account_id.is_none());
+    assert_eq!(listing(&f, "q=audit-maintainer").await.total, 1);
+    assert_eq!(
+        target(&f, "file", "source-maintenance").await.events[0].source,
+        event("source-maintenance").source
+    );
+    f.server.stop().await;
+}
+
+#[tokio::test]
+async fn source_migration_preserves_old_audit_rows_and_the_applied_migration_ledger() {
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect("sqlite::memory:")
+        .await
+        .unwrap();
+    let preceding = sqlx::migrate::Migrator {
+        migrations: std::borrow::Cow::Owned(
+            sqlx::migrate!("./migrations")
+                .migrations
+                .iter()
+                .filter(|m| m.version < 23)
+                .cloned()
+                .collect(),
+        ),
+        ..sqlx::migrate::Migrator::DEFAULT
+    };
+    preceding.run(&pool).await.unwrap();
+    for device in [None, Some("old-device")] {
+        sqlx::query("INSERT INTO audit_log(account_id,device_id,action,target,created_at) VALUES('old-account',?,'media.updated','shared:shared:movie',123)")
+            .bind(device).execute(&pool).await.unwrap();
+    }
+    let old_rows = "SELECT id,account_id,device_id,action,target,created_at,actor_name,actor_device_name,category,subject_kind,subject_id,subject_name,subject_owner,snapshot,event_key FROM audit_log ORDER BY id";
+    // 将所有既有列逐项保存，不仅检查条目数或新列的默认值。
+    async fn cells(pool: &sqlx::SqlitePool, query: &str) -> Vec<Vec<Option<String>>> {
+        use sqlx::Row;
+        sqlx::query(sqlx::AssertSqlSafe(query))
+            .fetch_all(pool)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|row| {
+                (0..row.len())
+                    .map(|i| {
+                        row.try_get::<Option<String>, _>(i)
+                            .unwrap_or_else(|_| Some(row.get::<i64, _>(i).to_string()))
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+    let before = cells(&pool, old_rows).await;
+    let ledger = "SELECT version,description,success,checksum FROM _sqlx_migrations WHERE version<23 ORDER BY version";
+    let ledger_before: Vec<(i64, String, bool, Vec<u8>)> =
+        sqlx::query_as(ledger).fetch_all(&pool).await.unwrap();
+    sqlx::migrate!("./migrations").run(&pool).await.unwrap();
+    assert_eq!(cells(&pool, old_rows).await, before);
+    let ledger_after: Vec<(i64, String, bool, Vec<u8>)> =
+        sqlx::query_as(ledger).fetch_all(&pool).await.unwrap();
+    assert_eq!(ledger_after, ledger_before);
+    let sources: Vec<(String, Option<String>)> =
+        sqlx::query_as("SELECT source_kind,source_name FROM audit_log")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(sources, vec![("unknown".into(), None); 2]);
+    for (kind, name) in [
+        ("forged", None),
+        ("web", Some("audit-maintainer")),
+        ("device", Some("audit-maintainer")),
+    ] {
+        assert!(sqlx::query("INSERT INTO audit_log(action,created_at,source_kind,source_name) VALUES('probe',123,?,?)")
+            .bind(kind).bind(name).execute(&pool).await.is_err());
+    }
+    pool.close().await;
 }
 async fn listing(f: &Fixture, query: &str) -> AdminPage<AdminActivity> {
     let response = get(&f.browser, &format!("/v1/admin/activity?{query}"))
@@ -159,6 +333,8 @@ async fn real_upload_rename_delete_and_transfer_keep_actor_and_historical_object
         .unwrap();
     assert_eq!(upload.actor.device_name.as_deref(), Some("工作电脑"));
     assert_eq!(upload.actor.name.as_deref(), Some("Alex Wang"));
+    assert_eq!(upload.source.kind, ActivitySourceKind::Device);
+    assert!(upload.source.name.is_none());
     assert_eq!(
         upload.subject.as_ref().unwrap().name.as_deref(),
         Some("合同.txt")
@@ -213,6 +389,8 @@ async fn media_and_collection_edits_are_audited_including_deletion_without_priva
             .request(method, format!("{}{path}", f.browser.origin))
             .header("origin", &f.browser.origin)
             .header("x-csrf-token", &session.csrf_token)
+            .header("x-assemble-source", "maintenance")
+            .header("x-assemble-executor", "Codex")
     };
     let created = value(
         write(reqwest::Method::POST, "/v1/admin/media/entries")
@@ -262,6 +440,11 @@ async fn media_and_collection_edits_are_audited_including_deletion_without_priva
     );
     let page = listing(&f, "category=media").await;
     assert_eq!(page.total, 6);
+    assert!(
+        page.items
+            .iter()
+            .all(|row| row.source.kind == ActivitySourceKind::Web && row.source.name.is_none())
+    );
     assert!(
         page.items
             .iter()
@@ -454,6 +637,7 @@ async fn delayed_remote_writes_do_not_reopen_ended_sessions_and_restart_ends_unf
             &f.server.state.pool,
             &owner,
             Some(&actor),
+            audit::Source::Device,
             "remote.ended",
             &session,
             at(20)
@@ -467,6 +651,7 @@ async fn delayed_remote_writes_do_not_reopen_ended_sessions_and_restart_ends_unf
             &f.server.state.pool,
             &owner,
             Some(&actor),
+            audit::Source::Device,
             "remote.accepted",
             &session,
             at(10)
@@ -479,6 +664,7 @@ async fn delayed_remote_writes_do_not_reopen_ended_sessions_and_restart_ends_unf
             &f.server.state.pool,
             &owner,
             Some(&actor),
+            audit::Source::Device,
             "remote.requested",
             &session,
             at(0)
@@ -501,6 +687,7 @@ async fn delayed_remote_writes_do_not_reopen_ended_sessions_and_restart_ends_unf
         &f.server.state.pool,
         &owner,
         Some(&actor),
+        audit::Source::Device,
         "remote.requested",
         &session,
         at(0),
@@ -612,14 +799,8 @@ async fn upgrading_old_audit_rows_does_not_invent_historical_snapshots_or_delete
         ..Migrator::DEFAULT
     };
     before.run(&pool).await.unwrap();
-    audit::record(
-        &pool,
-        Some("old-account"),
-        Some("old-device"),
-        "media.updated",
-        Some("private:old-account:entry-1"),
-    )
-    .await;
+    sqlx::query("INSERT INTO audit_log(account_id,device_id,action,target,created_at) VALUES('old-account','old-device','media.updated','private:old-account:entry-1',123)")
+        .execute(&pool).await.unwrap();
     let before_count: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_log")
         .fetch_one(&pool)
         .await
@@ -631,6 +812,12 @@ async fn upgrading_old_audit_rows_does_not_invent_historical_snapshots_or_delete
             .await
             .unwrap();
     assert_eq!(row, ("media".into(), "entry-1".into(), None, None));
+    let source: (String, Option<String>) =
+        sqlx::query_as("SELECT source_kind,source_name FROM audit_log")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(source, ("unknown".into(), None));
     assert_eq!(
         before_count,
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM audit_log")

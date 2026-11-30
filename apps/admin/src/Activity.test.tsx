@@ -28,6 +28,15 @@ function at<T>(items: T[], index: number): T {
   if (item === undefined) throw new Error("FIXTURE_MISSING");
   return item;
 }
+function sourceCell(host: HTMLElement, id: string) {
+  const cell = [
+    ...host.querySelectorAll(
+      `[data-table-row="${id}"] [data-table-column="source"]`,
+    ),
+  ].find((candidate) => !candidate.closest("[hidden]"));
+  if (!cell) throw new Error("SOURCE_CELL_MISSING");
+  return cell;
+}
 const session = {
   account: {
     id: "admin-1",
@@ -135,17 +144,28 @@ async function hash(value: string) {
   });
 }
 
-test("契约覆盖四类业务、五类对象和缺少历史字段的旧记录", () => {
-  expect(events).toHaveLength(6);
+test("契约覆盖四类业务、五类对象、五种来源和缺少历史字段的旧记录", () => {
+  expect(events).toHaveLength(8);
   expect(targets).toHaveLength(5);
   expect(new Set(events.slice(0, 5).map((item) => item.category)).size).toBe(4);
   expect(events[5]?.snapshot).toBeNull();
-  for (const target of targets)
+  expect(events[5]?.source).toEqual({ kind: "unknown", name: null });
+  expect(new Set(events.map((item) => item.source.kind))).toEqual(
+    new Set(["unknown", "web", "device", "maintenance", "system"]),
+  );
+  expect(events[6]?.source).toEqual({ kind: "maintenance", name: "Codex" });
+  for (const target of targets) {
     expect(
       readActivityTarget(
         `activity/${target.subject.kind}/${target.subject.id}`,
       ),
     ).toEqual({ kind: target.subject.kind, id: target.subject.id });
+    for (const event of target.events) {
+      const listed = events.find((item) => item.id === event.id);
+      if (!listed) throw new Error("TARGET_EVENT_MISSING");
+      expect(event).toEqual(listed);
+    }
+  }
   expect(readActivityTarget("activity/remote/%")).toBeNull();
   expect(readActivityTarget("activity/remote/id/extra")).toBeNull();
   expect(subjectHref({ ...at(targets, 0).subject, available: false })).toBe(
@@ -153,12 +173,22 @@ test("契约覆盖四类业务、五类对象和缺少历史字段的旧记录",
   );
 });
 
-test("管理菜单显示操作人、设备、北京时间和安全的对象链接，支持中英切换", async () => {
+test("管理菜单显示准确操作来源、北京时间和安全的对象链接，支持中英切换", async () => {
   const host = await render(<App />);
   await navigate(host, "activity");
   await waitForText(host, "合同.txt");
   expect(host.textContent).toContain("测试账户");
   expect(host.textContent).toContain("Windows");
+  expect(host.textContent).toContain("操作来源");
+  expect(sourceCell(host, "1").textContent).toBe("设备客户端 · Windows");
+  expect(sourceCell(host, "3").textContent).toBe("网页");
+  expect(sourceCell(host, "6").textContent).toBe("来源未记录");
+  expect(sourceCell(host, "7").textContent).toBe("后台维护 · Codex");
+  expect(sourceCell(host, "8").textContent).toBe("系统任务");
+  expect(
+    host.querySelector('[data-table-row="8"] [data-table-column="actor"]')
+      ?.textContent,
+  ).toBe("系统");
   expect(host.textContent).toContain("16:00");
   for (const href of [
     "#drive?file=object-1",
@@ -179,6 +209,111 @@ test("管理菜单显示操作人、设备、北京时间和安全的对象链�
   await act(async () => setLanguage("en"));
   expect(host.textContent).toContain("Activity log");
   expect(host.textContent).toContain("Uploaded file");
+  expect(host.textContent).toContain("Operation source");
+  expect(sourceCell(host, "1").textContent).toBe("Device client · Windows");
+  expect(sourceCell(host, "3").textContent).toBe("Web");
+  expect(sourceCell(host, "6").textContent).toBe("Source not recorded");
+  expect(sourceCell(host, "7").textContent).toBe("Maintenance · Codex");
+  expect(sourceCell(host, "8").textContent).toBe("System task");
+});
+
+test("历史来源保留设备名但不猜入口，设备来源优先用真实设备名", async () => {
+  const legacy: AdminActivity = {
+    ...at(events, 5),
+    actor: { ...at(events, 5).actor, deviceName: "旧 Mac" },
+  };
+  const namedDevice: AdminActivity = {
+    ...at(events, 0),
+    id: "named-device",
+    actor: { ...at(events, 0).actor, deviceName: null },
+    source: { kind: "device", name: "助手入口" },
+  };
+  const preferredDevice: AdminActivity = {
+    ...at(events, 0),
+    id: "preferred-device",
+    source: { kind: "device", name: "Codex" },
+  };
+  const unnamedDevice: AdminActivity = {
+    ...namedDevice,
+    id: "unnamed-device",
+    source: { kind: "device", name: null },
+  };
+  const legacyExpiry: AdminActivity = {
+    ...at(events, 5),
+    id: "legacy-expiry",
+    action: "send.expired",
+  };
+  handle = (path) =>
+    path.startsWith("/v1/admin/activity?")
+      ? json({
+          items: [
+            legacy,
+            namedDevice,
+            preferredDevice,
+            unnamedDevice,
+            legacyExpiry,
+          ],
+          total: 5,
+          page: 1,
+          pageSize: 20,
+        })
+      : response(path);
+  const host = await render(
+    <ActivityPage target={null} onAccessFailure={noFailure} />,
+  );
+  await waitForText(host, "旧 Mac");
+  const historical = sourceCell(host, "6");
+  expect(historical.textContent).toContain("来源未记录");
+  expect(historical.textContent).toContain("旧 Mac");
+  expect(historical.textContent).not.toContain("网页");
+  expect(historical.textContent).not.toContain("设备客户端");
+  expect(sourceCell(host, "named-device").textContent).toBe(
+    "设备客户端 · 助手入口",
+  );
+  expect(sourceCell(host, "preferred-device").textContent).toBe(
+    "设备客户端 · Windows",
+  );
+  expect(sourceCell(host, "unnamed-device").textContent).toBe(
+    "设备客户端 · 未知设备",
+  );
+  expect(
+    host.querySelector(
+      '[data-table-row="legacy-expiry"] [data-table-column="actor"]',
+    )?.textContent,
+  ).toBe("未记录");
+  await act(async () => setLanguage("en"));
+  expect(historical.textContent).toContain("Source not recorded");
+  expect(historical.textContent).toContain("旧 Mac");
+  expect(sourceCell(host, "unnamed-device").textContent).toBe(
+    "Device client · Unknown device",
+  );
+});
+
+test("对象详情时间线保留网页、维护和历史设备来源，切换语言同步更新", async () => {
+  const target = at(targets, 2);
+  const legacy: AdminActivity = {
+    ...at(events, 5),
+    actor: { ...at(events, 5).actor, deviceName: "旧 Mac" },
+  };
+  handle = (path) =>
+    path.endsWith("/media/object-3")
+      ? json({ ...target, events: [...target.events, legacy] })
+      : response(path);
+  const host = await render(
+    <ActivityPage
+      target={{ kind: "media", id: "object-3" }}
+      onAccessFailure={noFailure}
+    />,
+  );
+  await waitForText(host, "近期记录");
+  expect(sourceCell(host, "3").textContent).toBe("网页");
+  expect(sourceCell(host, "7").textContent).toBe("后台维护 · Codex");
+  expect(sourceCell(host, "6").textContent).toContain("旧 Mac");
+  await act(async () => setLanguage("en"));
+  expect(sourceCell(host, "3").textContent).toBe("Web");
+  expect(sourceCell(host, "7").textContent).toBe("Maintenance · Codex");
+  expect(sourceCell(host, "6").textContent).toContain("Source not recorded");
+  expect(sourceCell(host, "6").textContent).toContain("旧 Mac");
 });
 
 test("筛选和分页明确提交，刷新保持筛选，返回日志保留原条件", async () => {

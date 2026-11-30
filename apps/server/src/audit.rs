@@ -1,20 +1,53 @@
 //! 审计：谁在什么时候做了什么。只增不删，写不进去也不影响操作本身。
 
+use assemble_protocol::activity::ActivitySourceKind;
 use sqlx::SqlitePool;
+
+/// 来源由已核验的 Rust 入口选择；后台任务沿用发起设备时，也不能冒充设备直接操作。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source<'a> {
+    Web,
+    Device,
+    Maintenance(&'a str),
+    System,
+    Unknown,
+}
+
+impl<'a> Source<'a> {
+    pub const fn kind(self) -> ActivitySourceKind {
+        match self {
+            Self::Web => ActivitySourceKind::Web,
+            Self::Device => ActivitySourceKind::Device,
+            Self::Maintenance(_) => ActivitySourceKind::Maintenance,
+            Self::System => ActivitySourceKind::System,
+            Self::Unknown => ActivitySourceKind::Unknown,
+        }
+    }
+
+    pub const fn name(self) -> Option<&'a str> {
+        match self {
+            Self::Maintenance(name) => Some(name),
+            Self::Web | Self::Device | Self::System | Self::Unknown => None,
+        }
+    }
+}
 
 /// 记一笔。失败只进日志：审计写不进去不应该让用户的操作失败。
 pub async fn record(
     pool: &SqlitePool,
     account_id: Option<&str>,
     device_id: Option<&str>,
+    source: Source<'_>,
     action: &str,
     target: Option<&str>,
 ) {
     let written = sqlx::query(
-        "INSERT INTO audit_log (account_id, device_id, action, target, created_at) VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO audit_log (account_id, device_id, source_kind, source_name, action, target, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(account_id)
     .bind(device_id)
+    .bind(source.kind().as_str())
+    .bind(source.name())
     .bind(action)
     .bind(target)
     .bind(assemble_protocol::primitives::Timestamp::now().as_millis())
@@ -78,11 +111,20 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let pool = crate::db::open(dir.path()).await.unwrap();
 
-        record(&pool, Some("a1"), None, actions::WEB_LOGIN, None).await;
+        record(
+            &pool,
+            Some("a1"),
+            None,
+            Source::Web,
+            actions::WEB_LOGIN,
+            None,
+        )
+        .await;
         record(
             &pool,
             Some("a1"),
             Some("d1"),
+            Source::Device,
             actions::DEVICE_RENAMED,
             Some("d2"),
         )
@@ -100,5 +142,38 @@ mod tests {
         assert_eq!(rows[0].2, "web.login");
         assert_eq!(rows[1].3.as_deref(), Some("d2"));
         assert!(rows[1].4 > 1_700_000_000_000);
+    }
+
+    #[tokio::test]
+    async fn sources_are_explicit_and_do_not_guess_from_retained_device_ids() {
+        let dir = tempfile::tempdir().unwrap();
+        let pool = crate::db::open(dir.path()).await.unwrap();
+        for (device, source, action) in [
+            (None, Source::Web, "web.login_failed"),
+            (Some("d1"), Source::Device, "device.renamed"),
+            (Some("d1"), Source::System, "drive.cleanup_failed"),
+            (
+                None,
+                Source::Maintenance("assemble-server"),
+                "account.created",
+            ),
+            (None, Source::Unknown, "legacy.probe"),
+        ] {
+            record(&pool, Some("a1"), device, source, action, None).await;
+        }
+        let rows: Vec<(Option<String>, String, Option<String>)> =
+            sqlx::query_as("SELECT device_id,source_kind,source_name FROM audit_log ORDER BY id")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(rows[0], (None, "web".into(), None));
+        assert_eq!(rows[1], (Some("d1".into()), "device".into(), None));
+        assert_eq!(rows[2], (Some("d1".into()), "system".into(), None));
+        assert_eq!(
+            rows[3],
+            (None, "maintenance".into(), Some("assemble-server".into()))
+        );
+        assert_eq!(rows[4], (None, "unknown".into(), None));
+        pool.close().await;
     }
 }

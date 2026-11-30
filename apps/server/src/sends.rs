@@ -351,6 +351,7 @@ async fn store_offer(
         &state.pool,
         Some(&identity.account_id),
         Some(&identity.device_id),
+        crate::audit::Source::Device,
         actions::SEND_CREATED,
         Some(&row.id),
     )
@@ -587,6 +588,7 @@ async fn settle(
         &state.pool,
         Some(&identity.account_id),
         Some(&identity.device_id),
+        crate::audit::Source::Device,
         action,
         Some(id),
     )
@@ -708,6 +710,7 @@ pub(crate) async fn expire(state: &Shared, row: &SendRow) -> Result<Option<SendR
         &state.pool,
         Some(&row.account_id),
         None,
+        crate::audit::Source::System,
         actions::SEND_EXPIRED,
         Some(&row.id),
     )

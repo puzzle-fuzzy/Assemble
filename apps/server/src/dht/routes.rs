@@ -207,6 +207,7 @@ async fn control(
         state.config.dht.enabled,
         input.mode,
         Some(&actor.account_id),
+        crate::audit::Source::Web,
     )
     .await?;
     Ok(Json(input))

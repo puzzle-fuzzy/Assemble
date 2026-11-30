@@ -217,6 +217,7 @@ pub(crate) async fn upload_at(
                     &state.pool,
                     Some(&identity.account_id),
                     Some(&identity.device_id),
+                    crate::audit::Source::Device,
                     actions::DRIVE_CREATED,
                     Some(&row.id),
                 )
@@ -384,6 +385,7 @@ pub async fn rename(
         &state.pool,
         Some(&identity.account_id),
         Some(&identity.device_id),
+        crate::audit::Source::Device,
         actions::DRIVE_RENAMED,
         Some(&row.id),
     )

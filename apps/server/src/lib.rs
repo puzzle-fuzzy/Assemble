@@ -250,6 +250,7 @@ pub async fn create_account(
         &pool,
         Some(&account.id),
         None,
+        crate::audit::Source::Maintenance("assemble-server"),
         audit::actions::ACCOUNT_CREATED,
         None,
     )
@@ -294,6 +295,7 @@ pub async fn set_password(
         &pool,
         Some(&account.id),
         None,
+        crate::audit::Source::Maintenance("assemble-server"),
         audit::actions::PASSWORD_RESET,
         None,
     )

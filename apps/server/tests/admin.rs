@@ -377,6 +377,30 @@ async fn bootstrap_and_cli_refuse_unverified_accounts_and_grants_are_audited() {
             .await
             .unwrap();
     assert_eq!(grants, [(id, "cli".into())]);
+    let source: (String, Option<String>) = sqlx::query_as(
+        "SELECT source_kind,source_name FROM audit_log WHERE action='admin.granted' AND target='cli'",
+    )
+    .fetch_one(&f.server.state.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        source,
+        ("maintenance".into(), Some("assemble-server".into()))
+    );
+    sqlx::query("UPDATE accounts SET is_super_admin=0")
+        .execute(&f.server.state.pool)
+        .await
+        .unwrap();
+    admin::bootstrap(&f.server.state.pool, Some(EMAIL))
+        .await
+        .unwrap();
+    let source: (String, Option<String>) = sqlx::query_as(
+        "SELECT source_kind,source_name FROM audit_log WHERE action='admin.granted' AND target='bootstrap'",
+    )
+    .fetch_one(&f.server.state.pool)
+    .await
+    .unwrap();
+    assert_eq!(source, ("system".into(), None));
     f.server.stop().await;
 }
 

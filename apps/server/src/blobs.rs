@@ -326,7 +326,7 @@ impl BlobStore {
                 Err(_) => {
                     // 首次失败记入业务审计；后续重试只增加次数，避免每分钟重复刷屏。
                     let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-                    sqlx::query("INSERT INTO audit_log(account_id,device_id,action,target,created_at) SELECT account_id,device_id,CASE WHEN target_kind='folder' THEN 'drive.folder_cleanup_failed' ELSE 'drive.cleanup_failed' END,target_id,? FROM blob_cleanup WHERE sha256=? AND attempts=0 AND target_id IS NOT NULL")
+                    sqlx::query("INSERT INTO audit_log(account_id,device_id,source_kind,action,target,created_at) SELECT account_id,device_id,'system',CASE WHEN target_kind='folder' THEN 'drive.folder_cleanup_failed' ELSE 'drive.cleanup_failed' END,target_id,? FROM blob_cleanup WHERE sha256=? AND attempts=0 AND target_id IS NOT NULL")
                         .bind(Timestamp::now().as_millis()).bind(&digest).execute(&mut *tx).await?;
                     sqlx::query("UPDATE blob_cleanup SET attempts=attempts+1 WHERE sha256=?")
                         .bind(&digest)

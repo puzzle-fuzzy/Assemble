@@ -330,6 +330,7 @@ async fn record_audit(state: &Shared, identity: &Identity, action: &str, id: &st
         &state.pool,
         Some(&identity.account_id),
         Some(&identity.device_id),
+        crate::audit::Source::Device,
         action,
         Some(id),
     )

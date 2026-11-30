@@ -261,6 +261,7 @@ pub async fn rename_device(
         &state.pool,
         Some(&identity.account_id),
         Some(&identity.device_id),
+        crate::audit::Source::Device,
         actions::DEVICE_RENAMED,
         Some(&device_id),
     )
@@ -295,6 +296,7 @@ pub async fn remove_device(
         &state.pool,
         Some(&identity.account_id),
         Some(&identity.device_id),
+        crate::audit::Source::Device,
         action,
         Some(&device_id),
     )
@@ -314,6 +316,7 @@ pub async fn logout(
         &state.pool,
         Some(&identity.account_id),
         Some(&identity.device_id),
+        crate::audit::Source::Device,
         actions::DEVICE_LOGOUT,
         Some(&identity.device_id),
     )

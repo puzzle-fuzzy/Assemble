@@ -218,6 +218,7 @@ pub async fn create(
         &state.pool,
         Some(&identity.account_id),
         Some(&identity.device_id),
+        crate::audit::Source::Device,
         actions::SCHEDULE_CREATED,
         Some(&row.id),
     )
@@ -262,6 +263,7 @@ pub async fn update(
         &state.pool,
         Some(&identity.account_id),
         Some(&identity.device_id),
+        crate::audit::Source::Device,
         actions::SCHEDULE_UPDATED,
         Some(&updated.id),
     )
@@ -306,6 +308,7 @@ async fn change_status(
         &state.pool,
         Some(&identity.account_id),
         Some(&identity.device_id),
+        crate::audit::Source::Device,
         action,
         Some(&changed.id),
     )
@@ -401,6 +404,7 @@ pub async fn remove(
         &state.pool,
         Some(&identity.account_id),
         Some(&identity.device_id),
+        crate::audit::Source::Device,
         actions::SCHEDULE_DELETED,
         Some(&row.id),
     )

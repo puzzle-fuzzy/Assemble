@@ -11,6 +11,16 @@
   "time": "时间",
   "actor": "操作人",
   "device": "设备",
+  "source": "操作来源",
+  "sources": {
+    "web": "网页",
+    "deviceNamed": "设备客户端 · {{name}}",
+    "unknownDevice": "未知设备",
+    "maintenance": "后台维护",
+    "maintenanceNamed": "后台维护 · {{name}}",
+    "system": "系统任务",
+    "unknown": "来源未记录"
+  },
   "action": "操作",
   "subject": "对象",
   "view": "查看记录",

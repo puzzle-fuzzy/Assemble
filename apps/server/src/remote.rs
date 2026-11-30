@@ -36,6 +36,7 @@ struct Entry {
     phase_at: Timestamp,
     audit_ended: bool,
     ended_by: Option<Identity>,
+    ended_source: crate::audit::Source<'static>,
     session: RemoteSession,
     controller_seen: i64,
     host_seen: i64,
@@ -58,6 +59,7 @@ impl Entry {
             phase_at: now,
             audit_ended: false,
             ended_by: None,
+            ended_source: crate::audit::Source::System,
             session: session.clone(),
             controller_seen: now.as_millis(),
             host_seen: now.as_millis(),
@@ -84,6 +86,7 @@ impl Entry {
     fn end_by(&mut self, reason: RemoteEndReason, actor: &Identity) {
         if self.session.phase != RemotePhase::Ended {
             self.ended_by = Some(actor.clone());
+            self.ended_source = crate::audit::Source::Device;
         }
         self.end(reason);
     }
@@ -156,6 +159,7 @@ impl RemoteSessions {
                         e.session.clone(),
                         e.phase_at,
                         e.ended_by.clone(),
+                        e.ended_source,
                     )
                 })
                 .collect();
@@ -166,11 +170,12 @@ impl RemoteSessions {
             });
             ended
         };
-        for (owner, session, at, actor) in ended {
+        for (owner, session, at, actor, source) in ended {
             if crate::activity::record_remote(
                 pool,
                 &owner,
                 actor.as_ref(),
+                source,
                 "remote.ended",
                 &session,
                 at,
@@ -312,6 +317,7 @@ async fn create(
         &state.pool,
         &identity.account_id,
         Some(&identity),
+        crate::audit::Source::Device,
         "remote.requested",
         &session,
         session.created_at,
@@ -398,6 +404,7 @@ async fn accept(
         &state.pool,
         &identity.account_id,
         Some(&identity),
+        crate::audit::Source::Device,
         "remote.accepted",
         &session,
         phase_at,
@@ -422,7 +429,7 @@ async fn end(
             .map_err(|_| ApiError::invalid("invalid remote end reason"))?
             .reason
     };
-    let (session, phase_at, ended_by) = {
+    let (session, phase_at, ended_by, ended_source) = {
         let mut entries = state
             .remote
             .entries
@@ -456,12 +463,18 @@ async fn end(
             reason
         };
         e.end_by(reason, &identity);
-        (e.session.clone(), e.phase_at, e.ended_by.clone())
+        (
+            e.session.clone(),
+            e.phase_at,
+            e.ended_by.clone(),
+            e.ended_source,
+        )
     };
     crate::activity::record_remote(
         &state.pool,
         &identity.account_id,
         ended_by.as_ref(),
+        ended_source,
         "remote.ended",
         &session,
         phase_at,
@@ -703,6 +716,7 @@ mod tests {
             phase_at: Timestamp::from_millis(now).unwrap(),
             audit_ended: false,
             ended_by: None,
+            ended_source: crate::audit::Source::System,
             controller_seen: now,
             host_seen: now,
             frames: VecDeque::new(),
@@ -806,16 +820,19 @@ mod tests {
             .insert("session".into(), manual);
         // 模拟后台清理先于 HTTP 处理器拿到数据库写锁。
         sessions.prune(&pool).await;
-        let device: Option<String> =
-            sqlx::query_scalar("SELECT device_id FROM audit_log WHERE action='remote.ended'")
-                .fetch_one(&pool)
-                .await
-                .unwrap();
+        let (device, source): (Option<String>, String) = sqlx::query_as(
+            "SELECT device_id,source_kind FROM audit_log WHERE action='remote.ended'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
         assert_eq!(device.as_deref(), Some("controller"));
+        assert_eq!(source, "device");
         let mut expired = entry(Timestamp::now().as_millis() - REQUEST_TTL_MS - 1);
         expired.expire(Timestamp::now().as_millis());
         expired.end_by(RemoteEndReason::Stopped, &actor);
         assert!(expired.ended_by.is_none());
+        assert_eq!(expired.ended_source, crate::audit::Source::System);
         assert_eq!(expired.session.end_reason, Some(RemoteEndReason::Expired));
     }
 }

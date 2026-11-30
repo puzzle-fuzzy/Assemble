@@ -138,6 +138,13 @@ async fn overview_storage_uses_real_totals_without_paths_or_credentials() {
     f.server.stop().await;
 }
 
+async fn assert_web_state_change_sources(pool: &sqlx::SqlitePool) {
+    let sources: Vec<(String, Option<String>)> = sqlx::query_as(
+        "SELECT source_kind,source_name FROM audit_log WHERE action IN ('account.suspended','account.resumed') ORDER BY id",
+    ).fetch_all(pool).await.unwrap();
+    assert_eq!(sources, [("web".into(), None), ("web".into(), None)]);
+}
+
 #[tokio::test]
 async fn suspension_is_idempotent_audited_and_closes_existing_device_streams() {
     let mut f = fixture().await;
@@ -235,6 +242,7 @@ async fn suspension_is_idempotent_audited_and_closes_existing_device_streams() {
         ]
     );
     assert_eq!(device_status(&f, token).await, StatusCode::OK);
+    assert_web_state_change_sources(&f.server.state.pool).await;
     f.server.stop().await;
 }
 

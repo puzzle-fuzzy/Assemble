@@ -183,6 +183,7 @@ pub async fn read(
         &state.pool,
         Some(&identity.account_id),
         Some(&identity.device_id),
+        crate::audit::Source::Device,
         actions::NOTIFICATION_READ,
         None,
     )
@@ -208,6 +209,7 @@ pub async fn read_all(
         &state.pool,
         Some(&identity.account_id),
         Some(&identity.device_id),
+        crate::audit::Source::Device,
         actions::NOTIFICATION_READ,
         None,
     )

@@ -8,6 +8,10 @@
         "deviceId": "device-1",
         "deviceName": "Windows"
       },
+      "source": {
+        "kind": "device",
+        "name": null
+      },
       "action": "drive.created",
       "category": "files",
       "occurredAt": "2026-11-27T08:00:00.000Z",
@@ -32,6 +36,10 @@
         "name": "测试账户",
         "deviceId": "device-1",
         "deviceName": "Windows"
+      },
+      "source": {
+        "kind": "device",
+        "name": null
       },
       "action": "send.accepted",
       "category": "transfers",
@@ -63,6 +71,10 @@
         "deviceId": null,
         "deviceName": null
       },
+      "source": {
+        "kind": "web",
+        "name": null
+      },
       "action": "media.updated",
       "category": "media",
       "occurredAt": "2026-11-27T08:00:00.000Z",
@@ -87,6 +99,10 @@
         "deviceId": null,
         "deviceName": null
       },
+      "source": {
+        "kind": "web",
+        "name": null
+      },
       "action": "media.collection.updated",
       "category": "media",
       "occurredAt": "2026-11-27T08:00:00.000Z",
@@ -109,6 +125,10 @@
         "name": "测试账户",
         "deviceId": "device-1",
         "deviceName": "Windows"
+      },
+      "source": {
+        "kind": "device",
+        "name": null
       },
       "action": "remote.ended",
       "category": "remote",
@@ -138,11 +158,77 @@
         "deviceId": null,
         "deviceName": null
       },
+      "source": {
+        "kind": "unknown",
+        "name": null
+      },
       "action": "drive.deleted",
       "category": "files",
       "occurredAt": "2026-11-27T08:00:00.000Z",
       "subject": null,
       "snapshot": null
+    },
+    {
+      "id": "7",
+      "actor": {
+        "accountId": "account-1",
+        "name": "测试账户",
+        "deviceId": null,
+        "deviceName": null
+      },
+      "source": {
+        "kind": "maintenance",
+        "name": "Codex"
+      },
+      "action": "media.updated",
+      "category": "media",
+      "occurredAt": "2026-11-27T08:10:00.000Z",
+      "subject": {
+        "kind": "media",
+        "id": "object-3",
+        "name": "影片",
+        "ownerId": "account-1",
+        "available": true
+      },
+      "snapshot": {
+        "kind": "media",
+        "title": "影片",
+        "scope": "private"
+      }
+    },
+    {
+      "id": "8",
+      "actor": {
+        "accountId": null,
+        "name": null,
+        "deviceId": null,
+        "deviceName": null
+      },
+      "source": {
+        "kind": "system",
+        "name": null
+      },
+      "action": "send.expired",
+      "category": "transfers",
+      "occurredAt": "2026-11-27T08:15:00.000Z",
+      "subject": {
+        "kind": "transfer",
+        "id": "object-8",
+        "name": "过期文件.txt",
+        "ownerId": "account-1",
+        "available": false
+      },
+      "snapshot": {
+        "kind": "transfer",
+        "name": "过期文件.txt",
+        "size": 20,
+        "fromDeviceId": "device-1",
+        "fromDeviceName": "Windows",
+        "toDeviceId": "device-2",
+        "toDeviceName": "Mac",
+        "state": "expired",
+        "failure": null
+      }
     }
   ],
   "targets": [
@@ -170,6 +256,10 @@
             "name": "测试账户",
             "deviceId": "device-1",
             "deviceName": "Windows"
+          },
+          "source": {
+            "kind": "device",
+            "name": null
           },
           "action": "drive.created",
           "category": "files",
@@ -220,6 +310,10 @@
             "deviceId": "device-1",
             "deviceName": "Windows"
           },
+          "source": {
+            "kind": "device",
+            "name": null
+          },
           "action": "send.accepted",
           "category": "transfers",
           "occurredAt": "2026-11-27T08:00:00.000Z",
@@ -258,8 +352,36 @@
         "scope": "private"
       },
       "createdAt": "2026-11-27T08:00:00.000Z",
-      "updatedAt": "2026-11-27T08:00:00.000Z",
+      "updatedAt": "2026-11-27T08:10:00.000Z",
       "events": [
+        {
+          "id": "7",
+          "actor": {
+            "accountId": "account-1",
+            "name": "测试账户",
+            "deviceId": null,
+            "deviceName": null
+          },
+          "source": {
+            "kind": "maintenance",
+            "name": "Codex"
+          },
+          "action": "media.updated",
+          "category": "media",
+          "occurredAt": "2026-11-27T08:10:00.000Z",
+          "subject": {
+            "kind": "media",
+            "id": "object-3",
+            "name": "影片",
+            "ownerId": "account-1",
+            "available": true
+          },
+          "snapshot": {
+            "kind": "media",
+            "title": "影片",
+            "scope": "private"
+          }
+        },
         {
           "id": "3",
           "actor": {
@@ -267,6 +389,10 @@
             "name": "测试账户",
             "deviceId": null,
             "deviceName": null
+          },
+          "source": {
+            "kind": "web",
+            "name": null
           },
           "action": "media.updated",
           "category": "media",
@@ -308,6 +434,10 @@
             "name": "测试账户",
             "deviceId": null,
             "deviceName": null
+          },
+          "source": {
+            "kind": "web",
+            "name": null
           },
           "action": "media.collection.updated",
           "category": "media",
@@ -353,6 +483,10 @@
             "name": "测试账户",
             "deviceId": "device-1",
             "deviceName": "Windows"
+          },
+          "source": {
+            "kind": "device",
+            "name": null
           },
           "action": "remote.ended",
           "category": "remote",

@@ -42,6 +42,10 @@ export interface ActivitySubject {
   ownerId: string | null;
   available: boolean;
 }
+export interface ActivitySource {
+  kind: "unknown" | "web" | "device" | "maintenance" | "system";
+  name: string | null;
+}
 export interface AdminActivity {
   id: string;
   actor: {
@@ -50,6 +54,7 @@ export interface AdminActivity {
     deviceId: string | null;
     deviceName: string | null;
   };
+  source: ActivitySource;
   action: string;
   category: ActivityCategory;
   occurredAt: string;

@@ -26,6 +26,7 @@ async fn grant_in(
     tx: &mut Transaction<'_, Sqlite>,
     email: &str,
     source: &str,
+    audit_source: crate::audit::Source<'_>,
 ) -> Result<Option<String>, sqlx::Error> {
     let id: Option<String> = sqlx::query_scalar(
         "UPDATE accounts SET is_super_admin = 1 WHERE email = ? AND email_verified_at IS NOT NULL \
@@ -35,8 +36,8 @@ async fn grant_in(
     .fetch_optional(&mut **tx)
     .await?;
     if let Some(id) = &id {
-        sqlx::query("INSERT INTO audit_log (account_id, action, target, created_at) VALUES (?, 'admin.granted', ?, ?)")
-            .bind(id).bind(source).bind(Timestamp::now().as_millis())
+        sqlx::query("INSERT INTO audit_log (account_id, source_kind, source_name, action, target, created_at) VALUES (?, ?, ?, 'admin.granted', ?, ?)")
+            .bind(id).bind(audit_source.kind().as_str()).bind(audit_source.name()).bind(source).bind(Timestamp::now().as_millis())
             .execute(&mut **tx).await?;
     }
     Ok(id)
@@ -48,7 +49,7 @@ pub async fn bootstrap(pool: &SqlitePool, email: Option<&str>) -> Result<(), sql
         return Ok(());
     };
     let mut tx = pool.begin().await?;
-    grant_in(&mut tx, email, "bootstrap").await?;
+    grant_in(&mut tx, email, "bootstrap", crate::audit::Source::System).await?;
     tx.commit().await
 }
 
@@ -73,7 +74,13 @@ pub async fn grant_super_admin(pool: &SqlitePool, email: &str) -> Result<String,
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(GrantError::NotVerified)?;
-    grant_in(&mut tx, &email, "cli").await?;
+    grant_in(
+        &mut tx,
+        &email,
+        "cli",
+        crate::audit::Source::Maintenance("assemble-server"),
+    )
+    .await?;
     tx.commit().await?;
     Ok(id)
 }
@@ -117,7 +124,15 @@ pub async fn set_suspended(
         .fetch_optional(&mut *tx)
         .await?
         .ok_or(SuspendError::NotFound)?;
-    let changed = suspension_in(&mut tx, &id, current, suspended, None).await?;
+    let changed = suspension_in(
+        &mut tx,
+        &id,
+        current,
+        suspended,
+        None,
+        crate::audit::Source::Maintenance("assemble-server"),
+    )
+    .await?;
     tx.commit().await?;
     Ok(Suspended {
         username,
@@ -132,6 +147,7 @@ async fn suspension_in(
     current: Option<i64>,
     suspended: bool,
     actor: Option<&str>,
+    source: crate::audit::Source<'_>,
 ) -> Result<bool, sqlx::Error> {
     let changed = current.is_some() != suspended;
     if changed {
@@ -141,9 +157,11 @@ async fn suspension_in(
             .execute(&mut **tx)
             .await?;
         sqlx::query(
-            "INSERT INTO audit_log (account_id, action, target, created_at) VALUES (?, ?, ?, ?)",
+            "INSERT INTO audit_log (account_id, source_kind, source_name, action, target, created_at) VALUES (?, ?, ?, ?, ?, ?)",
         )
         .bind(actor.unwrap_or(id))
+        .bind(source.kind().as_str())
+        .bind(source.name())
         .bind(if suspended {
             actions::ACCOUNT_SUSPENDED
         } else {
@@ -189,7 +207,7 @@ pub(crate) async fn record_login(
             "SELECT EXISTS(SELECT 1 FROM accounts WHERE id = ? AND email = ? AND email_verified_at IS NOT NULL)",
         ).bind(account_id).bind(email).fetch_one(&mut **tx).await?;
         if matching {
-            grant_in(tx, email, "bootstrap").await?;
+            grant_in(tx, email, "bootstrap", crate::audit::Source::System).await?;
         }
     }
     Ok(())
@@ -802,7 +820,15 @@ async fn change_account_state(
         .fetch_optional(&mut *tx)
         .await?
         .ok_or_else(ApiError::not_found)?;
-    suspension_in(&mut tx, id, current, suspended, Some(&actor.account_id)).await?;
+    suspension_in(
+        &mut tx,
+        id,
+        current,
+        suspended,
+        Some(&actor.account_id),
+        crate::audit::Source::Web,
+    )
+    .await?;
     tx.commit().await?;
     if suspended {
         state

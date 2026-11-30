@@ -17,6 +17,16 @@ pub(super) struct Principal {
     pub csrf: Option<String>,
 }
 
+impl Principal {
+    pub(super) fn audit_source(&self) -> crate::audit::Source<'_> {
+        match self.credential_kind.as_str() {
+            "web" => crate::audit::Source::Web,
+            "device" => crate::audit::Source::Device,
+            _ => crate::audit::Source::Unknown,
+        }
+    }
+}
+
 pub(super) async fn optional(
     state: &Shared,
     headers: &HeaderMap,
@@ -107,7 +117,7 @@ pub(super) async fn revalidate(
     let valid: bool = if principal.credential_kind == "web" {
         sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM web_sessions s JOIN accounts a ON a.id = s.account_id WHERE s.id = ? AND s.account_id = ? AND s.expires_at > ? AND a.suspended_at IS NULL AND (? = 0 OR (a.is_super_admin = 1 AND a.email IS NOT NULL AND a.email_verified_at IS NOT NULL)))")
             .bind(&principal.credential_id).bind(&principal.account_id).bind(super::now()).bind(needs_admin).fetch_one(&mut **tx).await?
-    } else if !needs_admin {
+    } else if principal.credential_kind == "device" && !needs_admin {
         sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM devices d JOIN accounts a ON a.id = d.account_id WHERE d.id = ? AND d.account_id = ? AND a.suspended_at IS NULL)")
             .bind(&principal.credential_id)
             .bind(&principal.account_id)

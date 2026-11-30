@@ -2,6 +2,38 @@
 use crate::primitives::Timestamp;
 use serde::{Deserialize, Serialize};
 
+/// 来源来自服务端已核验的入口，不按设备名或请求自报信息推断助手身份。
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ActivitySourceKind {
+    #[default]
+    Unknown,
+    Web,
+    Device,
+    Maintenance,
+    System,
+}
+
+impl ActivitySourceKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Unknown => "unknown",
+            Self::Web => "web",
+            Self::Device => "device",
+            Self::Maintenance => "maintenance",
+            Self::System => "system",
+        }
+    }
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivitySource {
+    pub kind: ActivitySourceKind,
+    /// 仅保存受保护维护入口的执行者标签，不保存会话标识或凭据。
+    pub name: Option<String>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ActivityKind {
@@ -88,6 +120,9 @@ pub struct ActivitySubject {
 pub struct AdminActivity {
     pub id: String,
     pub actor: ActivityActor,
+    /// 兼容旧服务返回；缺失来源保持未知，不能从设备或动作补猜。
+    #[serde(default)]
+    pub source: ActivitySource,
     pub action: String,
     pub category: String,
     pub occurred_at: Timestamp,
@@ -108,6 +143,18 @@ pub struct AdminActivityTarget {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_missing_source_stays_unknown_instead_of_guessing_from_an_actor() {
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../../../apps/admin/contract/activity.json"))
+                .unwrap();
+        let mut legacy = fixture["events"][0].clone();
+        legacy.as_object_mut().unwrap().remove("source");
+        let entry: AdminActivity = serde_json::from_value(legacy).unwrap();
+        assert_eq!(entry.source, ActivitySource::default());
+        assert!(entry.actor.device_id.is_some());
+    }
+
     #[test]
     fn admin_activity_matches_the_browser_contract_including_missing_legacy_fields() {
         let fixture: serde_json::Value =

@@ -55,22 +55,48 @@ const defaults = {
 
 function Actor({ entry }: { entry: AdminActivity }) {
   const { t } = useActivityTranslation();
-  const automatic =
-    entry.action === "send.expired" ||
-    (entry.action === "remote.ended" &&
-      entry.snapshot?.kind === "remote" &&
-      ["expired", "disconnected", "deviceRevoked"].includes(
-        entry.snapshot.endReason ?? "",
-      ));
   return (
     <span title={entry.actor.accountId ?? undefined}>
       {entry.actor.accountId
         ? (entry.actor.name ?? t("unknownUser"))
-        : automatic
+        : entry.source.kind === "system"
           ? t("system")
           : t("unknown")}
     </span>
   );
+}
+
+function OperationSource({ entry }: { entry: AdminActivity }) {
+  const { t } = useActivityTranslation();
+  switch (entry.source.kind) {
+    case "web":
+      return t("sources.web");
+    case "device":
+      return t("sources.deviceNamed", {
+        name:
+          entry.actor.deviceName ||
+          entry.source.name ||
+          t("sources.unknownDevice"),
+      });
+    case "maintenance":
+      return entry.source.name
+        ? t("sources.maintenanceNamed", { name: entry.source.name })
+        : t("sources.maintenance");
+    case "system":
+      return t("sources.system");
+    case "unknown":
+      // 历史设备名只能补充已有记录，不能据此补猜当年的调用入口。
+      return (
+        <span className="flex flex-col gap-1">
+          <span>{t("sources.unknown")}</span>
+          {entry.actor.deviceName ? (
+            <span className="text-xs text-muted-foreground">
+              {entry.actor.deviceName}
+            </span>
+          ) : null}
+        </span>
+      );
+  }
 }
 
 function useActivityColumns(): DataTableColumn<AdminActivity>[] {
@@ -90,10 +116,10 @@ function useActivityColumns(): DataTableColumn<AdminActivity>[] {
       cell: (entry) => <Actor entry={entry} />,
     },
     {
-      id: "device",
-      label: t("device"),
-      className: "min-w-28 max-w-48 break-words",
-      cell: (entry) => entry.actor.deviceName ?? t("unknown"),
+      id: "source",
+      label: t("source"),
+      className: "min-w-28 max-w-48 break-words whitespace-normal",
+      cell: (entry) => <OperationSource entry={entry} />,
     },
     {
       id: "action",

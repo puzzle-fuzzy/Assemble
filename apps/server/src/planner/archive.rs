@@ -385,7 +385,7 @@ pub async fn import(pool: &SqlitePool, directory: &Path, email: &str) -> Result<
     }
     let now = Timestamp::now().as_millis();
     sqlx::query("INSERT INTO planner_import_runs(account_id,source_origin,source_account_id,fingerprint,archive,imported_at) VALUES(?,?,?,?,?,?)").bind(&account).bind(&archive.source_origin).bind(&archive.source_account_id).bind(&fingerprint).bind(raw).bind(now).execute(&mut *tx).await?;
-    sqlx::query("INSERT INTO audit_log(account_id,action,target,created_at) VALUES(?,'planner.imported',?,?)").bind(&account).bind(&fingerprint).bind(now).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO audit_log(account_id,source_kind,source_name,action,target,created_at) VALUES(?,'maintenance','assemble-server','planner.imported',?,?)").bind(&account).bind(&fingerprint).bind(now).execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(report)
 }

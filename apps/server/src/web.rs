@@ -357,6 +357,7 @@ pub async fn login_submit(
             &state.pool,
             attempted.as_deref(),
             None,
+            crate::audit::Source::Web,
             actions::WEB_LOGIN_FAILED,
             None,
         )
@@ -412,6 +413,7 @@ pub(crate) async fn signed_in(
         &state.pool,
         Some(account_id),
         None,
+        crate::audit::Source::Web,
         actions::WEB_LOGIN,
         None,
     )
@@ -517,6 +519,7 @@ pub async fn logout(
             &state.pool,
             Some(&session.account_id),
             None,
+            crate::audit::Source::Web,
             actions::WEB_LOGOUT,
             None,
         )

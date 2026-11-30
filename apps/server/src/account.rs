@@ -168,6 +168,7 @@ pub async fn password_submit(
                 &state.pool,
                 Some(&session.account_id),
                 None,
+                crate::audit::Source::Web,
                 actions::PASSWORD_CHANGE_FAILED,
                 None,
             )
@@ -206,6 +207,7 @@ pub async fn password_submit(
         &state.pool,
         Some(&session.account_id),
         None,
+        crate::audit::Source::Web,
         actions::PASSWORD_CHANGED,
         None,
     )

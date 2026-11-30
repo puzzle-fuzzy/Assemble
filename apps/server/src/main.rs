@@ -96,7 +96,7 @@ fn dht_command(runtime: &tokio::runtime::Runtime, mode: Option<DhtModeArg>) -> E
     let outcome = runtime.block_on(async {
         let (config, pool) = assemble_server::load().await.map_err(|error| error.to_string())?;
         let result = async {
-            if let Some(mode) = mode { assemble_server::dht::set_mode(&pool, config.dht.enabled, mode.into(), None).await.map_err(|error| error.to_string())?; }
+            if let Some(mode) = mode { assemble_server::dht::set_mode(&pool, config.dht.enabled, mode.into(), None, assemble_server::audit::Source::Maintenance("assemble-server")).await.map_err(|error| error.to_string())?; }
             let mode = assemble_server::dht::store::mode(&pool).await.map_err(|error| error.to_string())?;
             let counts: Vec<(String, i64)> = sqlx::query_as("SELECT status, count(*) FROM dht_observations GROUP BY status ORDER BY status").fetch_all(&pool).await.map_err(|error| error.to_string())?;
             let (announces, samples): (i64, i64) = sqlx::query_as("SELECT coalesce(sum(announce_count),0), coalesce(sum(sample_count),0) FROM dht_observations").fetch_one(&pool).await.map_err(|error| error.to_string())?;

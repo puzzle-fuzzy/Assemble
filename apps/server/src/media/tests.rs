@@ -156,6 +156,13 @@ async fn ordinary_accounts_and_devices_can_add_shared_films_without_admin_privil
     assert_eq!(created["item"]["scope"], "shared");
     assert_eq!(created["item"]["published"], true);
     assert!(created["item"]["owner"].is_null());
+    let audit: (String, Option<String>, String) = sqlx::query_as(
+        "SELECT source_kind,source_name,device_id FROM audit_log WHERE action='media.created'",
+    )
+    .fetch_one(&h.state.pool)
+    .await
+    .unwrap();
+    assert_eq!(audit, ("device".into(), None, "device-alice".into()));
     let mut updated = input.content;
     updated.status = MediaStatus::Watching;
     let path = format!(
@@ -1078,6 +1085,12 @@ async fn startup_resumes_queued_jobs_and_marks_in_flight_work_interrupted() {
     let h = Harness::start_seeded(Some(source.providers.clone()), true).await;
     let queued = wait_job(&h, "/v1/media/private/jobs/persisted-queued", "alice").await;
     assert_eq!(queued.status, MediaJobStatus::Completed);
+    let audit_source: String =
+        sqlx::query_scalar("SELECT source_kind FROM audit_log WHERE action='media.imported'")
+            .fetch_one(&h.state.pool)
+            .await
+            .unwrap();
+    assert_eq!(audit_source, "web");
     let running = wait_job(&h, "/v1/media/private/jobs/persisted-running", "alice").await;
     assert_eq!(running.status, MediaJobStatus::Interrupted);
     assert_eq!(running.error_code.as_deref(), Some("MEDIA_JOB_INTERRUPTED"));
@@ -1723,6 +1736,86 @@ async fn wait_job_for(h: &Harness, path: &str, user: &str, attempts: usize) -> M
 }
 
 #[tokio::test]
+async fn device_import_and_gallery_jobs_keep_the_authenticated_device_source() {
+    let source = SourceFixture::start().await;
+    let h = Harness::start(Some(source.providers.clone())).await;
+    let post = |path: &str| {
+        h.client
+            .post(format!("{}{path}", h.origin))
+            .bearer_auth("bearer-alice")
+            .header("x-assemble-source", "web")
+            .header("x-assemble-executor", "Codex")
+    };
+    let job: MediaJob = serde_json::from_value(
+        value(
+            post("/v1/media/shared/imports")
+                .json(&MediaImport {
+                    identity: MediaIdentity {
+                        provider: MediaProvider::Tmdb,
+                        media_type: MediaType::Movie,
+                        external_id: "42".into(),
+                    },
+                    request_id: "device-source-import".into(),
+                })
+                .send()
+                .await
+                .unwrap(),
+        )
+        .await,
+    )
+    .unwrap();
+    let imported = wait_job(&h, &format!("/v1/media/shared/jobs/{}", job.id), "alice").await;
+    assert_eq!(imported.status, MediaJobStatus::Completed);
+    let id = imported.entry_id.unwrap();
+    let gallery: MediaJob = serde_json::from_value(
+        value(
+            post(&format!("/v1/media/shared/entries/{id}/gallery/sync"))
+                .json(&MediaSync {
+                    version: 1,
+                    request_id: "device-source-gallery".into(),
+                })
+                .send()
+                .await
+                .unwrap(),
+        )
+        .await,
+    )
+    .unwrap();
+    assert_eq!(
+        wait_job(
+            &h,
+            &format!("/v1/media/shared/jobs/{}", gallery.id),
+            "alice"
+        )
+        .await
+        .status,
+        MediaJobStatus::Completed
+    );
+    let audits: Vec<(String,String,Option<String>,String)> = sqlx::query_as(
+        "SELECT action,source_kind,source_name,device_id FROM audit_log WHERE action IN ('media.imported','media.gallery_synced') ORDER BY id",
+    ).fetch_all(&h.state.pool).await.unwrap();
+    assert_eq!(
+        audits,
+        vec![
+            (
+                "media.imported".into(),
+                "device".into(),
+                None,
+                "device-alice".into()
+            ),
+            (
+                "media.gallery_synced".into(),
+                "device".into(),
+                None,
+                "device-alice".into()
+            ),
+        ]
+    );
+    h.stop().await;
+    source.stop().await;
+}
+
+#[tokio::test]
 async fn import_jobs_are_durable_idempotent_shared_and_publish_only_verified_images() {
     let source = SourceFixture::start().await;
     let h = Harness::start(Some(source.providers.clone())).await;
@@ -1751,6 +1844,13 @@ async fn import_jobs_are_durable_idempotent_shared_and_publish_only_verified_ima
     assert_eq!(h.cookie(&path, "bob").send().await.unwrap().status(), 200);
     let done = wait_job(&h, &path, "alice").await;
     assert_eq!(done.status, MediaJobStatus::Completed);
+    let audit_source: (String, Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT source_kind,source_name,device_id FROM audit_log WHERE action='media.imported'",
+    )
+    .fetch_one(&h.state.pool)
+    .await
+    .unwrap();
+    assert_eq!(audit_source, ("web".into(), None, None));
     let entry_id = done.entry_id.unwrap();
     let replay = value(
         h.write(reqwest::Method::POST, url, "alice")
@@ -1817,6 +1917,10 @@ async fn import_jobs_are_durable_idempotent_shared_and_publish_only_verified_ima
     .unwrap();
     let done = wait_job(&h, &format!("/v1/media/private/jobs/{}", sync.id), "alice").await;
     assert_eq!(done.status, MediaJobStatus::Completed);
+    let gallery_source: (String, Option<String>) = sqlx::query_as(
+        "SELECT source_kind,device_id FROM audit_log WHERE action='media.gallery_synced' ORDER BY id DESC LIMIT 1",
+    ).fetch_one(&h.state.pool).await.unwrap();
+    assert_eq!(gallery_source, ("web".into(), None));
     let gallery = value(
         h.cookie(
             &format!("/v1/media/private/entries/{entry_id}/gallery"),

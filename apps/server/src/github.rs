@@ -592,7 +592,15 @@ async fn bind(state: &Shared, id: &str, profile: &Profile) -> Result<(), sqlx::E
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    crate::audit::record(&state.pool, Some(id), None, "account.github_bound", None).await;
+    crate::audit::record(
+        &state.pool,
+        Some(id),
+        None,
+        crate::audit::Source::Web,
+        "account.github_bound",
+        None,
+    )
+    .await;
     Ok(())
 }
 
@@ -680,6 +688,7 @@ async fn profile_submit(
             &state.pool,
             Some(&complete.account_id),
             None,
+            crate::audit::Source::Web,
             crate::audit::actions::ACCOUNT_REGISTERED,
             None,
         )

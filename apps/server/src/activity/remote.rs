@@ -11,6 +11,7 @@ pub async fn record_remote(
     pool: &SqlitePool,
     owner: &str,
     actor: Option<&Identity>,
+    source: crate::audit::Source<'_>,
     action: &str,
     session: &RemoteSession,
     at: Timestamp,
@@ -42,8 +43,8 @@ pub async fn record_remote(
         let now=at.as_millis();
         sqlx::query("INSERT INTO activity_subjects(kind,id,owner_id,label,data,created_at,updated_at) VALUES('remote',?,?,?,?,?,?) ON CONFLICT(kind,id) DO UPDATE SET label=excluded.label,data=excluded.data,updated_at=excluded.updated_at WHERE json_extract(activity_subjects.data,'$.phase')!='ended' AND NOT(json_extract(activity_subjects.data,'$.phase')='active' AND json_extract(excluded.data,'$.phase')='pending')")
             .bind(&session.id).bind(owner).bind(format!("{} → {}",session.controller_name,session.host_name)).bind(&data).bind(session.created_at.as_millis()).bind(now).execute(&mut *tx).await?;
-        sqlx::query("INSERT INTO audit_log(account_id,device_id,action,target,created_at,event_key,snapshot) VALUES(?,?,?,?,?,?,?)")
-            .bind(actor.map(|a|a.account_id.as_str())).bind(actor.map(|a|a.device_id.as_str())).bind(action).bind(&session.id).bind(now).bind(key).bind(data).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO audit_log(account_id,device_id,source_kind,source_name,action,target,created_at,event_key,snapshot) VALUES(?,?,?,?,?,?,?,?,?)")
+            .bind(actor.map(|a|a.account_id.as_str())).bind(actor.map(|a|a.device_id.as_str())).bind(source.kind().as_str()).bind(source.name()).bind(action).bind(&session.id).bind(now).bind(key).bind(data).execute(&mut *tx).await?;
         tx.commit().await
     }.await;
     if result.is_err() {
@@ -62,7 +63,7 @@ pub async fn recover_remote(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     let ids:Vec<String>=sqlx::query_scalar("UPDATE activity_subjects SET data=json_set(data,'$.phase','ended','$.endReason',CASE WHEN json_extract(data,'$.phase')='pending' THEN 'expired' ELSE 'disconnected' END),updated_at=? WHERE kind='remote' AND json_extract(data,'$.phase') IN ('pending','active') RETURNING id")
         .bind(now).fetch_all(&mut *tx).await?;
     for id in ids {
-        sqlx::query("INSERT OR IGNORE INTO audit_log(action,target,created_at,event_key) VALUES('remote.ended',?,?,?)").bind(&id).bind(now).bind(format!("{id}:remote.ended")).execute(&mut *tx).await?;
+        sqlx::query("INSERT OR IGNORE INTO audit_log(source_kind,action,target,created_at,event_key) VALUES('system','remote.ended',?,?,?)").bind(&id).bind(now).bind(format!("{id}:remote.ended")).execute(&mut *tx).await?;
     }
     tx.commit().await
 }

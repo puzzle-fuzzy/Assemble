@@ -507,6 +507,7 @@ async fn verify_submit(
         &state.pool,
         Some(&complete.account_id),
         None,
+        crate::audit::Source::Web,
         match complete.kind.as_str() {
             "reset" => "account.password_reset",
             "register" | "github" => "account.registered",

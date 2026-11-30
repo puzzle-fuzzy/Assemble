@@ -417,7 +417,7 @@ async fn change(
     match actor {
         Actor::Browser(actor) => audit(&mut tx, actor, action, &target).await?,
         Actor::Device(identity) => {
-            sqlx::query("INSERT INTO audit_log(account_id,device_id,action,target,created_at) VALUES (?,?,?,?,?)")
+            sqlx::query("INSERT INTO audit_log(account_id,device_id,source_kind,action,target,created_at) VALUES (?,?,'device',?,?,?)")
                 .bind(&identity.account_id).bind(&identity.device_id).bind(action).bind(&target)
                 .bind(Timestamp::now().as_millis()).execute(&mut *tx).await?;
         }
@@ -484,7 +484,7 @@ pub(super) async fn audit(
     action: &str,
     target: &str,
 ) -> Result<(), ApiError> {
-    sqlx::query("INSERT INTO audit_log(account_id,action,target,created_at) VALUES (?,?,?,?)")
+    sqlx::query("INSERT INTO audit_log(account_id,source_kind,action,target,created_at) VALUES (?,'web',?,?,?)")
         .bind(&actor.account_id)
         .bind(action)
         .bind(target)

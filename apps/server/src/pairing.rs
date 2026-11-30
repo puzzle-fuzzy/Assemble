@@ -572,6 +572,7 @@ pub async fn decide(
                 &state.pool,
                 Some(&session.account_id),
                 None,
+                crate::audit::Source::Web,
                 action,
                 row.device_name.as_deref(),
             )
@@ -776,6 +777,7 @@ pub async fn finish(State(state): State<Shared>, headers: HeaderMap, body: Bytes
                 &state.pool,
                 Some(&account_id),
                 Some(&device.id),
+                crate::audit::Source::Device,
                 actions::DEVICE_REGISTERED,
                 Some(&device.name),
             )

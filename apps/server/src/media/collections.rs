@@ -267,7 +267,7 @@ async fn audit_collection(
     id: &str,
 ) -> Result<(), ApiError> {
     sqlx::query(
-        "INSERT INTO audit_log(account_id,device_id,action,target,created_at) VALUES(?,?,?,?,?)",
+        "INSERT INTO audit_log(account_id,device_id,action,target,created_at,source_kind) VALUES(?,?,?,?,?,?)",
     )
     .bind(&principal.account_id)
     .bind(if principal.credential_kind == "device" {
@@ -278,6 +278,7 @@ async fn audit_collection(
     .bind(action)
     .bind(id)
     .bind(super::now())
+    .bind(principal.audit_source().kind().as_str())
     .execute(&mut **tx)
     .await?;
     Ok(())

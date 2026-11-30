@@ -11,6 +11,16 @@
   "time": "Time",
   "actor": "Actor",
   "device": "Device",
+  "source": "Operation source",
+  "sources": {
+    "web": "Web",
+    "deviceNamed": "Device client · {{name}}",
+    "unknownDevice": "Unknown device",
+    "maintenance": "Maintenance",
+    "maintenanceNamed": "Maintenance · {{name}}",
+    "system": "System task",
+    "unknown": "Source not recorded"
+  },
   "action": "Action",
   "subject": "Item",
   "view": "View record",

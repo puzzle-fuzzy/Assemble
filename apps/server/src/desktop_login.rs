@@ -190,6 +190,7 @@ pub async fn authorize_submit(
             &state.pool,
             Some(&session.account_id),
             None,
+            crate::audit::Source::Web,
             actions::DESKTOP_DENIED,
             Some(&request.device.name),
         )
@@ -221,6 +222,7 @@ async fn issue_code(
         &state.pool,
         Some(&session.account_id),
         None,
+        crate::audit::Source::Web,
         actions::DESKTOP_AUTHORIZED,
         Some(&request.device.name),
     )
@@ -310,6 +312,7 @@ pub async fn exchange(
         &state.pool,
         Some(&account_id),
         Some(&device.id),
+        crate::audit::Source::Device,
         actions::DEVICE_REGISTERED,
         Some(&device.name),
     )

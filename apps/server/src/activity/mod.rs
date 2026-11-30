@@ -5,8 +5,8 @@ pub use remote::{record_remote, recover_remote};
 use crate::{admin::Admin, error::ApiError, http::Shared};
 use assemble_protocol::{
     activity::{
-        ActivityActor, ActivityKind, ActivitySnapshot, ActivitySubject, AdminActivity,
-        AdminActivityTarget,
+        ActivityActor, ActivityKind, ActivitySnapshot, ActivitySource, ActivitySourceKind,
+        ActivitySubject, AdminActivity, AdminActivityTarget,
     },
     admin::{AdminDriveFile, AdminPage},
     primitives::{Timestamp, is_valid_id},
@@ -93,6 +93,8 @@ struct Row {
     actor_name: Option<String>,
     device_id: Option<String>,
     actor_device_name: Option<String>,
+    source_kind: String,
+    source_name: Option<String>,
     action: String,
     category: String,
     created_at: i64,
@@ -135,8 +137,20 @@ impl Row {
                     available: self.available != 0,
                 })
             });
-        let automatic = self.action == "send.expired"
-            || (self.action == "remote.ended" && self.device_id.is_none());
+        let source_kind = match self.source_kind.as_str() {
+            "unknown" => ActivitySourceKind::Unknown,
+            "web" => ActivitySourceKind::Web,
+            "device" => ActivitySourceKind::Device,
+            "maintenance" => ActivitySourceKind::Maintenance,
+            "system" => ActivitySourceKind::System,
+            _ => return Err(ApiError::internal("invalid activity source")),
+        };
+        // 旧到期记录的 account_id 是资源归属，不能升级后突然显示为人工操作者；
+        // 仅保留原有操作者投影，来源仍然 unknown，不据此回填执行入口。
+        let legacy_automatic = source_kind == ActivitySourceKind::Unknown
+            && (self.action == "send.expired"
+                || (self.action == "remote.ended" && self.device_id.is_none()));
+        let automatic = source_kind == ActivitySourceKind::System || legacy_automatic;
         Ok(AdminActivity {
             id: self.id.to_string(),
             actor: ActivityActor {
@@ -144,6 +158,10 @@ impl Row {
                 name: if automatic { None } else { self.actor_name },
                 device_id: self.device_id,
                 device_name: self.actor_device_name,
+            },
+            source: ActivitySource {
+                kind: source_kind,
+                name: self.source_name,
             },
             action: self.action,
             category: self.category,
@@ -153,8 +171,8 @@ impl Row {
         })
     }
 }
-const COLUMNS: &str = "SELECT a.id,a.account_id,coalesce(a.actor_name,u.display_name) AS actor_name,a.device_id,coalesce(a.actor_device_name,d.name) AS actor_device_name,a.action,a.category,a.created_at,a.subject_kind,a.subject_id,coalesce(a.subject_name,s.label) AS subject_name,coalesce(a.subject_owner,s.owner_id) AS subject_owner,a.snapshot,CASE WHEN s.id IS NOT NULL AND s.deleted_at IS NULL THEN 1 ELSE 0 END AS available FROM audit_log a LEFT JOIN accounts u ON u.id=a.account_id LEFT JOIN devices d ON d.id=a.device_id AND d.account_id=a.account_id LEFT JOIN activity_subjects s ON s.kind=a.subject_kind AND s.id=a.subject_id";
-const CONDITION: &str = "a.category IN ('remote','files','transfers','media') AND (?1='' OR ?1='all' OR a.category=?1) AND (?2 IS NULL OR a.created_at>=?2) AND (?3 IS NULL OR a.created_at<?3) AND (?4='' OR instr(lower(coalesce(a.actor_name,u.display_name,'')||' '||coalesce(a.actor_device_name,d.name,'')||' '||coalesce(a.subject_name,s.label,'')||' '||coalesce(a.account_id,'')||' '||coalesce(a.subject_id,'')||' '||a.action),lower(?4))>0)";
+const COLUMNS: &str = "SELECT a.id,a.account_id,coalesce(a.actor_name,u.display_name) AS actor_name,a.device_id,coalesce(a.actor_device_name,d.name) AS actor_device_name,a.source_kind,a.source_name,a.action,a.category,a.created_at,a.subject_kind,a.subject_id,coalesce(a.subject_name,s.label) AS subject_name,coalesce(a.subject_owner,s.owner_id) AS subject_owner,a.snapshot,CASE WHEN s.id IS NOT NULL AND s.deleted_at IS NULL THEN 1 ELSE 0 END AS available FROM audit_log a LEFT JOIN accounts u ON u.id=a.account_id LEFT JOIN devices d ON d.id=a.device_id AND d.account_id=a.account_id LEFT JOIN activity_subjects s ON s.kind=a.subject_kind AND s.id=a.subject_id";
+const CONDITION: &str = "a.category IN ('remote','files','transfers','media') AND (?1='' OR ?1='all' OR a.category=?1) AND (?2 IS NULL OR a.created_at>=?2) AND (?3 IS NULL OR a.created_at<?3) AND (?4='' OR instr(lower(coalesce(a.actor_name,u.display_name,'')||' '||coalesce(a.actor_device_name,d.name,'')||' '||coalesce(a.subject_name,s.label,'')||' '||coalesce(a.account_id,'')||' '||coalesce(a.subject_id,'')||' '||a.source_kind||' '||coalesce(a.source_name,'')||' '||a.action),lower(?4))>0)";
 async fn list(
     State(state): State<Shared>,
     _admin: Admin,

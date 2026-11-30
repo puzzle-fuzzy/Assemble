@@ -538,7 +538,7 @@ async fn record(
     .execute(&mut *tx)
     .await?;
     storage::queue(&mut tx, &row.id).await?;
-    sqlx::query("INSERT INTO audit_log(account_id,device_id,action,target,created_at) VALUES (?,?,'drive.created',?,?)")
+    sqlx::query("INSERT INTO audit_log(account_id,device_id,source_kind,action,target,created_at) VALUES (?,?,'device','drive.created',?,?)")
         .bind(&identity.account_id).bind(&identity.device_id).bind(&file.file.id).bind(now.as_millis()).execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(())

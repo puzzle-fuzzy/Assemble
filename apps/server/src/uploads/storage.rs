@@ -72,7 +72,7 @@ pub(crate) async fn cleanup(state: &Shared, id: &str) -> Result<(), ApiError> {
             .execute(&mut *tx)
             .await?;
             if attempts == Some(0) {
-                sqlx::query("INSERT INTO audit_log(account_id,device_id,action,target,created_at) SELECT account_id,device_id,'drive.upload_cleanup_failed',id,? FROM drive_uploads WHERE id=?")
+                sqlx::query("INSERT INTO audit_log(account_id,device_id,source_kind,action,target,created_at) SELECT account_id,device_id,'system','drive.upload_cleanup_failed',id,? FROM drive_uploads WHERE id=?")
                     .bind(assemble_protocol::primitives::Timestamp::now().as_millis()).bind(id).execute(&mut *tx).await?;
             }
             tx.commit().await?;

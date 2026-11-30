@@ -19,6 +19,7 @@ pub async fn set_mode(
     enabled: bool,
     mode: assemble_protocol::dht::DhtMode,
     actor: Option<&str>,
+    source: crate::audit::Source<'_>,
 ) -> Result<(), crate::error::ApiError> {
     if !enabled && mode != assemble_protocol::dht::DhtMode::Stopped {
         return Err(crate::error::ApiError::conflict(
@@ -34,8 +35,8 @@ pub async fn set_mode(
         .await?
         .rows_affected();
     if changed > 0 {
-        sqlx::query("INSERT INTO audit_log (account_id, action, target, created_at) VALUES (?, 'dht.mode_changed', ?, ?)")
-            .bind(actor).bind(mode.as_str()).bind(now()).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO audit_log (account_id, source_kind, source_name, action, target, created_at) VALUES (?, ?, ?, 'dht.mode_changed', ?, ?)")
+            .bind(actor).bind(source.kind().as_str()).bind(source.name()).bind(mode.as_str()).bind(now()).execute(&mut *tx).await?;
     }
     tx.commit().await?;
     Ok(())

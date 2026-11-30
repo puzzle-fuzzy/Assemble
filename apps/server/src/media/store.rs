@@ -461,7 +461,7 @@ pub(super) async fn audit(
         entry.id
     );
     sqlx::query(
-        "INSERT INTO audit_log(account_id,device_id,action,target,created_at) VALUES(?,?,?,?,?)",
+        "INSERT INTO audit_log(account_id,device_id,action,target,created_at,source_kind) VALUES(?,?,?,?,?,?)",
     )
     .bind(&principal.account_id)
     .bind(if principal.credential_kind == "device" {
@@ -472,6 +472,7 @@ pub(super) async fn audit(
     .bind(action)
     .bind(target)
     .bind(super::now())
+    .bind(principal.audit_source().kind().as_str())
     .execute(&mut **tx)
     .await?;
     Ok(())

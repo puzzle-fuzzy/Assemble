@@ -415,7 +415,9 @@ mod tests {
             .await
             .unwrap();
         sqlx::query("INSERT INTO drive_files(id,account_id,parent_id,name,size,sha256,version,created_at,updated_at) VALUES('file','owner','child','旧<文件>',0,?,7,123,456)").bind(&digest).execute(&old).await.unwrap();
-        crate::audit::record(&old, Some("owner"), None, "drive.created", Some("file")).await;
+        // 历史夹具使用当时的写入形状，不能让新版审计入口假装支持旧结构。
+        sqlx::query("INSERT INTO audit_log(account_id,action,target,created_at) VALUES('owner','drive.created','file',123)")
+            .execute(&old).await.unwrap();
         let audit_before: String =
             sqlx::query_scalar("SELECT snapshot FROM audit_log WHERE action='drive.created'")
                 .fetch_one(&old)
