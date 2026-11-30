@@ -1,0 +1,8 @@
+{
+  "never": "尚未同步",
+  "updated": "更新于 {{at}}",
+  "refreshing": "正在同步…",
+  "failed": "同步失败，尚未获取名单。",
+  "failedRetained": "同步失败，保留 {{at}} 的名单。",
+  "retry": "重新同步"
+}

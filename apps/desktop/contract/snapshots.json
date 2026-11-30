@@ -103,7 +103,13 @@
     "remote": {
       "sessions": []
     },
-    "driveTrash": null
+    "driveTrash": null,
+    "plannerSync": {
+      "lastAppliedAt": null,
+      "refreshing": false,
+      "lastError": null
+    },
+    "snapshotRevision": "0"
   },
   {
     "service": {
@@ -151,7 +157,13 @@
     "remote": {
       "sessions": []
     },
-    "driveTrash": null
+    "driveTrash": null,
+    "plannerSync": {
+      "lastAppliedAt": null,
+      "refreshing": false,
+      "lastError": null
+    },
+    "snapshotRevision": "0"
   },
   {
     "service": {
@@ -295,6 +307,7 @@
     "launchAtLogin": "enabled",
     "notice": null,
     "planner": {
+      "revision": "9007199254740993",
       "navigation": [
         {
           "resource": "schedule",
@@ -441,7 +454,13 @@
       "total": 1,
       "page": 1,
       "pageSize": 10
-    }
+    },
+    "plannerSync": {
+      "lastAppliedAt": "2026-11-25T01:00:00.000Z",
+      "refreshing": false,
+      "lastError": null
+    },
+    "snapshotRevision": "0"
   },
   {
     "service": {
@@ -492,7 +511,13 @@
     "remote": {
       "sessions": []
     },
-    "driveTrash": null
+    "driveTrash": null,
+    "plannerSync": {
+      "lastAppliedAt": null,
+      "refreshing": false,
+      "lastError": null
+    },
+    "snapshotRevision": "0"
   },
   {
     "service": {
@@ -543,7 +568,13 @@
     "remote": {
       "sessions": []
     },
-    "driveTrash": null
+    "driveTrash": null,
+    "plannerSync": {
+      "lastAppliedAt": null,
+      "refreshing": false,
+      "lastError": null
+    },
+    "snapshotRevision": "0"
   },
   {
     "service": {
@@ -593,6 +624,7 @@
     "launchAtLogin": "enabled",
     "notice": null,
     "planner": {
+      "revision": "9007199254740993",
       "notifications": [],
       "schedules": [],
       "reminders": [],
@@ -623,7 +655,13 @@
     "remote": {
       "sessions": []
     },
-    "driveTrash": null
+    "driveTrash": null,
+    "plannerSync": {
+      "lastAppliedAt": "2026-11-25T01:00:00.000Z",
+      "refreshing": false,
+      "lastError": null
+    },
+    "snapshotRevision": "0"
   },
   {
     "service": {
@@ -673,6 +711,7 @@
     "launchAtLogin": "enabled",
     "notice": null,
     "planner": {
+      "revision": "9007199254740993",
       "notifications": [
         {
           "id": "sche-1-1795544400000",
@@ -789,7 +828,13 @@
     "remote": {
       "sessions": []
     },
-    "driveTrash": null
+    "driveTrash": null,
+    "plannerSync": {
+      "lastAppliedAt": "2026-11-25T01:00:00.000Z",
+      "refreshing": false,
+      "lastError": null
+    },
+    "snapshotRevision": "0"
   },
   {
     "service": {
@@ -924,6 +969,7 @@
     "launchAtLogin": "enabled",
     "notice": null,
     "planner": {
+      "revision": "9007199254740993",
       "notifications": [
         {
           "id": "sche-1-1795544400000",
@@ -1040,7 +1086,13 @@
     "remote": {
       "sessions": []
     },
-    "driveTrash": null
+    "driveTrash": null,
+    "plannerSync": {
+      "lastAppliedAt": "2026-11-25T01:00:00.000Z",
+      "refreshing": false,
+      "lastError": null
+    },
+    "snapshotRevision": "0"
   },
   {
     "service": {
@@ -1105,6 +1157,7 @@
     "launchAtLogin": "disabled",
     "notice": null,
     "planner": {
+      "revision": "9007199254740993",
       "notifications": [],
       "schedules": [],
       "reminders": [],
@@ -1135,7 +1188,13 @@
     "remote": {
       "sessions": []
     },
-    "driveTrash": null
+    "driveTrash": null,
+    "plannerSync": {
+      "lastAppliedAt": "2026-11-25T01:00:00.000Z",
+      "refreshing": false,
+      "lastError": null
+    },
+    "snapshotRevision": "0"
   },
   {
     "service": {
@@ -1200,6 +1259,7 @@
     "launchAtLogin": "enabled",
     "notice": null,
     "planner": {
+      "revision": "9007199254740993",
       "notifications": [],
       "schedules": [
         {
@@ -1248,7 +1308,13 @@
     "remote": {
       "sessions": []
     },
-    "driveTrash": null
+    "driveTrash": null,
+    "plannerSync": {
+      "lastAppliedAt": "2026-11-25T01:00:00.000Z",
+      "refreshing": false,
+      "lastError": null
+    },
+    "snapshotRevision": "0"
   },
   {
     "service": {
@@ -1384,6 +1450,7 @@
     "launchAtLogin": "enabled",
     "notice": null,
     "planner": {
+      "revision": "9007199254740993",
       "notifications": [
         {
           "id": "sche-1-1795544400000",
@@ -1500,7 +1567,13 @@
     "remote": {
       "sessions": []
     },
-    "driveTrash": null
+    "driveTrash": null,
+    "plannerSync": {
+      "lastAppliedAt": "2026-11-25T01:00:00.000Z",
+      "refreshing": false,
+      "lastError": null
+    },
+    "snapshotRevision": "0"
   },
   {
     "service": {
@@ -1649,6 +1722,7 @@
     "drive": null,
     "sendMenu": "unsupported",
     "planner": {
+      "revision": "9007199254740993",
       "notifications": [
         {
           "id": "sche-1-1795544400000",
@@ -1765,7 +1839,13 @@
     "remote": {
       "sessions": []
     },
-    "driveTrash": null
+    "driveTrash": null,
+    "plannerSync": {
+      "lastAppliedAt": "2026-11-25T01:00:00.000Z",
+      "refreshing": false,
+      "lastError": null
+    },
+    "snapshotRevision": "0"
   },
   {
     "service": {
@@ -1917,6 +1997,7 @@
     "launchAtLogin": "enabled",
     "notice": null,
     "planner": {
+      "revision": "9007199254740993",
       "notifications": [
         {
           "id": "sche-1-1795544400000",
@@ -2033,7 +2114,13 @@
     "remote": {
       "sessions": []
     },
-    "driveTrash": null
+    "driveTrash": null,
+    "plannerSync": {
+      "lastAppliedAt": "2026-11-25T01:00:00.000Z",
+      "refreshing": false,
+      "lastError": null
+    },
+    "snapshotRevision": "0"
   },
   {
     "service": {
@@ -2081,7 +2168,13 @@
     "remote": {
       "sessions": []
     },
-    "driveTrash": null
+    "driveTrash": null,
+    "plannerSync": {
+      "lastAppliedAt": null,
+      "refreshing": false,
+      "lastError": null
+    },
+    "snapshotRevision": "0"
   },
   {
     "service": {
@@ -2129,7 +2222,13 @@
     "remote": {
       "sessions": []
     },
-    "driveTrash": null
+    "driveTrash": null,
+    "plannerSync": {
+      "lastAppliedAt": null,
+      "refreshing": false,
+      "lastError": null
+    },
+    "snapshotRevision": "0"
   },
   {
     "service": {
@@ -2191,6 +2290,7 @@
     "launchAtLogin": "enabled",
     "notice": null,
     "planner": {
+      "revision": "9007199254740993",
       "notifications": [
         {
           "id": "sche-1-1795544400000",
@@ -2323,7 +2423,13 @@
     "remote": {
       "sessions": []
     },
-    "driveTrash": null
+    "driveTrash": null,
+    "plannerSync": {
+      "lastAppliedAt": "2026-11-25T01:00:00.000Z",
+      "refreshing": false,
+      "lastError": null
+    },
+    "snapshotRevision": "0"
   },
   {
     "service": {
@@ -2388,6 +2494,7 @@
     "launchAtLogin": "enabled",
     "notice": null,
     "planner": {
+      "revision": "9007199254740993",
       "notifications": [
         {
           "id": "sche-1-1795544400000",
@@ -2514,7 +2621,13 @@
         }
       ]
     },
-    "driveTrash": null
+    "driveTrash": null,
+    "plannerSync": {
+      "lastAppliedAt": "2026-11-25T01:00:00.000Z",
+      "refreshing": false,
+      "lastError": null
+    },
+    "snapshotRevision": "0"
   },
   {
     "service": {
@@ -2579,6 +2692,7 @@
     "launchAtLogin": "enabled",
     "notice": null,
     "planner": {
+      "revision": "9007199254740993",
       "notifications": [
         {
           "id": "sche-1-1795544400000",
@@ -2705,7 +2819,13 @@
         }
       ]
     },
-    "driveTrash": null
+    "driveTrash": null,
+    "plannerSync": {
+      "lastAppliedAt": "2026-11-25T01:00:00.000Z",
+      "refreshing": false,
+      "lastError": null
+    },
+    "snapshotRevision": "0"
   },
   {
     "service": {
@@ -2770,6 +2890,7 @@
     "launchAtLogin": "enabled",
     "notice": null,
     "planner": {
+      "revision": "9007199254740993",
       "notifications": [
         {
           "id": "sche-1-1795544400000",
@@ -2897,7 +3018,13 @@
         }
       ]
     },
-    "driveTrash": null
+    "driveTrash": null,
+    "plannerSync": {
+      "lastAppliedAt": "2026-11-25T01:00:00.000Z",
+      "refreshing": false,
+      "lastError": null
+    },
+    "snapshotRevision": "0"
   },
   {
     "service": {
@@ -2962,6 +3089,7 @@
     "launchAtLogin": "enabled",
     "notice": null,
     "planner": {
+      "revision": "9007199254740993",
       "notifications": [
         {
           "id": "sche-1-1795544400000",
@@ -3089,7 +3217,13 @@
         }
       ]
     },
-    "driveTrash": null
+    "driveTrash": null,
+    "plannerSync": {
+      "lastAppliedAt": "2026-11-25T01:00:00.000Z",
+      "refreshing": false,
+      "lastError": null
+    },
+    "snapshotRevision": "0"
   },
   {
     "service": {
@@ -3205,6 +3339,7 @@
     "launchAtLogin": "enabled",
     "notice": null,
     "planner": {
+      "revision": "9007199254740993",
       "navigation": [
         {
           "resource": "schedule",
@@ -3351,6 +3486,416 @@
       "total": 1,
       "page": 1,
       "pageSize": 10
-    }
+    },
+    "plannerSync": {
+      "lastAppliedAt": "2026-11-25T01:00:00.000Z",
+      "refreshing": false,
+      "lastError": null
+    },
+    "snapshotRevision": "0"
+  },
+  {
+    "service": {
+      "target": "development",
+      "reachable": true,
+      "stream": "connected"
+    },
+    "session": {
+      "phase": "signedIn",
+      "account": {
+        "id": "3d1c0a5e-6cf4-4d3a-9a67-1f2f4c1f6f01",
+        "username": "example",
+        "displayName": "Example",
+        "email": "example@example.test",
+        "avatarUrl": "https://avatars.githubusercontent.com/u/123?s=96"
+      },
+      "device": {
+        "id": "9b2e7c4d1a5f4e3b8c6d0a1b2c3d4e5f",
+        "name": "MacBook-Pro",
+        "platform": "macos",
+        "online": true
+      }
+    },
+    "devices": [
+      {
+        "id": "9b2e7c4d1a5f4e3b8c6d0a1b2c3d4e5f",
+        "name": "MacBook-Pro",
+        "platform": "macos",
+        "online": true
+      }
+    ],
+    "transfers": [],
+    "draft": null,
+    "driveTree": null,
+    "drive": null,
+    "sendMenu": "unsupported",
+    "receive": {
+      "customFolder": null,
+      "displayPath": null
+    },
+    "launchAtLogin": "unsupported",
+    "notice": null,
+    "planner": null,
+    "plannerMuted": false,
+    "downloads": {
+      "browserTaskId": null,
+      "folderName": "网络下载",
+      "toolsAvailable": true,
+      "tasks": [],
+      "assistantAllowed": false,
+      "directBtAvailable": false
+    },
+    "systemNotifications": {
+      "items": [],
+      "available": true
+    },
+    "update": {
+      "state": "idle",
+      "version": null,
+      "received": null,
+      "total": null,
+      "checkedAt": null,
+      "error": null
+    },
+    "remote": {
+      "sessions": []
+    },
+    "driveTrash": null,
+    "plannerSync": {
+      "lastAppliedAt": null,
+      "refreshing": false,
+      "lastError": null
+    },
+    "snapshotRevision": "0"
+  },
+  {
+    "service": {
+      "target": "development",
+      "reachable": true,
+      "stream": "connected"
+    },
+    "session": {
+      "phase": "signedIn",
+      "account": {
+        "id": "3d1c0a5e-6cf4-4d3a-9a67-1f2f4c1f6f01",
+        "username": "example",
+        "displayName": "Example",
+        "email": "example@example.test",
+        "avatarUrl": "https://avatars.githubusercontent.com/u/123?s=96"
+      },
+      "device": {
+        "id": "9b2e7c4d1a5f4e3b8c6d0a1b2c3d4e5f",
+        "name": "MacBook-Pro",
+        "platform": "macos",
+        "online": true
+      }
+    },
+    "devices": [
+      {
+        "id": "9b2e7c4d1a5f4e3b8c6d0a1b2c3d4e5f",
+        "name": "MacBook-Pro",
+        "platform": "macos",
+        "online": true
+      }
+    ],
+    "transfers": [],
+    "draft": null,
+    "driveTree": null,
+    "drive": null,
+    "sendMenu": "unsupported",
+    "receive": {
+      "customFolder": null,
+      "displayPath": null
+    },
+    "launchAtLogin": "unsupported",
+    "notice": null,
+    "planner": null,
+    "plannerMuted": false,
+    "downloads": {
+      "browserTaskId": null,
+      "folderName": "网络下载",
+      "toolsAvailable": true,
+      "tasks": [],
+      "assistantAllowed": false,
+      "directBtAvailable": false
+    },
+    "systemNotifications": {
+      "items": [],
+      "available": true
+    },
+    "update": {
+      "state": "idle",
+      "version": null,
+      "received": null,
+      "total": null,
+      "checkedAt": null,
+      "error": null
+    },
+    "remote": {
+      "sessions": []
+    },
+    "driveTrash": null,
+    "plannerSync": {
+      "lastAppliedAt": null,
+      "refreshing": true,
+      "lastError": null
+    },
+    "snapshotRevision": "0"
+  },
+  {
+    "service": {
+      "target": "development",
+      "reachable": true,
+      "stream": "connected"
+    },
+    "session": {
+      "phase": "signedIn",
+      "account": {
+        "id": "3d1c0a5e-6cf4-4d3a-9a67-1f2f4c1f6f01",
+        "username": "example",
+        "displayName": "Example",
+        "email": "example@example.test",
+        "avatarUrl": "https://avatars.githubusercontent.com/u/123?s=96"
+      },
+      "device": {
+        "id": "9b2e7c4d1a5f4e3b8c6d0a1b2c3d4e5f",
+        "name": "MacBook-Pro",
+        "platform": "macos",
+        "online": true
+      }
+    },
+    "devices": [
+      {
+        "id": "9b2e7c4d1a5f4e3b8c6d0a1b2c3d4e5f",
+        "name": "MacBook-Pro",
+        "platform": "macos",
+        "online": true
+      }
+    ],
+    "transfers": [],
+    "draft": null,
+    "driveTree": null,
+    "drive": null,
+    "sendMenu": "unsupported",
+    "receive": {
+      "customFolder": null,
+      "displayPath": null
+    },
+    "launchAtLogin": "unsupported",
+    "notice": null,
+    "planner": null,
+    "plannerMuted": false,
+    "downloads": {
+      "browserTaskId": null,
+      "folderName": "网络下载",
+      "toolsAvailable": true,
+      "tasks": [],
+      "assistantAllowed": false,
+      "directBtAvailable": false
+    },
+    "systemNotifications": {
+      "items": [],
+      "available": true
+    },
+    "update": {
+      "state": "idle",
+      "version": null,
+      "received": null,
+      "total": null,
+      "checkedAt": null,
+      "error": null
+    },
+    "remote": {
+      "sessions": []
+    },
+    "driveTrash": null,
+    "plannerSync": {
+      "lastAppliedAt": null,
+      "refreshing": false,
+      "lastError": "fetchFailed"
+    },
+    "snapshotRevision": "0"
+  },
+  {
+    "service": {
+      "target": "development",
+      "reachable": true,
+      "stream": "connected"
+    },
+    "session": {
+      "phase": "signedIn",
+      "account": {
+        "id": "3d1c0a5e-6cf4-4d3a-9a67-1f2f4c1f6f01",
+        "username": "example",
+        "displayName": "Example",
+        "email": "example@example.test",
+        "avatarUrl": "https://avatars.githubusercontent.com/u/123?s=96"
+      },
+      "device": {
+        "id": "9b2e7c4d1a5f4e3b8c6d0a1b2c3d4e5f",
+        "name": "MacBook-Pro",
+        "platform": "macos",
+        "online": true
+      }
+    },
+    "devices": [
+      {
+        "id": "9b2e7c4d1a5f4e3b8c6d0a1b2c3d4e5f",
+        "name": "MacBook-Pro",
+        "platform": "macos",
+        "online": true
+      }
+    ],
+    "transfers": [],
+    "draft": null,
+    "driveTree": null,
+    "drive": null,
+    "sendMenu": "unsupported",
+    "receive": {
+      "customFolder": null,
+      "displayPath": null
+    },
+    "launchAtLogin": "unsupported",
+    "notice": null,
+    "planner": {
+      "revision": "9007199254740993",
+      "schedules": [],
+      "reminders": [
+        {
+          "id": "remi-2",
+          "version": 1,
+          "status": "scheduled",
+          "createdBy": "MacBook-Pro",
+          "title": "给妈妈打电话",
+          "dueAt": "2026-11-26T12:00:00.000Z",
+          "notes": null
+        }
+      ],
+      "notifications": [],
+      "focus": null,
+      "compose": null
+    },
+    "plannerMuted": false,
+    "downloads": {
+      "browserTaskId": null,
+      "folderName": "网络下载",
+      "toolsAvailable": true,
+      "tasks": [],
+      "assistantAllowed": false,
+      "directBtAvailable": false
+    },
+    "systemNotifications": {
+      "items": [],
+      "available": true
+    },
+    "update": {
+      "state": "idle",
+      "version": null,
+      "received": null,
+      "total": null,
+      "checkedAt": null,
+      "error": null
+    },
+    "remote": {
+      "sessions": []
+    },
+    "driveTrash": null,
+    "plannerSync": {
+      "lastAppliedAt": "2026-11-30T08:05:09.000Z",
+      "refreshing": false,
+      "lastError": null
+    },
+    "snapshotRevision": "0"
+  },
+  {
+    "service": {
+      "target": "development",
+      "reachable": true,
+      "stream": "connected"
+    },
+    "session": {
+      "phase": "signedIn",
+      "account": {
+        "id": "3d1c0a5e-6cf4-4d3a-9a67-1f2f4c1f6f01",
+        "username": "example",
+        "displayName": "Example",
+        "email": "example@example.test",
+        "avatarUrl": "https://avatars.githubusercontent.com/u/123?s=96"
+      },
+      "device": {
+        "id": "9b2e7c4d1a5f4e3b8c6d0a1b2c3d4e5f",
+        "name": "MacBook-Pro",
+        "platform": "macos",
+        "online": true
+      }
+    },
+    "devices": [
+      {
+        "id": "9b2e7c4d1a5f4e3b8c6d0a1b2c3d4e5f",
+        "name": "MacBook-Pro",
+        "platform": "macos",
+        "online": true
+      }
+    ],
+    "transfers": [],
+    "draft": null,
+    "driveTree": null,
+    "drive": null,
+    "sendMenu": "unsupported",
+    "receive": {
+      "customFolder": null,
+      "displayPath": null
+    },
+    "launchAtLogin": "unsupported",
+    "notice": null,
+    "planner": {
+      "revision": "9007199254740993",
+      "schedules": [],
+      "reminders": [
+        {
+          "id": "remi-2",
+          "version": 1,
+          "status": "scheduled",
+          "createdBy": "MacBook-Pro",
+          "title": "给妈妈打电话",
+          "dueAt": "2026-11-26T12:00:00.000Z",
+          "notes": null
+        }
+      ],
+      "notifications": [],
+      "focus": null,
+      "compose": null
+    },
+    "plannerMuted": false,
+    "downloads": {
+      "browserTaskId": null,
+      "folderName": "网络下载",
+      "toolsAvailable": true,
+      "tasks": [],
+      "assistantAllowed": false,
+      "directBtAvailable": false
+    },
+    "systemNotifications": {
+      "items": [],
+      "available": true
+    },
+    "update": {
+      "state": "idle",
+      "version": null,
+      "received": null,
+      "total": null,
+      "checkedAt": null,
+      "error": null
+    },
+    "remote": {
+      "sessions": []
+    },
+    "driveTrash": null,
+    "plannerSync": {
+      "lastAppliedAt": "2026-11-30T08:05:09.000Z",
+      "refreshing": false,
+      "lastError": "fetchFailed"
+    },
+    "snapshotRevision": "0"
   }
 ]

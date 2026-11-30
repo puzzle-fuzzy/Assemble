@@ -27,6 +27,7 @@ use tokio_util::io::StreamReader;
 use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
 
+use assemble_protocol::agenda;
 use assemble_protocol::device::{Device, DeviceListing, RenameDeviceInput};
 use assemble_protocol::drive::{DriveFile, DriveListing, RenameInput};
 use assemble_protocol::error::ApiErrorBody;
@@ -743,6 +744,78 @@ impl Client {
         self.call_json(Call::get("/v1/planner"), options).await
     }
 
+    /// 独立时间窗查询；游标失效原样返回，调用者重新读取后才能拼接结果。
+    pub async fn planner_agenda(
+        &self,
+        query: &agenda::Query,
+        options: &RequestOptions<'_>,
+    ) -> Result<agenda::Page, ClientError> {
+        if !query.valid() {
+            return Err(ClientError::InvalidRequest);
+        }
+        let mut call = Call::get("/v1/planner/agenda")
+            .query("from", wire_string(query.from)?)
+            .query("until", wire_string(query.until)?)
+            .query("kind", wire_string(query.kind)?)
+            .query("order", wire_string(query.order)?)
+            .query("pageSize", query.page_size.to_string());
+        if let Some(status) = query.schedule_status {
+            call = call.query("scheduleStatus", wire_string(status)?);
+        }
+        if let Some(status) = query.reminder_status {
+            call = call.query("reminderStatus", wire_string(status)?);
+        }
+        if let Some(cursor) = &query.cursor {
+            call = call.query("cursor", cursor.clone());
+        }
+        self.call_json(call, options).await
+    }
+
+    /// 查询固定截止时刻之前尚未处理的提醒，包含调度尚未标成 fired 的记录。
+    pub async fn unhandled_reminders(
+        &self,
+        query: &agenda::UnresolvedQuery,
+        options: &RequestOptions<'_>,
+    ) -> Result<agenda::UnresolvedPage, ClientError> {
+        if !query.valid() {
+            return Err(ClientError::InvalidRequest);
+        }
+        let mut call = Call::get("/v1/planner/unhandled-reminders")
+            .query("through", wire_string(query.through)?)
+            .query("order", wire_string(query.order)?)
+            .query("pageSize", query.page_size.to_string());
+        if let Some(cursor) = &query.cursor {
+            call = call.query("cursor", cursor.clone());
+        }
+        self.call_json(call, options).await
+    }
+
+    /// 按标识读取完整日程，不受当前工作名单的时间与条数裁剪影响。
+    pub async fn schedule(
+        &self,
+        id: &str,
+        options: &RequestOptions<'_>,
+    ) -> Result<Schedule, ClientError> {
+        self.call_json(
+            Call::get(&format!("/v1/schedules/{}", id_segment(id)?)),
+            options,
+        )
+        .await
+    }
+
+    /// 按标识读取完整提醒，不推进到点状态或修改通知。
+    pub async fn reminder(
+        &self,
+        id: &str,
+        options: &RequestOptions<'_>,
+    ) -> Result<Reminder, ClientError> {
+        self.call_json(
+            Call::get(&format!("/v1/reminders/{}", id_segment(id)?)),
+            options,
+        )
+        .await
+    }
+
     /// 按所属记录重新授权导航，不接受调用者提供的目标 URL。
     pub async fn record_locations(
         &self,
@@ -925,10 +998,10 @@ impl Client {
             return Err(ClientError::InvalidRequest);
         }
         let mut call = Call::get("/v1/sends")
-            .query("direction", enum_spelling(query.direction)?)
+            .query("direction", wire_string(query.direction)?)
             .query("limit", query.limit.to_string());
         if let Some(state) = query.state {
-            call = call.query("state", enum_spelling(state)?);
+            call = call.query("state", wire_string(state)?);
         }
         let listing: SendListing = self.call_json(call, options).await?;
         Ok(listing.items)
@@ -1369,7 +1442,7 @@ fn json<T: Serialize>(value: &T) -> Result<Value, ClientError> {
     serde_json::to_value(value).map_err(|_| ClientError::InvalidRequest)
 }
 
-fn enum_spelling<T: Serialize>(value: T) -> Result<String, ClientError> {
+fn wire_string<T: Serialize>(value: T) -> Result<String, ClientError> {
     match json(&value)? {
         Value::String(spelling) => Ok(spelling),
         _ => Err(ClientError::InvalidRequest),

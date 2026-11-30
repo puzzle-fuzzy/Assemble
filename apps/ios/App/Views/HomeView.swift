@@ -56,6 +56,25 @@ struct HomeView: View {
                 }
             }
 
+            if syncFailure != nil || permissionDenied || schedulingFailure != nil {
+                Section {
+                    if let syncFailure {
+                        Label(syncFailure, systemImage: "exclamationmark.arrow.triangle.2.circlepath")
+                            .accessibilityIdentifier("home.syncFailure")
+                    }
+                    if permissionDenied {
+                        Label(Words.notificationPermissionWarning(remindersEnabled: model.remindersEnabled), systemImage: "bell.slash")
+                            .accessibilityIdentifier("home.permissionDenied")
+                    }
+                    if let schedulingFailure {
+                        Label(schedulingFailure, systemImage: "exclamationmark.circle")
+                            .accessibilityIdentifier("home.schedulingFailure")
+                    }
+                }
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            }
+
             if let planner = model.planner {
                 if !planner.notifications.isEmpty {
                     Section {
@@ -119,7 +138,7 @@ struct HomeView: View {
                         .accessibilityIdentifier("reminder.row.\(reminder.id)")
                     }
                 }
-            } else {
+            } else if model.plannerSync.refreshing || model.plannerSync.lastError == nil {
                 Section {
                     HStack {
                         Spacer()
@@ -181,6 +200,20 @@ struct HomeView: View {
                 self.opened = nil
             }
         }
+    }
+
+    private var syncFailure: String? {
+        Words.plannerSyncFailure(model.plannerSync)
+    }
+
+    private var permissionDenied: Bool {
+        model.permissionObservation?.settings.authorization == .denied
+            && (model.remindersEnabled || model.remindersDenied)
+    }
+
+    private var schedulingFailure: String? {
+        guard model.remindersEnabled, let observation = model.schedulingObservation else { return nil }
+        return Words.schedulingFailure(observation)
     }
 }
 

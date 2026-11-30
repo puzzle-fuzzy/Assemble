@@ -160,6 +160,41 @@ fn ordinal_at(start: i64, repeat: Repeat, at_ms: i64) -> i64 {
     }
 }
 
+/// 查询使用精确序号，不继承旧提醒接口的一千年月度封顶。调用方已限定有效时间和窗口。
+/// 这里只做直接日历运算，不从系列建立时逐月走到查询窗口。
+pub(crate) fn exact_ordinal_range(
+    rule: &Recurrence,
+    lower_ms: i64,
+    upper_ms: i64,
+) -> Option<(i64, i64)> {
+    let upper_ms = rule
+        .repeat_until
+        .map_or(upper_ms, |until| upper_ms.min(until));
+    if lower_ms > upper_ms || upper_ms < rule.start_at {
+        return None;
+    }
+    let ordinal = |at_ms| {
+        if at_ms < rule.start_at {
+            -1
+        } else if rule.repeat == Repeat::Monthly {
+            months_between(
+                rule.start_at + SHANGHAI_OFFSET_MS,
+                at_ms + SHANGHAI_OFFSET_MS,
+            )
+            .max(0)
+        } else {
+            ordinal_at(rule.start_at, rule.repeat, at_ms)
+        }
+    };
+    let first = ordinal(lower_ms.saturating_sub(1)) + 1;
+    let last = ordinal(upper_ms);
+    (first <= last).then_some((first, last))
+}
+
+pub(crate) fn exact_occurrence_at(rule: &Recurrence, ordinal: i64) -> i64 {
+    at_ordinal(rule.start_at, rule.repeat, ordinal)
+}
+
 /// 第 `ordinal` 次出现的时刻。
 fn at_ordinal(start: i64, repeat: Repeat, ordinal: i64) -> i64 {
     match repeat {

@@ -1,25 +1,11 @@
-// 在模拟器里把 iOS 应用真的跑一遍：起一个一次性的本机服务端，建一个测试账户，
-// 用 Xcode 的界面测试走完"扫码配对登录 → 名单 → 打开到点提醒 → 系统通知 → 点开定位"，
-// 最后收摊。只在装了 Xcode 的 Mac 上能用：
-//
-//   bun run ios:simulate                 模拟器默认用 iPhone 17 Pro
-//   ASSEMBLE_IOS_SIMULATOR="iPhone Air" bun run ios:simulate
-//
-// 它不打开模拟器的窗口，不碰这台 Mac 的系统钥匙串（模拟器里的钥匙串是它自己的），
-// 也不动"应用程序"里装着的桌面端。测试账户只存在于一次性的数据目录里，跑完就删；
-// 模拟器里的应用每回开始前先卸掉，上一回留下的登录和通知的权限不带到这一回。
-// 界面测试在几个关键处各留一张截图，跑完从测试报告里导出来。
-//
-// 它驱动的是模拟器里的界面，不是人的手：用不着用户在场，也不会动用户的鼠标键盘。
-// 真机上摄像头扫码、通知的横幅是什么样子，仍然只有真机回答得了。
-
+// 本次独占的模拟器、临时回环服务与真实界面验收。不开 Simulator 窗口，不碰现有设备、
+// Mac 钥匙串或已安装的桌面端；结束后只删除本次创建的模拟器与中间构建产物。
+// ASSEMBLE_IOS_SIMULATOR 现在选择新设备的型号（默认 iPhone 17 Pro），不再复用同名设备。
 import { Database } from "bun:sqlite";
-import { spawn, spawnSync } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
-  chmodSync,
   closeSync,
-  copyFileSync,
   mkdirSync,
   mkdtempSync,
   openSync,
@@ -31,13 +17,35 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  isolatedEnvironment,
+  PlannerFaultController,
+  type SimulatorDeviceType,
+  type SimulatorRuntime,
+  selectSimulatorSpec,
+  serverExecutable,
+} from "./simulator-support";
+
+if (process.platform !== "darwin")
+  throw new Error("ios:simulate requires macOS");
+// 旧开关会误导人以为沿用已有设备；必须在创建目录、设备或启动进程之前解释新基线。
+if (process.env.ASSEMBLE_IOS_KEEP_APP === "1")
+  throw new Error(
+    "ios:simulate now creates and deletes its own simulator; ASSEMBLE_IOS_KEEP_APP=1 is no longer supported. The UI flow verifies permission/session persistence by relaunching on that owned simulator.",
+  );
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const ios = join(root, "apps/ios");
-const artifacts = join(root, ".artifacts/ios");
+const environment = isolatedEnvironment(process.env);
+const server = serverExecutable(root, environment.CARGO_TARGET_DIR);
 const simulator = process.env.ASSEMBLE_IOS_SIMULATOR ?? "iPhone 17 Pro";
+const only = process.env.ASSEMBLE_IOS_ONLY;
+const stamp = `${new Date().toISOString().replace(/[:.]/g, "-")}-${randomBytes(4).toString("hex")}`;
+const report = join(root, ".artifacts/ios", stamp);
+const derivedData = join(report, "DerivedData");
 const account = "iostest";
 const email = "iostest@example.test";
+const password = randomBytes(18).toString("hex");
 
 function run(
   command: string,
@@ -46,230 +54,301 @@ function run(
 ) {
   const result = spawnSync(command, args, {
     cwd: options.cwd ?? root,
-    env: { ...process.env, ...options.env },
+    env: { ...environment, ...options.env },
     stdio: "inherit",
   });
   if (result.status !== 0)
-    throw new Error(
-      `${command} ${args.join(" ")} exited with ${result.status}`,
-    );
+    throw new Error(`${command} ${args[0]} exited with ${result.status}`);
 }
 
-/** 要用的那一台模拟器。名字对得上的里面，已经开着的优先，其次是系统版本新的。 */
-function findSimulator(name: string) {
-  const listing = spawnSync("xcrun", ["simctl", "list", "devices", "-j"], {
+function capture(command: string, args: string[]) {
+  const result = spawnSync(command, args, {
+    cwd: root,
+    env: environment,
     encoding: "utf8",
   });
-  const parsed = JSON.parse(listing.stdout ?? '{"devices":{}}') as {
-    devices: Record<
-      string,
-      { name: string; state: string; udid: string; isAvailable?: boolean }[]
-    >;
-  };
-  const versions = new Map<string, number[]>();
-  const candidates = Object.entries(parsed.devices).flatMap(
-    ([runtime, devices]) =>
-      devices
-        .filter(
-          (device) => device.isAvailable !== false && device.name === name,
-        )
-        .map((device) => {
-          versions.set(device.udid, runtime.match(/\d+/g)?.map(Number) ?? []);
-          return device;
-        }),
-  );
-  return candidates.sort((a, b) => {
-    if (a.state !== b.state) return a.state === "Booted" ? -1 : 1;
-    const left = versions.get(a.udid) ?? [];
-    const right = versions.get(b.udid) ?? [];
-    for (let i = 0; i < Math.max(left.length, right.length); i += 1) {
-      if ((left[i] ?? 0) !== (right[i] ?? 0))
-        return (right[i] ?? 0) - (left[i] ?? 0);
-    }
-    return 0;
-  })[0];
+  if (result.status !== 0)
+    throw new Error(`${command} ${args[0]} exited with ${result.status}`);
+  return result.stdout;
 }
 
-/** 跑一条命令，输出写进一个文件；失败时把报错的几行打出来，全文留在文件里。 */
-function runLogged(
-  command: string,
-  args: string[],
-  logPath: string,
-  options: { cwd?: string } = {},
-) {
-  const output = openSync(logPath, "w", 0o600);
+const descriptors = new Set<number>();
+function openLog(name: string) {
+  const descriptor = openSync(join(report, name), "w", 0o600);
+  descriptors.add(descriptor);
+  return descriptor;
+}
+function closeLog(descriptor: number) {
+  if (descriptors.delete(descriptor)) closeSync(descriptor);
+}
+
+function runLogged(command: string, args: string[], name: string, cwd = root) {
+  const output = openLog(name);
   const result = spawnSync(command, args, {
-    cwd: options.cwd ?? root,
-    env: process.env,
+    cwd,
+    env: environment,
     stdio: ["ignore", output, output],
   });
-  closeSync(output);
-  if (result.status !== 0) {
-    const lines = readFileSync(logPath, "utf8").split("\n");
-    for (const line of lines
-      .filter((line) => line.includes("error:"))
-      .slice(0, 20))
-      console.error(line);
+  closeLog(output);
+  if (result.status !== 0)
     throw new Error(
-      `${command} ${args[0]} exited with ${result.status}; the full output is in ${logPath}`,
+      `${command} ${args[0]} exited with ${result.status}; see ${join(report, name)}`,
     );
-  }
 }
 
-/** 找一个没人占着的回环端口。 */
-function freePort(from: number): number {
-  for (let port = from; port < from + 50; port += 1) {
-    try {
-      const server = Bun.listen({
-        port,
-        hostname: "127.0.0.1",
-        socket: { data() {}, error() {} },
-      });
-      server.stop(true);
-      return port;
-    } catch {
-      // 这个端口有人用，看下一个。
-    }
-  }
-  throw new Error("no free loopback port found");
+function freePort() {
+  const socket = Bun.listen({
+    hostname: "127.0.0.1",
+    port: 0,
+    socket: { data() {}, error() {} },
+  });
+  const port = socket.port;
+  socket.stop(true);
+  return port;
 }
 
-mkdirSync(artifacts, { recursive: true });
-const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-const report = join(artifacts, stamp);
-mkdirSync(report, { recursive: true });
-
-const device = findSimulator(simulator);
-if (!device) throw new Error(`no available simulator is named "${simulator}"`);
-// 关着的模拟器不开窗口直接启动；之后一直留着，和 xcodebuild 自己的做法一样。
-if (device.state !== "Booted") run("xcrun", ["simctl", "boot", device.udid]);
-// 每次都从一台"新手机"开始。卸掉应用清的是通知的权限和本机的账本；模拟器的钥匙串不随应用卸掉，
-// 所以下面还换一个端口：存在钥匙串里的登录按服务地址区分，换了地址就读不到上一回的那一条。
-// `ASSEMBLE_IOS_KEEP_APP=1` 不卸：走的是"更新之后通知的权限还在、不用再问"的那条路。
-if (process.env.ASSEMBLE_IOS_KEEP_APP !== "1") {
-  run("xcrun", [
-    "simctl",
-    "uninstall",
-    device.udid,
-    "com.puzzlefuzzy.assemble.ios",
-  ]);
+async function stopChild(child: ChildProcess | undefined) {
+  if (!child?.pid || child.exitCode !== null || child.signalCode !== null)
+    return;
+  await new Promise<void>((resolve) => {
+    const timeout = setTimeout(() => child.kill("SIGKILL"), 10_000);
+    const finish = () => {
+      clearTimeout(timeout);
+      resolve();
+    };
+    child.once("close", finish);
+    child.once("error", finish);
+    child.kill("SIGTERM");
+  });
 }
 
-run("cargo", ["build", "-p", "assemble-server"]);
-run("xcodegen", ["generate"], { cwd: ios });
-
-// 先把应用和测试构建好，再去起服务端：构建失败时还没建测试账户，也没有东西要收摊。
-// 构建的输出写进文件，失败时只把报错的几行打出来。
-const destination = `platform=iOS Simulator,id=${device.udid}`;
-runLogged(
-  "xcodebuild",
-  [
-    "build-for-testing",
-    "-project",
-    "Assemble.xcodeproj",
-    "-scheme",
-    "Assemble",
-    "-derivedDataPath",
-    ".build/DerivedData",
-    "-destination",
-    destination,
-  ],
-  join(report, "build.log"),
-  { cwd: ios },
-);
-
-const data = mkdtempSync(join(tmpdir(), "assemble-ios-"));
-// 端口从一个随机的位置往后找（原因见上面卸应用的那一段）。
-const port = freePort(8792 + Math.floor(Math.random() * 400));
-const origin = `http://127.0.0.1:${port}`;
-const password = randomBytes(18).toString("hex");
-const server = join(root, "target/debug/assemble-server");
-const environment = {
-  ASSEMBLE_DATA_DIR: data,
-  ASSEMBLE_PUBLIC_ORIGIN: origin,
-  ASSEMBLE_ADDR: `127.0.0.1:${port}`,
-};
-let serverProcess: ReturnType<typeof spawn> | undefined;
-let serverLog: number | undefined;
-// 测试配置里有测试账户的密码：无论中途出了什么事都要删掉。
+let deviceID: string | undefined;
+let data: string | undefined;
 let configured: string | undefined;
+let serverProcess: ChildProcess | undefined;
+let streaming: ChildProcess | undefined;
+let testing: ChildProcess | undefined;
+let proxy: ReturnType<typeof Bun.serve> | undefined;
+const faults = new PlannerFaultController();
+const cleanupFailures: string[] = [];
+mkdirSync(report, { recursive: true, mode: 0o700 });
 
 try {
-  // 建一个测试账户（密码经标准输入，不进命令行），再把它的邮箱标成已验证：
-  // 配对和桌面授权一样只对验证过的账户开放，而这里不发真实的验证邮件。
+  const types = JSON.parse(
+    capture("xcrun", ["simctl", "list", "devicetypes", "-j"]),
+  ) as { devicetypes: SimulatorDeviceType[] };
+  const runtimes = JSON.parse(
+    capture("xcrun", ["simctl", "list", "runtimes", "-j"]),
+  ) as { runtimes: SimulatorRuntime[] };
+  const spec = selectSimulatorSpec(
+    simulator,
+    types.devicetypes,
+    runtimes.runtimes,
+  );
+  const createdID = capture("xcrun", [
+    "simctl",
+    "create",
+    `Assemble acceptance ${stamp}`,
+    spec.deviceType,
+    spec.runtime,
+  ]).trim();
+  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(createdID))
+    throw new Error("simctl create did not return a device UUID");
+  deviceID = createdID;
+  run("xcrun", ["simctl", "boot", deviceID]);
+  run("xcrun", ["simctl", "bootstatus", deviceID, "-b"]);
+
+  data = mkdtempSync(join(tmpdir(), "assemble-ios-"));
+  const backendPort = freePort();
+  const backend = `http://127.0.0.1:${backendPort}`;
+  const controlPath = `/__assemble_ios_driver/${randomBytes(24).toString("hex")}`;
+  proxy = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    idleTimeout: 0,
+    async fetch(request) {
+      const url = new URL(request.url);
+      if (url.pathname === controlPath) return faults.control(request);
+      const forward = async () => {
+        try {
+          return await fetch(
+            new Request(`${backend}${url.pathname}${url.search}`, request),
+            { redirect: "manual" },
+          );
+        } catch {
+          return Response.json(
+            {
+              error: {
+                code: "INTERNAL",
+                message: "isolated backend unavailable",
+              },
+            },
+            { status: 503 },
+          );
+        }
+      };
+      return url.pathname === "/v1/planner" && request.method === "GET"
+        ? faults.planner(forward)
+        : forward();
+    },
+  });
+  const origin = `http://127.0.0.1:${proxy.port}`;
+  const serverEnvironment = {
+    ...environment,
+    ASSEMBLE_DATA_DIR: data,
+    ASSEMBLE_PUBLIC_ORIGIN: origin,
+    ASSEMBLE_ADDR: `127.0.0.1:${backendPort}`,
+  };
+  writeFileSync(
+    join(report, "scope.json"),
+    JSON.stringify(
+      {
+        simulator: deviceID,
+        origin,
+        backend,
+        deviceType: spec.deviceType,
+        runtime: spec.runtime,
+        isolated: true,
+        tests: only ?? "all",
+      },
+      null,
+      2,
+    ),
+    { mode: 0o600 },
+  );
+
+  run("cargo", ["build", "-p", "assemble-server"]);
+  run("xcodegen", ["generate"], {
+    cwd: ios,
+    env: { ASSEMBLE_SERVER_ORIGIN: origin },
+  });
+  const destination = `platform=iOS Simulator,id=${deviceID}`;
+  runLogged(
+    "xcodebuild",
+    [
+      "build-for-testing",
+      "-project",
+      "Assemble.xcodeproj",
+      "-scheme",
+      "Assemble",
+      "-derivedDataPath",
+      derivedData,
+      "-destination",
+      destination,
+      // 模拟器钥匙串也检查签名 entitlement；使用 ad-hoc，不选择证书或开发团队。
+      "CODE_SIGNING_ALLOWED=YES",
+      "CODE_SIGN_IDENTITY=-",
+      "DEVELOPMENT_TEAM=",
+    ],
+    "build.log",
+    ios,
+  );
+  const signing = spawnSync(
+    "/usr/bin/codesign",
+    [
+      "--display",
+      "--verbose=4",
+      "--entitlements",
+      "-",
+      join(derivedData, "Build/Products/Debug-iphonesimulator/Assemble.app"),
+    ],
+    { env: environment, encoding: "utf8" },
+  );
+  writeFileSync(
+    join(report, "signing.log"),
+    `${signing.stdout ?? ""}${signing.stderr ?? ""}`,
+    { mode: 0o600 },
+  );
+  if (signing.status !== 0 || !/^Signature=adhoc$/m.test(signing.stderr ?? ""))
+    throw new Error(
+      "the owned simulator app must have an ad-hoc signature; see signing.log",
+    );
+
+  // 账户和验证标记仅存在于本次新建的库里；不发邮件，也不继承站点密钥。
   const created = spawnSync(server, ["create-account", account], {
     cwd: root,
-    env: { ...process.env, ...environment },
+    env: serverEnvironment,
     input: `${password}\n`,
     encoding: "utf8",
   });
   if (created.status !== 0)
-    throw new Error(
-      `create-account exited with ${created.status}: ${created.stderr}`,
-    );
+    throw new Error(`isolated create-account exited with ${created.status}`);
   const database = new Database(join(data, "assemble.sqlite3"));
-  database
-    .query(
-      "UPDATE accounts SET email = ?, email_verified_at = 1 WHERE username = ?",
-    )
-    .run(email, account);
-  database.close();
-
-  serverLog = openSync(join(report, "server.log"), "w", 0o600);
+  try {
+    database
+      .query(
+        "UPDATE accounts SET email = ?, email_verified_at = 1 WHERE username = ?",
+      )
+      .run(email, account);
+  } finally {
+    database.close();
+  }
+  const serverLog = openLog("server.log");
   serverProcess = spawn(server, ["serve"], {
     cwd: root,
-    env: { ...process.env, ...environment },
+    env: serverEnvironment,
     stdio: ["ignore", serverLog, serverLog],
+  });
+  let serverFailed = false;
+  serverProcess.once("error", () => {
+    serverFailed = true;
   });
   let healthy = false;
   for (let attempt = 0; attempt < 60 && !healthy; attempt += 1) {
-    await Bun.sleep(500);
+    if (serverFailed || serverProcess.exitCode !== null) break;
     try {
       healthy = (await fetch(`${origin}/healthz`)).ok;
     } catch {
-      // 还没起来。
+      /* 仍在启动。 */
     }
+    if (!healthy) await Bun.sleep(500);
   }
   if (!healthy)
-    throw new Error("the local server did not answer its health check");
+    throw new Error(
+      "the isolated local server did not answer its health check",
+    );
 
-  const xcodebuild = openSync(join(report, "xcodebuild.log"), "w", 0o600);
-  const products = join(ios, ".build/DerivedData/Build/Products");
-  // 测试要的几样东西写进测试配置。xcodebuild 在命令行上收下 `TEST_RUNNER_` 开头的变量，
-  // 却没有把它们交给测试进程（2026-11-26 试过）；测试配置文件里的环境变量是它认的。
+  const products = join(derivedData, "Build/Products");
   const generated = readdirSync(products).find((name) =>
     name.endsWith(".xctestrun"),
   );
   if (!generated)
     throw new Error("build-for-testing produced no .xctestrun file");
-  // 这一份里有测试账户的密码：只给本人读，跑完就删。配置里的路径是相对它自己所在目录的，
-  // 所以改过的这一份要留在原处、只换个名字。
-  configured = join(products, "assemble-configured.xctestrun");
-  copyFileSync(join(products, generated), configured);
-  chmodSync(configured, 0o600);
-  const settings = {
+  const configuration = JSON.parse(
+    capture("plutil", [
+      "-convert",
+      "json",
+      "-o",
+      "-",
+      join(products, generated),
+    ]),
+  ) as Record<string, unknown>;
+  const ui = configuration.AssembleUITests;
+  if (!ui || typeof ui !== "object")
+    throw new Error("the generated test configuration has no UI test target");
+  const uiSettings = ui as Record<string, unknown>;
+  uiSettings.EnvironmentVariables = {
+    ...(uiSettings.EnvironmentVariables as Record<string, string> | undefined),
     ASSEMBLE_ORIGIN: origin,
     ASSEMBLE_EMAIL: email,
     ASSEMBLE_PASSWORD: password,
+    ASSEMBLE_TEST_CONTROL: `${origin}${controlPath}`,
   };
-  for (const [key, value] of Object.entries(settings)) {
-    run("plutil", [
-      "-replace",
-      `AssembleUITests.EnvironmentVariables.${key}`,
-      "-string",
-      value,
-      configured,
-    ]);
-  }
-  // 应用自己的日志收进报告：卡住的时候有证据可查。应用不记令牌，所以这一份里没有。
-  // 默认的级别不含 info，而应用记的多数是 info。
-  const appLog = openSync(join(report, "app.log"), "w", 0o600);
-  const streaming = spawn(
+  // 密码不进命令行；只在权限 0600 的本次配置里，finally 删除。
+  configured = join(products, "assemble-isolated-configured.xctestrun");
+  writeFileSync(configured, JSON.stringify(configuration), {
+    mode: 0o600,
+    flag: "wx",
+  });
+  run("plutil", ["-convert", "binary1", configured]);
+
+  const appLog = openLog("app.log");
+  streaming = spawn(
     "xcrun",
     [
       "simctl",
       "spawn",
-      device.udid,
+      deviceID,
       "log",
       "stream",
       "--style",
@@ -279,9 +358,12 @@ try {
       "--predicate",
       'subsystem == "com.puzzlefuzzy.assemble.ios"',
     ],
-    { stdio: ["ignore", appLog, "ignore"] },
+    { env: environment, stdio: ["ignore", appLog, "ignore"] },
   );
-  const test = spawnSync(
+  streaming.once("error", () => {});
+  const testLog = openLog("xcodebuild.log");
+  // 必须异步等测试进程：同步 spawn 会挡住本进程里的 HTTP 故障代理。
+  testing = spawn(
     "xcodebuild",
     [
       "test-without-building",
@@ -293,17 +375,19 @@ try {
       join(report, "result.xcresult"),
       "-parallel-testing-enabled",
       "NO",
-      // 只跑其中一部分：`ASSEMBLE_IOS_ONLY=AssembleUITests`。不设就是单元测试和界面测试都跑。
-      ...(process.env.ASSEMBLE_IOS_ONLY
-        ? ["-only-testing", process.env.ASSEMBLE_IOS_ONLY]
-        : []),
+      ...(only ? ["-only-testing", only] : []),
     ],
-    { cwd: ios, stdio: ["ignore", xcodebuild, xcodebuild] },
+    { cwd: ios, env: environment, stdio: ["ignore", testLog, testLog] },
   );
-  closeSync(xcodebuild);
-  streaming.kill("SIGTERM");
-  closeSync(appLog);
-  // 测试报告里留下的截图导出来，看的人不必打开 Xcode。
+  const status = await new Promise<number>((resolve, reject) => {
+    testing?.once("error", () =>
+      reject(new Error("xcodebuild test could not start")),
+    );
+    testing?.once("close", (code) => resolve(code ?? -1));
+  });
+  closeLog(testLog);
+  await stopChild(streaming);
+  closeLog(appLog);
   spawnSync(
     "xcrun",
     [
@@ -315,29 +399,87 @@ try {
       "--output-path",
       join(report, "screenshots"),
     ],
-    { stdio: "ignore" },
+    { env: environment, stdio: "ignore" },
   );
-  // 密码会出现在 xcodebuild 的命令行回显里：日志只给本人看，并且把那一行里的密码抹掉。
-  const log = Bun.file(join(report, "xcodebuild.log"));
-  writeFileSync(
-    join(report, "xcodebuild.log"),
-    (await log.text()).replaceAll(password, "<test password>"),
-  );
-  if (test.status !== 0)
-    throw new Error(`xcodebuild test exited with ${test.status}`);
-  console.log(`模拟器里走通了。截图和日志在 ${report}`);
+  if (status !== 0)
+    throw new Error(`xcodebuild test exited with ${status}; see ${report}`);
 } finally {
-  if (serverProcess) {
-    serverProcess.kill("SIGTERM");
-    await new Promise<void>((resolve) => {
-      serverProcess?.once("exit", () => resolve());
-      setTimeout(() => {
-        serverProcess?.kill("SIGKILL");
-        resolve();
-      }, 15_000);
+  const clean = (label: string, action: () => void) => {
+    try {
+      action();
+    } catch {
+      cleanupFailures.push(label);
+    }
+  };
+  const cleanAsync = async (label: string, action: () => Promise<unknown>) => {
+    try {
+      await action();
+    } catch {
+      cleanupFailures.push(label);
+    }
+  };
+  await cleanAsync("test process stop", () => stopChild(testing));
+  await cleanAsync("log process stop", () => stopChild(streaming));
+  faults.setMode("fail");
+  await cleanAsync("proxy stop", async () => proxy?.stop(true));
+  await cleanAsync("server stop", () => stopChild(serverProcess));
+  for (const descriptor of descriptors)
+    clean("log close", () => closeLog(descriptor));
+  for (const name of [
+    "build.log",
+    "signing.log",
+    "server.log",
+    "app.log",
+    "xcodebuild.log",
+  ]) {
+    const path = join(report, name);
+    clean("log scrub", () => {
+      try {
+        writeFileSync(
+          path,
+          readFileSync(path, "utf8").replaceAll(password, "<test password>"),
+          { mode: 0o600 },
+        );
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
     });
   }
-  if (serverLog !== undefined) closeSync(serverLog);
-  if (configured) rmSync(configured, { force: true });
-  rmSync(data, { recursive: true, force: true });
+  if (configured) {
+    const path = configured;
+    clean("test configuration removal", () => rmSync(path, { force: true }));
+  }
+  if (data) {
+    const path = data;
+    clean("temporary data removal", () =>
+      rmSync(path, { recursive: true, force: true }),
+    );
+  }
+  clean("owned intermediate products removal", () =>
+    rmSync(derivedData, { recursive: true, force: true }),
+  );
+  if (deviceID) {
+    // 关机失败可能只是它已经关了；删除必须成功。绝不操作 all、booted 或现有设备列表。
+    spawnSync("xcrun", ["simctl", "shutdown", deviceID], {
+      env: environment,
+      stdio: "ignore",
+    });
+    const deleted = spawnSync("xcrun", ["simctl", "delete", deviceID], {
+      env: environment,
+      stdio: "ignore",
+    });
+    if (deleted.status !== 0) cleanupFailures.push("owned simulator removal");
+  }
+  if (cleanupFailures.length) {
+    process.exitCode = 1;
+    console.error(
+      `isolated cleanup failed: ${cleanupFailures.join(", ")}; see ${report}`,
+    );
+  }
 }
+if (!cleanupFailures.length)
+  console.log(
+    only
+      ? `独立模拟器只运行了 ${only}。截图和日志在 ${report}`
+      : `独立模拟器里走通了配对、同步状态、系统排程和通知点开。截图和日志在 ${report}`,
+  );

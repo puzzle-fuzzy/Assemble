@@ -20,7 +20,7 @@ use tokio_util::sync::CancellationToken;
 
 use support::*;
 
-const TOOLS: [&str; 33] = [
+const TOOLS: [&str; 35] = [
     "assemble_drive_trash_list",
     "assemble_drive_trash_restore",
     "assemble_drive_list",
@@ -45,10 +45,12 @@ const TOOLS: [&str; 33] = [
     "assemble_memo_update",
     "assemble_memo_delete",
     "assemble_planner",
+    "assemble_schedule_get",
     "assemble_schedule_create",
     "assemble_schedule_update",
     "assemble_schedule_set_status",
     "assemble_schedule_delete",
+    "assemble_reminder_get",
     "assemble_reminder_create",
     "assemble_reminder_update",
     "assemble_reminder_set_status",
@@ -187,6 +189,13 @@ async fn the_client_is_told_what_this_is_and_which_tools_exist() {
         )
     };
     assert_eq!(hint("assemble_planner"), (Some(true), None, None));
+    for name in ["assemble_schedule_get", "assemble_reminder_get"] {
+        assert_eq!(hint(name), (Some(true), None, None));
+        let tool = listed.iter().find(|tool| tool.name == name).unwrap();
+        assert_eq!(tool.input_schema["required"], json!(["id"]));
+        assert_eq!(tool.input_schema["properties"]["id"]["type"], "string");
+        assert_eq!(tool.input_schema["additionalProperties"], false);
+    }
     assert_eq!(hint("assemble_drive_list"), (Some(true), None, None));
     assert_eq!(hint("assemble_sites_list"), (Some(true), None, None));
     assert_eq!(hint("assemble_site_versions"), (Some(true), None, None));
@@ -260,6 +269,12 @@ async fn a_stored_session_lets_the_tools_work_through_the_protocol() {
     assert!(!is_error, "{created}");
     assert!(created.starts_with("已保存：火车 [id "), "{created}");
     let id = id_of(&created);
+    let (is_error, full) = call(&client, "assemble_schedule_get", Some(json!({"id": id}))).await;
+    assert!(!is_error, "{full}");
+    let record: assemble_protocol::schedule::Schedule = serde_json::from_str(&full).unwrap();
+    assert_eq!(record.id, id);
+    assert_eq!(record.version, 1);
+    assert_eq!(record.content.notes.as_deref(), Some("带身份证"));
     let (_, listed) = call(&client, "assemble_planner", None).await;
     assert!(listed.contains(&format!("- 火车 [id {id} v1]")), "{listed}");
     assert!(listed.contains("ZCode 的助手记下的"), "{listed}");
@@ -272,6 +287,21 @@ async fn a_stored_session_lets_the_tools_work_through_the_protocol() {
     assert!(!is_error, "{removed}");
     assert_eq!(removed, "已删除日程「火车」。");
     assert_eq!(schedules_on_the_server(&fixture).await, 0);
+
+    let (is_error, created) = call(
+        &client,
+        "assemble_reminder_create",
+        Some(json!({"title":"电话", "due":tomorrow_nine(), "notes":"私人备注"})),
+    )
+    .await;
+    assert!(!is_error, "{created}");
+    let id = id_of(&created);
+    let (is_error, full) = call(&client, "assemble_reminder_get", Some(json!({"id":id}))).await;
+    assert!(!is_error, "{full}");
+    let record: assemble_protocol::schedule::Reminder = serde_json::from_str(&full).unwrap();
+    assert_eq!(record.id, id);
+    assert_eq!(record.version, 1);
+    assert_eq!(record.content.notes.as_deref(), Some("私人备注"));
 }
 
 #[tokio::test]
@@ -279,6 +309,17 @@ async fn arguments_that_do_not_fit_the_tool_are_turned_away() {
     let fixture = fixture().await;
     let (store, _) = signed_up_assistant(&fixture).await;
     let client = connected(fixture.server.origin.clone(), store).await;
+
+    for tool in ["assemble_schedule_get", "assemble_reminder_get"] {
+        for arguments in [
+            json!({}),
+            json!({"id": 12}),
+            json!({"id":"s1", "path":"/private"}),
+        ] {
+            let (is_error, text) = call(&client, tool, Some(arguments)).await;
+            assert!(is_error, "{tool}: {text}");
+        }
+    }
 
     // 多出来的字段：协议层按参数的形状拦下了，服务端什么也没收到。
     let (is_error, text) = call(

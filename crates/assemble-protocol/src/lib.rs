@@ -18,6 +18,7 @@
 pub mod account;
 pub mod activity;
 pub mod admin;
+pub mod agenda;
 pub mod browser;
 pub mod device;
 pub mod dht;

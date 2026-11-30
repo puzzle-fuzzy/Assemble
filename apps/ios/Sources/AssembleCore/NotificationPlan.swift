@@ -36,7 +36,7 @@ public enum NotificationTarget: Hashable, Sendable {
 }
 
 public enum NotificationPlan {
-    /// 往后排这么多：系统至多留着 64 条待发的通知，排得太远没有意义。
+    /// 本机只规划近期的最近 60 条，给临时通知留出余地；这不是服务端记录的总数限制。
     public static let window: Int64 = 30 * DAY_MS
     public static let limit = 60
     /// 提醒时刻已经过去这么久，或者这一场已经结束，就不再提醒——和服务端同一条规矩。
@@ -44,11 +44,22 @@ public enum NotificationPlan {
     /// 离线一阵之后，补弹最近这么久之内生成的通知——和桌面端同一条规矩。
     public static let catchUpWindow: Int64 = 24 * 60 * 60 * 1000
 
+    public struct Summary: Equatable, Sendable {
+        public let items: [PlannedNotification]
+        /// 只有实际找到第 61 条不同通知才为真，不从恰好 60 条猜测超量。
+        public let limited: Bool
+    }
+
     /// 从现在起到 [`window`] 之内该响的，按时刻排好，取最近的 [`limit`] 条。
     ///
     /// 只排"还没到点的"：已经过了点的提醒由服务端生成的通知负责（见 [`catchUp`]）。
     /// 这一条规矩和服务端一致：离开提醒时刻超过 [`grace`] 的不提醒，这一场已经结束的不提醒。
     public static func upcoming(in planner: Planner, now: Int64) -> [PlannedNotification] {
+        summary(in: planner, now: now).items
+    }
+
+    /// 仅对当前已同步的名单做摘要；服务端没有返回的记录不能据此宣称已完整规划。
+    public static func summary(in planner: Planner, now: Int64) -> Summary {
         let horizon = now + window
         var planned: [PlannedNotification] = []
 
@@ -115,8 +126,11 @@ public enum NotificationPlan {
         var unique: [PlannedNotification] = []
         for notification in planned where seen.insert(notification.id).inserted {
             unique.append(notification)
+            if unique.count > limit {
+                return Summary(items: Array(unique.prefix(limit)), limited: true)
+            }
         }
-        return Array(unique.prefix(limit))
+        return Summary(items: unique, limited: false)
     }
 
     /// 一条通知的标识对应名单里的哪一条：用户点开通知时要定位到的目标。

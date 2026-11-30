@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 
 import { type Bridge, bridge, run, toBridgeError } from "@/lib/bridge";
 import { messageFor } from "@/lib/messages";
+import { SnapshotOrder } from "@/lib/snapshot-order";
 import type { Snapshot } from "@/lib/types";
 
 export interface SnapshotState {
@@ -14,39 +15,66 @@ export interface SnapshotState {
   loadError: string | null;
 }
 
+interface BoundState {
+  source: Bridge;
+  snapshot: Snapshot | null;
+  initialFailure: string | null;
+  subscriptionFailure: string | null;
+}
+
+function empty(source: Bridge): BoundState {
+  return {
+    source,
+    snapshot: null,
+    initialFailure: null,
+    subscriptionFailure: null,
+  };
+}
+
 export function useSnapshot(source: Bridge = bridge): SnapshotState {
-  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
-  // 只保存稳定错误码，重渲染时按当前语言生成文案，不保留诊断信息。
-  const [failureCode, setFailureCode] = useState<string | null>(null);
+  const [state, setState] = useState<BoundState>(() => empty(source));
 
   useEffect(() => {
     let active = true;
     let unlisten: UnlistenFn | undefined;
+    const order = new SnapshotOrder();
+    let current = empty(source);
+    setState(current);
 
-    run(() => source.snapshot()).then(
-      (current) => {
-        if (active) setSnapshot(current);
-      },
-      (error: unknown) => {
-        if (active) setFailureCode(toBridgeError(error).code);
-      },
-    );
+    const apply = (next: Snapshot) => {
+      if (!active || !order.accept(next)) return;
+      current = { ...current, snapshot: next, initialFailure: null };
+      setState(current);
+    };
 
-    run(() =>
-      source.subscribe((next) => {
-        if (active) setSnapshot(next);
-      }),
-    ).then(
-      (stop) => {
-        // 卸载之后订阅才成功：立刻取消，不留监听。
-        if (active) unlisten = stop;
-        else stop();
-      },
-      (error: unknown) => {
-        // 订阅不上就收不到后续变化：如实告诉用户，而不是停留在旧状态。
-        if (active) setFailureCode(toBridgeError(error).code);
-      },
-    );
+    const start = async () => {
+      try {
+        const stop = await run(() => source.subscribe(apply));
+        if (!active) {
+          stop();
+          return;
+        }
+        unlisten = stop;
+      } catch (error: unknown) {
+        if (!active) return;
+        // 仍可读取当前名单，但不能把一次 RPC 成功当作后续订阅可用。
+        current = {
+          ...current,
+          subscriptionFailure: toBridgeError(error).code,
+        };
+        setState(current);
+      }
+      if (!active) return;
+      try {
+        // 先装监听再取快照，消除“捕获初始状态后、监听安装前”的遗漏窗口。
+        apply(await run(() => source.snapshot()));
+      } catch (error: unknown) {
+        if (!active || current.snapshot !== null) return;
+        current = { ...current, initialFailure: toBridgeError(error).code };
+        setState(current);
+      }
+    };
+    void start();
 
     return () => {
       active = false;
@@ -54,8 +82,11 @@ export function useSnapshot(source: Bridge = bridge): SnapshotState {
     };
   }, [source]);
 
+  // 新来源尚未完成 effect 时就隐藏旧来源的账户与错误，不能等下一次推送来清空。
+  const visible = state.source === source ? state : empty(source);
+  const failureCode = visible.subscriptionFailure ?? visible.initialFailure;
   return {
-    snapshot,
+    snapshot: visible.snapshot,
     loadError: failureCode
       ? messageFor(toBridgeError({ code: failureCode }))
       : null,

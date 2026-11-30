@@ -67,12 +67,111 @@ enum Words {
     static let account = "账户"
     static let thisDevice = "这台手机"
     static let remindersToggle = "到点提醒"
-    static let remindersHint = "系统会提前排好近三十天的提醒；关掉就只剩名单。"
+    static let remindersHint = "打开后，应用会按当前名单规划未来三十天内最近的 60 条提醒；关掉就只剩名单。"
+    static let reminderStatus = "这台手机的提醒状态"
+    static let refreshReminderStatus = "重新同步并核查"
+    static let checkingNotifications = "正在核查本机提醒…"
+    static let notificationPermission = "系统通知权限"
+    static let permissionNotObserved = "尚未查询系统通知设置"
+    static let pendingNotObserved = "尚未查询系统待发队列"
+    static let schedulingNotObserved = "尚未取得本机排程结果"
+    static let pendingCount = "查询时待发"
+    static let pendingLatest = "其中已知最晚触发时间"
+    static let acceptedRequests = "本次系统接受通知请求"
+    static let failedRequests = "本次明确失败的通知请求"
+    static let observationHint = "待发队列和请求结果是这台手机的观测，不代表通知已经显示。已在队列中的安排不计入本次接受数。"
+    static let planningLimited = "当前名单未来三十天超过 60 条，本次只规划最近 60 条。"
+    static let notificationPermissionRequestFailed = "没能完成通知权限申请。请稍后重新打开到点提醒。"
     static let signOut = "退出登录"
     static let signOutConfirm = "退出后这台手机不再是账户里的设备，要重新扫码才能进来。"
-    static let notificationsDenied = "系统没有允许通知。到“设置 → 通知”里为 Assemble 打开，再回来打开这个开关。"
+    static let notificationsDenied = "系统没有允许通知。可到“设置 → 通知”里为 Assemble 打开；回到应用后会重新核查。"
     static let openSettings = "打开设置"
     static let service = "服务"
+
+    static func plannerSyncStatus(_ observation: PlannerSyncObservation) -> String {
+        if observation.refreshing { return "正在同步名单…" }
+        if observation.lastError != nil {
+            return observation.lastAppliedAt == nil ? "同步失败，尚未取得名单" : "同步失败，保留上次名单"
+        }
+        return observation.lastAppliedAt == nil ? "尚未同步名单" : "名单已取得"
+    }
+
+    static func plannerLastApplied(_ millis: Int64, timeZone: TimeZone = .current) -> String {
+        "最近取得：\(observationTime(millis, timeZone: timeZone))"
+    }
+
+    static func plannerSyncFailure(_ observation: PlannerSyncObservation, timeZone: TimeZone = .current) -> String? {
+        guard observation.lastError != nil, !observation.refreshing else { return nil }
+        if let applied = observation.lastAppliedAt {
+            return "名单同步失败，仍显示 \(observationTime(applied, timeZone: timeZone)) 取得的名单。下拉可重试。"
+        }
+        return "名单同步失败，尚未取得名单。下拉可重试。"
+    }
+
+    static func notificationPermissionDescription(_ settings: NotificationSettingsState) -> String {
+        switch settings.authorization {
+        case .notDetermined: "尚未申请"
+        case .denied: "未允许"
+        case .authorized: "已允许"
+        case .provisional: "临时允许（安静通知）"
+        case .ephemeral: "短时允许"
+        case .unknown: "未能识别当前权限"
+        }
+    }
+
+    static func notificationFeatures(_ settings: NotificationSettingsState) -> String {
+        "系统提示：\(notificationFeature(settings.alert)) · 声音：\(notificationFeature(settings.sound)) · 定时摘要：\(notificationFeature(settings.scheduledDelivery))"
+    }
+
+    private static func notificationFeature(_ setting: NotificationFeatureSetting) -> String {
+        switch setting {
+        case .enabled: "已开启"
+        case .disabled: "已关闭"
+        case .notSupported: "不支持"
+        case .unknown: "未能读取"
+        }
+    }
+
+    static func observedAt(_ millis: Int64, timeZone: TimeZone = .current) -> String {
+        "查询于 \(observationTime(millis, timeZone: timeZone))"
+    }
+
+    static func pendingLatestDescription(_ observation: NotificationPendingObservation, timeZone: TimeZone = .current) -> String {
+        if observation.count == 0 { return "没有待发通知" }
+        guard let latest = observation.latestTriggerAt else { return "未能读取触发时间" }
+        return observationTime(latest, timeZone: timeZone)
+    }
+
+    static func pendingQualification(_ observation: NotificationPendingObservation) -> String? {
+        var parts: [String] = []
+        if observation.undatedCount > 0 {
+            parts.append("\(observation.undatedCount) 条未能读取触发时间")
+        }
+        if observation.repeatingCount > 0 {
+            parts.append("\(observation.repeatingCount) 条为重复通知")
+        }
+        guard !parts.isEmpty else { return nil }
+        return parts.joined(separator: "，") + "；已知最晚时间不代表全部待发安排。"
+    }
+
+    static func schedulingCompleted(_ millis: Int64, timeZone: TimeZone = .current) -> String {
+        "最近整理于 \(observationTime(millis, timeZone: timeZone))"
+    }
+
+    static func plannedNotifications(_ count: Int) -> String {
+        "当前名单未来三十天，规划 \(count) 条"
+    }
+
+    static func notificationPermissionWarning(remindersEnabled: Bool) -> String {
+        remindersEnabled
+            ? "到点提醒已开启，但系统未允许通知。可在账户页打开设置。"
+            : "系统未允许通知，到点提醒尚未打开。可在账户页打开设置。"
+    }
+
+    static func schedulingFailure(_ observation: NotificationSchedulingObservation, timeZone: TimeZone = .current) -> String? {
+        guard observation.failedCount > 0 else { return nil }
+        return "\(observationTime(observation.completedAt, timeZone: timeZone)) 整理提醒时，\(observation.failedCount) 次通知请求失败。下拉可重试。"
+    }
 
     // ---- 出错 ----
     static func describe(_ error: Error) -> String {
@@ -101,6 +200,16 @@ enum Words {
     static let storedSessionUnreadable = "保存的登录读不出来。重新扫码就能进来。"
 
     // ---- 时间 ----
+    /// 观测时间包含日期与秒，旧结果跨日保留时仍能辨认；每次使用当前显示时区。
+    static func observationTime(_ millis: Int64, timeZone: TimeZone = .current) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "yyyy年M月d日 HH:mm:ss"
+        return formatter.string(from: Date(timeIntervalSince1970: TimeInterval(millis) / 1000))
+    }
+
     private static let zone = TimeZone.current
     private static var calendar: Calendar {
         var calendar = Calendar(identifier: .gregorian)

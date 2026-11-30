@@ -31,6 +31,10 @@ mod transfers;
 mod tray;
 mod update;
 
+// 仅供独立开发示例组装隔离窗口；正常应用没有读取测试会话的入口。
+#[cfg(all(debug_assertions, target_os = "macos"))]
+pub mod planner_sync_smoke;
+
 use std::io::{self, Write};
 use std::sync::{Arc, Mutex, PoisonError};
 

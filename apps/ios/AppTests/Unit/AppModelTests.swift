@@ -8,7 +8,7 @@ final class StubServer: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var answer: (@Sendable (String, Data?) -> Reply)?
     nonisolated(unsafe) static var paths: [String] = []
 
-    struct Reply {
+    struct Reply: Sendable {
         var status = 200
         var body = Data()
         var headers: [String: String] = [:]
@@ -67,20 +67,21 @@ final class Clock: @unchecked Sendable {
 
 /// 记下每一次排布的"系统通知"。
 final class FakeScheduler: NotificationScheduling, @unchecked Sendable {
-    var authorization: UNAuthorizationStatus = .authorized
+    var authorization: NotificationAuthorization = .authorized
     var scheduled: [String: (fireAt: Int64, body: String)] = [:]
     var presented: [String] = []
     var removed: [String] = []
     var removeAllCalls = 0
 
-    func status() async -> UNAuthorizationStatus { authorization }
-    func requestAuthorization() async -> Bool {
+    func settings() async -> NotificationSettingsState {
+        NotificationSettingsState(authorization: authorization)
+    }
+    func requestAuthorization() async throws {
         authorization = .authorized
-        return true
     }
 
-    func pending() async -> [String: Int64] {
-        scheduled.mapValues(\.fireAt)
+    func pending() async -> [PendingSystemNotification] {
+        scheduled.map { PendingSystemNotification(id: $0.key, nextTriggerAt: $0.value.fireAt) }
     }
 
     func schedule(_ notification: PlannedNotification, body: String) async throws {
@@ -190,13 +191,14 @@ struct AppModelTests {
         #expect(StubServer.paths.contains("/v1/pairing/claim"))
         #expect(model.phase == .signedOut, "本人点了允许之前不登录")
 
-        // 等它自己问出结果。
-        waited = 0
-        while model.phase != .signedIn, waited < 400 {
+        // 登录先成立，首次权限核查与名单读取随后异步完成；等真实应用名单，不能只等登录阶段。
+        let deadline = ContinuousClock.now.advanced(by: .seconds(8))
+        while (model.phase != .signedIn || model.plannerSync.lastAppliedAt == nil
+            || model.plannerSync.refreshing || model.notificationsRefreshing), ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(20))
-            waited += 1
         }
         #expect(model.phase == .signedIn)
+        #expect(model.plannerSync.lastAppliedAt != nil && model.plannerSync.lastError == nil)
         #expect(model.pairing == .idle)
         #expect(model.account?.username == "alex")
         #expect(try store.load()?.token == String(repeating: "t", count: 43))
@@ -524,6 +526,7 @@ struct AppModelTests {
         #expect(StubServer.paths.contains("/v1/reminders/r-soon/dismiss"))
         #expect(StubServer.paths.contains("/v1/notifications/read"), "它那条通知跟着标成已读")
         #expect(model.planner?.notifications.contains { $0.id == "n-r-soon" } == false, "名单里当场去掉")
+        #expect(model.planner?.revision == Sample.planner.revision, "本机移除已读通知时保留账户查询修订号")
         #expect(model.problem == nil)
     }
 
@@ -540,6 +543,7 @@ struct AppModelTests {
         row["version"] = 2
         let fired = try JSONDecoder().decode(Reminder.self, from: JSONSerialization.data(withJSONObject: row))
         let afterTheTick = Planner(
+            revision: planner.revision,
             schedules: planner.schedules,
             reminders: planner.reminders.map { $0.id == soon.id ? fired : $0 },
             notifications: planner.notifications
@@ -590,7 +594,7 @@ struct AppModelTests {
         let model = model()
         let soon = try #require(Sample.planner.reminders.first { $0.id == "r-soon" })
         // 到点之后的头十几秒：提醒还在，服务端还没为它生成通知。
-        let quiet = Planner(schedules: Sample.planner.schedules, reminders: Sample.planner.reminders, notifications: [])
+        let quiet = Planner(revision: Sample.planner.revision, schedules: Sample.planner.schedules, reminders: Sample.planner.reminders, notifications: [])
         StubServer.answer = { path, _ in
             switch path {
             case "/v1/planner":

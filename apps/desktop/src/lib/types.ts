@@ -223,6 +223,8 @@ export interface NotificationView {
 
 /** 日程面板：还没读的通知、还在进行中的日程与提醒。 */
 export interface PlannerView {
+  /** 账户安排的 canonical 非负 i64 字符串；通知已读不会推进它。 */
+  revision: string;
   navigation?: {
     resource: "schedule" | "reminder";
     id: string;
@@ -250,7 +252,16 @@ export interface ServiceView {
   stream: StreamState;
 }
 
+/** 名单实际应用到本机的状态，与事件流是否连接分开。 */
+export interface PlannerSync {
+  lastAppliedAt: string | null;
+  refreshing: boolean;
+  lastError: "fetchFailed" | null;
+}
+
 export interface Snapshot {
+  /** 原生进程内整份快照的单调修订号；十进制 u64 字符串，避免 JS 数字丢失精度。 */
+  snapshotRevision: string;
   driveTree: import("@assemble/ui/lib/drive-tree").DriveTreeListing | null;
   driveTrash: import("@assemble/ui/lib/drive-trash").TrashListing | null;
   remote: import("./remote").RemoteView;
@@ -273,6 +284,7 @@ export interface Snapshot {
   notice: Notice | null;
   /** 日程、提醒与还没读的通知。没登录、或名单还没拿回来时为 null。 */
   planner: PlannerView | null;
+  plannerSync: PlannerSync;
   /** 这台电脑到点时不弹提醒。 */
   plannerMuted: boolean;
   /** 自动更新走到了哪一步。更新只从 Rust 那边驱动，界面不碰更新插件。 */

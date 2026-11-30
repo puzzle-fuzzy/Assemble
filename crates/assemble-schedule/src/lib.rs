@@ -8,6 +8,7 @@
 // 测试代码以可读性优先，不套用库代码的严格检查。
 #![cfg_attr(test, allow(clippy::pedantic))]
 
+pub mod agenda;
 pub mod ledger;
 pub mod model;
 pub mod occurrences;

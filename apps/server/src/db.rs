@@ -75,6 +75,157 @@ fn keep_to_owner(_permissions: &mut std::fs::Permissions) {}
 mod tests {
     use super::*;
 
+    #[test]
+    fn migration_versions_are_unique_and_preserve_the_two_integrated_scripts() {
+        let migrations = sqlx::migrate!("./migrations");
+        let versions: Vec<i64> = migrations
+            .iter()
+            .map(|migration| migration.version)
+            .collect();
+        assert!(versions.windows(2).all(|pair| pair[0] < pair[1]));
+        for (version, checksum) in [
+            (
+                21,
+                "b12740cd017ae66232618c404321840daa6e606cc5c086d0d1d627058dd2de13fb0296987230e8396030f33285d88476",
+            ),
+            (
+                22,
+                "7f1426a4afa5b8dec8b31cd8e79505686f1df5b3b0e521748d631e283e144a76cb6b97e9f1b4e4cd21813c2dc0be14e2",
+            ),
+        ] {
+            // 只分配整合后的编号：已提交 SQL 的字节与校验和不随合并改变。
+            let migration = migrations
+                .iter()
+                .find(|migration| migration.version == version)
+                .unwrap();
+            assert_eq!(
+                assemble_protocol::primitives::to_hex(&migration.checksum),
+                checksum
+            );
+        }
+    }
+
+    async fn planner_rows(pool: &SqlitePool) -> Vec<Vec<String>> {
+        let mut tables = Vec::new();
+        for query in [
+            "SELECT json_array(id,username,display_name,password_hash,created_at,email,email_verified_at,password_enabled,avatar_url,is_super_admin,last_login_at,suspended_at,planner_revision) FROM accounts ORDER BY id",
+            "SELECT json_array(id,account_id,title,location_label,location_address,start_at,end_at,repeat,repeat_until,remind_before,notes,status,version,created_by,created_at,updated_at) FROM schedules ORDER BY id",
+            "SELECT json_array(id,account_id,title,due_at,notes,status,version,created_by,created_at,updated_at) FROM reminders ORDER BY id",
+        ] {
+            tables.push(sqlx::query_scalar(query).fetch_all(pool).await.unwrap());
+        }
+        tables
+    }
+
+    async fn migration_rows(pool: &SqlitePool, through: i64) -> Vec<String> {
+        sqlx::query_scalar("SELECT json_array(version,description,installed_on,success,hex(checksum),execution_time) FROM _sqlx_migrations WHERE version<=? ORDER BY version")
+            .bind(through).fetch_all(pool).await.unwrap()
+    }
+
+    async fn site_rows(pool: &SqlitePool) -> (Vec<String>, Vec<String>) {
+        let sites = sqlx::query_scalar("SELECT json_array(id,slug,revision,live_version_id,created_at) FROM static_sites ORDER BY id")
+            .fetch_all(pool).await.unwrap();
+        let versions = sqlx::query_scalar("SELECT json_array(id,site_id,preview_key,created_at,size,file_count,spa,inspection,first_published_at) FROM static_site_versions ORDER BY id")
+            .fetch_all(pool).await.unwrap();
+        (sites, versions)
+    }
+
+    #[tokio::test]
+    async fn static_sites_upgrade_preserves_applied_agenda_data_revision_and_migration_receipts() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(
+                SqliteConnectOptions::new()
+                    .filename(dir.path().join(DATABASE_FILE))
+                    .create_if_missing(true)
+                    .foreign_keys(true)
+                    .journal_mode(SqliteJournalMode::Wal),
+            )
+            .await
+            .unwrap();
+        let preceding = sqlx::migrate::Migrator {
+            migrations: std::borrow::Cow::Owned(
+                sqlx::migrate!("./migrations")
+                    .migrations
+                    .iter()
+                    .filter(|migration| migration.version <= 21)
+                    .cloned()
+                    .collect(),
+            ),
+            ..sqlx::migrate::Migrator::DEFAULT
+        };
+        preceding.run(&old).await.unwrap();
+        let now = 1_795_000_000_000_i64;
+        sqlx::query("INSERT INTO accounts(id,username,display_name,password_hash,created_at,email,email_verified_at,last_login_at) VALUES('owner','owner','原账户','fixture-hash',?,'owner@example.test',?,?)")
+            .bind(now - 10_000).bind(now - 9_000).bind(now - 8_000).execute(&old).await.unwrap();
+        sqlx::query("INSERT INTO schedules(id,account_id,title,location_label,location_address,start_at,end_at,repeat,repeat_until,remind_before,notes,status,version,created_by,created_at,updated_at) VALUES('old-schedule','owner','原日程','旧地点','测试路1号',?,?,'weekly',?,15,'原备注','upcoming',7,'旧设备',?,?)")
+            .bind(now).bind(now + 3_600_000).bind(now + 7 * 86_400_000).bind(now - 5_000).bind(now - 1_000).execute(&old).await.unwrap();
+        sqlx::query("INSERT INTO reminders(id,account_id,title,due_at,notes,status,version,created_by,created_at,updated_at) VALUES('old-reminder','owner','原提醒',?,'提醒备注','fired',9,'旧设备',?,?)")
+            .bind(now - 1_000).bind(now - 5_000).bind(now - 500).execute(&old).await.unwrap();
+        sqlx::query("UPDATE schedules SET notes='已修改的备注',version=8,updated_at=? WHERE id='old-schedule'")
+            .bind(now).execute(&old).await.unwrap();
+        let revision_before: i64 =
+            sqlx::query_scalar("SELECT planner_revision FROM accounts WHERE id='owner'")
+                .fetch_one(&old)
+                .await
+                .unwrap();
+        assert_eq!(revision_before, 3, "先证明这是已应用日程触发器的旧库");
+        let before = planner_rows(&old).await;
+        let ledger_before = migration_rows(&old, 21).await;
+        assert_eq!(ledger_before.len(), 21);
+        let absent: i64 = sqlx::query_scalar("SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('static_sites','static_site_versions')")
+            .fetch_one(&old).await.unwrap();
+        assert_eq!(absent, 0);
+        old.close().await;
+
+        // 正常启动只追加 22，不改写旧 SQL、已安装时间或旧迁移的执行回执。
+        let upgraded = open(dir.path()).await.unwrap();
+        assert_eq!(planner_rows(&upgraded).await, before);
+        assert_eq!(migration_rows(&upgraded, 21).await, ledger_before);
+        let ledger_after = migration_rows(&upgraded, 22).await;
+        assert_eq!(ledger_after.len(), ledger_before.len() + 1);
+        let added: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM _sqlx_migrations WHERE version=22 AND success=1",
+        )
+        .fetch_one(&upgraded)
+        .await
+        .unwrap();
+        assert_eq!(added, 1);
+        sqlx::query("INSERT INTO static_sites(id,slug,created_at) VALUES('site','upgrade-site',?)")
+            .bind(now)
+            .execute(&upgraded)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO static_site_versions(id,site_id,preview_key,created_at,size,file_count,spa) VALUES('version','site','isolated-upgrade-preview',?,12,1,0)")
+            .bind(now).execute(&upgraded).await.unwrap();
+        sqlx::query(
+            "UPDATE static_sites SET live_version_id='version',revision=revision+1 WHERE id='site'",
+        )
+        .execute(&upgraded)
+        .await
+        .unwrap();
+        let live: (i64, String, String) = sqlx::query_as("SELECT s.revision,s.live_version_id,v.inspection FROM static_sites s JOIN static_site_versions v ON v.site_id=s.id AND v.id=s.live_version_id WHERE s.id='site'")
+            .fetch_one(&upgraded).await.unwrap();
+        assert_eq!(live, (2, "version".into(), "{}".into()));
+        assert!(
+            sqlx::query("PRAGMA foreign_key_check")
+                .fetch_all(&upgraded)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(planner_rows(&upgraded).await, before);
+        let sites_after = site_rows(&upgraded).await;
+        upgraded.close().await;
+
+        let reopened = open(dir.path()).await.unwrap();
+        assert_eq!(planner_rows(&reopened).await, before);
+        assert_eq!(site_rows(&reopened).await, sites_after);
+        assert_eq!(migration_rows(&reopened, 22).await, ledger_after);
+        reopened.close().await;
+    }
+
     #[tokio::test]
     async fn opening_creates_the_file_and_runs_every_migration_once() {
         let dir = tempfile::tempdir().unwrap();

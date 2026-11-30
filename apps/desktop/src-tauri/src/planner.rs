@@ -1,7 +1,7 @@
 //! 日程在桌面端的落点。
 //!
-//! - **名单整份来、整份换。** 服务端任何一处改动都推一份整名单过来；连上、以及定期对账时
-//!   再拉一次。这里不做增量合并。
+//! - **名单整份来、整份换。** 事件没有修订号，旧事件可能排在新 HTTP 回应之后：因此事件只
+//!   要求重新读取，名单只采用 HTTP 的回应；连上和定期对账时也读取，不做增量合并。
 //! - **到点的通知弹系统通知，一条只弹一次。** 名单里带着全部还没读的通知；哪几条已经弹过，
 //!   记在本机设置的有界账本里。断线期间到的、服务端停机时错过的，重新上线拿到名单就补弹：
 //!   只补最近二十四小时之内生成的，再早的只留在列表里。
@@ -24,6 +24,20 @@ use tauri::Manager;
 use tokio_util::sync::CancellationToken;
 
 use crate::state::AppState;
+
+pub(crate) mod sync;
+pub use sync::SyncView;
+
+#[cfg(test)]
+mod sync_tests;
+
+/// 属于一次登录的观察；令牌只用于取消，不进入界面或日志。
+#[derive(Clone)]
+pub(crate) struct Session {
+    pub epoch: u64,
+    pub cancel: CancellationToken,
+    pub device_id: String,
+}
 
 /// 回头多久之内生成的通知要补弹：二十四小时。再早的只留在列表里。
 pub const CATCH_UP_WINDOW: Duration = Duration::from_hours(24);
@@ -51,6 +65,8 @@ pub enum Compose {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlannerView {
+    /// 日程查询的账户修订号，不替代原生快照序号或通知的新鲜度判断。
+    pub revision: assemble_protocol::agenda::Revision,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub navigation: Vec<assemble_protocol::schedule::RecordLocations>,
     /// 还没读的通知，新的在前。
@@ -166,6 +182,7 @@ pub fn view(planner: &Planner, focus: Option<&str>, compose: Option<Compose>) ->
     reminders.sort_by(|a, b| a.due_at.cmp(&b.due_at).then_with(|| a.title.cmp(&b.title)));
 
     PlannerView {
+        revision: planner.revision,
         navigation: planner.navigation.clone(),
         notifications: planner
             .notifications
@@ -225,10 +242,11 @@ fn local_day_start() -> i64 {
     }
 }
 
-/// 接到一份名单：换上它，再把该弹的弹出去。
-pub fn arrived<R: tauri::Runtime>(state: &AppState<R>, planner: Planner) {
-    announce(state, &planner);
-    state.set_planner(Some(planner));
+/// 事件只使名单失效；立即登记读取后返回，不阻塞后续事件的处理。
+pub(crate) fn invalidated<R: tauri::Runtime>(state: &AppState<R>, session: &Session) {
+    if let Some(started) = state.planner_invalidated(session) {
+        spawn_refresh(state, session, started.drive);
+    }
 }
 
 /// 拉一次名单。
@@ -236,22 +254,118 @@ pub async fn refresh<R: tauri::Runtime>(
     state: &AppState<R>,
     cancel: &CancellationToken,
 ) -> Result<(), ClientError> {
-    let planner = state
-        .client
-        .planner(&RequestOptions {
-            cancel,
-            timeout: Some(SHORT_TIMEOUT),
-        })
-        .await?;
-    arrived(state, planner);
-    Ok(())
+    let session = state.planner_session().ok_or(ClientError::Cancelled)?;
+    refresh_for(state, &session, cancel, false).await
+}
+
+/// 写入之后至少等到一条随后才启动的请求，不能把写入之前发起的读取当成对账。
+pub(crate) async fn refresh_after_change<R: tauri::Runtime>(
+    state: &AppState<R>,
+    session: &Session,
+) -> Result<(), ClientError> {
+    refresh_for(state, session, &session.cancel, true).await
+}
+
+async fn refresh_for<R: tauri::Runtime>(
+    state: &AppState<R>,
+    session: &Session,
+    cancel: &CancellationToken,
+    after_change: bool,
+) -> Result<(), ClientError> {
+    if cancel.is_cancelled() {
+        return Err(ClientError::Cancelled);
+    }
+    let started = state
+        .planner_request(session, after_change)
+        .ok_or(ClientError::Cancelled)?;
+    spawn_refresh(state, session, started.drive);
+    let mut completion = started.completion;
+    loop {
+        if let Some(result) = completion.borrow_and_update().clone() {
+            return result;
+        }
+        tokio::select! {
+            () = cancel.cancelled() => return Err(ClientError::Cancelled),
+            () = session.cancel.cancelled() => return Err(ClientError::Cancelled),
+            changed = completion.changed() => {
+                if changed.is_err() { return Err(ClientError::Cancelled); }
+            }
+        }
+    }
+}
+
+fn spawn_refresh<R: tauri::Runtime>(
+    state: &AppState<R>,
+    session: &Session,
+    request: Option<sync::Request>,
+) {
+    if let Some(request) = request {
+        let app = state.app().clone();
+        let session = session.clone();
+        // 请求不依赖某个等待者的寿命；会话结束和应用退出仍会主动取消它。
+        tauri::async_runtime::spawn(async move {
+            let state = app.state::<AppState<R>>();
+            run_refresh(
+                &state,
+                &session,
+                request,
+                || async {
+                    state
+                        .client
+                        .planner(&RequestOptions {
+                            cancel: &session.cancel,
+                            timeout: Some(SHORT_TIMEOUT),
+                        })
+                        .await
+                },
+                Timestamp::now,
+            )
+            .await;
+        });
+    }
+}
+
+async fn run_refresh<R, F, Fut, C>(
+    state: &AppState<R>,
+    session: &Session,
+    mut request: sync::Request,
+    mut fetch: F,
+    now: C,
+) where
+    R: tauri::Runtime,
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<Planner, ClientError>>,
+    C: Fn() -> Timestamp,
+{
+    loop {
+        let result = tokio::select! {
+            biased;
+            () = session.cancel.cancelled() => Err(ClientError::Cancelled),
+            result = fetch() => result,
+        };
+        let Some(finished) = state.planner_finished(session, request, result, now()) else {
+            return;
+        };
+        if let Some(planner) = &finished.applied {
+            announce(state, session, planner);
+        }
+        let next = finished.next;
+        finished.notify();
+        let Some(next) = next else {
+            return;
+        };
+        request = next;
+    }
 }
 
 /// 名单里还没读的通知，哪些是这台电脑没弹过的：弹出去，并记下来。
 ///
 /// 只补最近二十四小时之内生成的。设了"不弹提醒"的电脑也照样记：以后打开提醒时，
 /// 不该把积压的全弹一遍。
-fn announce<R: tauri::Runtime>(state: &AppState<R>, planner: &Planner) {
+fn announce<R: tauri::Runtime>(state: &AppState<R>, session: &Session, planner: &Planner) {
+    if !state.planner_current(session) {
+        return;
+    }
     let now = Timestamp::now();
     let fresh: Vec<Notification> = planner
         .notifications
@@ -262,14 +376,19 @@ fn announce<R: tauri::Runtime>(state: &AppState<R>, planner: &Planner) {
     if fresh.is_empty() {
         return;
     }
-    let (unannounced, muted) = state.edit_settings(|settings| {
+    let Some((unannounced, muted)) = state.planner_settings(session, |settings| {
         let unannounced: Vec<Notification> = fresh
             .into_iter()
             .filter(|notification| settings.delivered.record(&notification.id))
             .collect();
         (unannounced, settings.planner_muted)
-    });
+    }) else {
+        return;
+    };
     if unannounced.is_empty() {
+        return;
+    }
+    if !state.planner_current(session) {
         return;
     }
     if let Err(error) = crate::transfers::save_settings(state.app(), &state.settings()) {
@@ -281,8 +400,10 @@ fn announce<R: tauri::Runtime>(state: &AppState<R>, planner: &Planner) {
     }
     for notification in unannounced {
         let handle = state.fresh_handle();
-        state.track_notification(handle, &notification.id);
-        state.notify_reminder(handle, &notification.title, &words(&notification));
+        if !state.track_notification(session, handle, &notification.id) {
+            return;
+        }
+        state.notify_reminder(session, handle, &notification.title, &words(&notification));
     }
 }
 
@@ -330,7 +451,7 @@ mod tests {
 
     /// 把弹出来的通知记下来，不真的弹：跑测试不该在屏幕上冒通知。
     #[derive(Debug, Default)]
-    struct RecordingNotifier(Mutex<Vec<(i32, String, String)>>);
+    pub(super) struct RecordingNotifier(Mutex<Vec<(i32, String, String)>>);
 
     impl Notifier for RecordingNotifier {
         fn received(&self, _handle: i32, _peer: &str, _file_name: &str, _fell_back: bool) {}
@@ -361,6 +482,7 @@ mod tests {
 
     fn planner() -> Planner {
         Planner {
+            revision: assemble_protocol::agenda::Revision::ZERO,
             navigation: Vec::new(),
             schedules: Vec::new(),
             reminders: Vec::new(),
@@ -377,7 +499,19 @@ mod tests {
         }
     }
 
-    fn state_with(
+    #[test]
+    fn the_query_revision_survives_the_desktop_projection_without_number_conversion() {
+        let mut listing = planner();
+        listing.revision = assemble_protocol::agenda::Revision::new(9_007_199_254_740_993).unwrap();
+        let projected = view(&listing, None, None);
+        assert_eq!(projected.revision, listing.revision);
+        assert_eq!(
+            serde_json::to_value(projected).unwrap()["revision"],
+            "9007199254740993"
+        );
+    }
+
+    pub(super) fn state_with(
         settings: Settings,
         notifier: Arc<RecordingNotifier>,
     ) -> tauri::State<'static, AppState<tauri::test::MockRuntime>> {
@@ -385,6 +519,9 @@ mod tests {
         let client =
             assemble_client::Client::new(assemble_protocol::origin::ServerOrigin::development())
                 .unwrap();
+        client.set_bearer(Some(assemble_store::secret::SecretString::new(
+            "test-only-session",
+        )));
         app.manage(AppState::new(
             app.handle().clone(),
             client,
@@ -394,10 +531,37 @@ mod tests {
             notifier,
         ));
         // 把应用装进一个活得和测试一样久的地方。
-        Box::leak(Box::new(app)).state()
+        let state: tauri::State<'static, AppState<tauri::test::MockRuntime>> =
+            Box::leak(Box::new(app)).state();
+        state.set_session(crate::state::SessionView::SignedIn {
+            account: crate::state::AccountView {
+                id: "account-one".into(),
+                username: "test".into(),
+                display_name: "Test".into(),
+                email: None,
+                avatar_url: None,
+            },
+            device: crate::state::DeviceView {
+                id: "device-one".into(),
+                name: "Test Mac".into(),
+                platform: "macos".into(),
+                online: false,
+            },
+        });
+        state.begin_session();
+        state
     }
 
-    fn shown(notifier: &RecordingNotifier) -> Vec<String> {
+    fn arrived(state: &AppState<tauri::test::MockRuntime>, planner: Planner) {
+        super::sync_tests::arrived_at(
+            state,
+            &state.planner_session().unwrap(),
+            planner,
+            Timestamp::now(),
+        );
+    }
+
+    pub(super) fn shown(notifier: &RecordingNotifier) -> Vec<String> {
         notifier
             .0
             .lock()
@@ -506,6 +670,7 @@ mod tests {
             ..once
         };
         let listing = Planner {
+            revision: assemble_protocol::agenda::Revision::ZERO,
             navigation: Vec::new(),
             schedules: vec![done],
             reminders: Vec::new(),
@@ -535,6 +700,7 @@ mod tests {
             }
         };
         let listing = Planner {
+            revision: assemble_protocol::agenda::Revision::ZERO,
             navigation: Vec::new(),
             schedules: Vec::new(),
             reminders: vec![
@@ -598,6 +764,7 @@ mod tests {
         state.end_session();
         assert!(state.snapshot().planner.is_none());
         // 下一个登录的人拿到名单时，不该一进来就看到那张表单。
+        state.begin_session();
         arrived(&state, planner());
         assert_eq!(state.snapshot().planner.unwrap().compose, None);
     }

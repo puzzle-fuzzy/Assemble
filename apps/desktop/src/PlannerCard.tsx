@@ -6,7 +6,7 @@
 
 import { LoadingState } from "@assemble/ui/loading-state";
 import { CalendarClock } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -18,6 +18,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { type Bridge, toBridgeError } from "@/lib/bridge";
 import { uiText, useDesktopTranslation } from "@/lib/i18n";
+import { plannerSyncStatus, plannerSyncText } from "@/lib/planner-sync";
 import { agenda } from "@/lib/planner-text";
 import type {
   ReminderContent,
@@ -45,6 +46,15 @@ export interface PlannerCardProps {
 
 /** 这些错误码的意思都是"你看到的是旧的"：表单里留着旧值只会再错一次，不如收起来看最新的。 */
 const STALE = new Set(["VERSION_CONFLICT", "INVALID_STATE"]);
+interface SessionScope {
+  identity: string | null;
+}
+interface RefreshRequest {
+  scope: SessionScope;
+  initialSnapshot: Snapshot | null;
+  sawRefreshing: boolean;
+  sawFetchFailed: boolean;
+}
 
 export function PlannerCard({
   source,
@@ -62,28 +72,131 @@ export function PlannerCard({
     setForm(next);
     setShowForm(true);
   }
-  // 名单由 Rust 在连上服务时去拿；万一没拿到（比如刚登录时断了一下），这里补要一次。
-  const requested = useRef<string | null>(null);
   const signedInAs =
-    snapshot?.session.phase === "signedIn" ? snapshot.session.device.id : null;
+    snapshot?.session.phase === "signedIn"
+      ? `${snapshot.session.account.id}:${snapshot.session.device.id}`
+      : null;
+  const scope = useRef<SessionScope>({ identity: signedInAs });
+  if (scope.current.identity !== signedInAs) {
+    scope.current = { identity: signedInAs };
+  }
+  const currentScope = scope.current;
+  const requested = useRef<SessionScope | null>(null);
+  const request = useRef<RefreshRequest | null>(null);
+  const [refreshingScope, setRefreshingScope] = useState<SessionScope | null>(
+    null,
+  );
+  const mounted = useRef(false);
   const planner = snapshot?.planner ?? null;
+  const sync = snapshot?.plannerSync;
+  const latestSnapshot = useRef({ scope: currentScope, snapshot });
+  latestSnapshot.current = { scope: currentScope, snapshot };
+  const observing = request.current;
+  if (
+    observing?.scope === currentScope &&
+    snapshot &&
+    snapshot !== observing.initialSnapshot
+  ) {
+    observing.sawRefreshing ||= snapshot.plannerSync.refreshing;
+    if (
+      !snapshot.plannerSync.refreshing &&
+      snapshot.plannerSync.lastError === "fetchFailed" &&
+      (observing.sawRefreshing ||
+        observing.initialSnapshot?.plannerSync.lastError !== "fetchFailed")
+    ) {
+      observing.sawFetchFailed = true;
+    }
+  }
+  const refreshing =
+    sync?.refreshing === true || refreshingScope === currentScope;
 
   useEffect(() => {
-    if (!signedInAs || planner || requested.current === signedInAs) return;
-    requested.current = signedInAs;
-    source.plannerRefresh().catch((error: unknown) => {
-      onError(toBridgeError(error).code);
-    });
-  }, [signedInAs, planner, source, onError]);
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (scope.current !== currentScope) return;
+    request.current = null;
+    setRefreshingScope(null);
+    setPending(false);
+    setForm(null);
+    setShowForm(false);
+  }, [currentScope]);
+
+  const refresh = useCallback(async () => {
+    const started = scope.current;
+    if (
+      !started.identity ||
+      sync?.refreshing ||
+      request.current?.scope === started
+    ) {
+      return;
+    }
+    const operation: RefreshRequest = {
+      scope: started,
+      initialSnapshot: latestSnapshot.current.snapshot,
+      sawRefreshing: false,
+      sawFetchFailed: false,
+    };
+    request.current = operation;
+    setRefreshingScope(started);
+    try {
+      await source.plannerRefresh();
+    } catch (error: unknown) {
+      const { code } = toBridgeError(error);
+      // 抓取失败由 Rust 的同步状态表达；IPC 形状或授权错误仍需要明确提示。
+      const latest = latestSnapshot.current;
+      const fetchFailed =
+        operation.sawFetchFailed &&
+        latest.scope === started &&
+        latest.snapshot?.plannerSync.lastError === "fetchFailed" &&
+        !latest.snapshot.plannerSync.refreshing;
+      if (
+        mounted.current &&
+        scope.current === started &&
+        code !== "CANCELLED" &&
+        code !== "UNREACHABLE" &&
+        !(code === "INVALID_RESPONSE" && fetchFailed)
+      ) {
+        onError(code);
+      }
+    } finally {
+      if (
+        mounted.current &&
+        scope.current === started &&
+        request.current === operation
+      ) {
+        request.current = null;
+        setRefreshingScope(null);
+      }
+    }
+  }, [source, sync?.refreshing, onError]);
+
+  // Rust 已在刷新或已经失败时，不再自动叠加请求；用户仍能明确重试。
+  useEffect(() => {
+    if (!signedInAs || planner || requested.current === currentScope) return;
+    requested.current = currentScope;
+    if (!sync?.refreshing && !sync?.lastError) void refresh();
+  }, [
+    signedInAs,
+    planner,
+    currentScope,
+    sync?.refreshing,
+    sync?.lastError,
+    refresh,
+  ]);
 
   // 从托盘的"新建提醒"进来：主窗口打开，直接摆出那张表单。
   const compose = planner?.compose ?? null;
   useEffect(() => {
-    if (compose !== null) {
+    if (scope.current === currentScope && compose !== null) {
       setForm({ kind: compose, original: null });
       setShowForm(true);
     }
-  }, [compose]);
+  }, [compose, currentScope]);
 
   // 点开了一条系统通知：主窗口打开，滚到那一条并标出来。
   const focused = useRef<HTMLLIElement | null>(null);
@@ -103,16 +216,18 @@ export function PlannerCard({
 
   /** 做一件事；返回稳定错误码，成功时为 null。 */
   const act: Act = async (what) => {
+    const started = scope.current;
     setPending(true);
     onError(null);
     try {
       await what();
-      return null;
+      return mounted.current && scope.current === started ? null : "CANCELLED";
     } catch (error: unknown) {
+      if (!mounted.current || scope.current !== started) return "CANCELLED";
       onError(toBridgeError(error).code);
       return toBridgeError(error).code;
     } finally {
-      setPending(false);
+      if (mounted.current && scope.current === started) setPending(false);
     }
   };
 
@@ -239,6 +354,19 @@ export function PlannerCard({
           </>
         ) : null}
       </CardHeader>
+      <div className="flex flex-wrap items-center justify-between gap-2 px-6 pb-4 text-sm">
+        <p role="status" aria-live="polite" className="text-muted-foreground">
+          {plannerSyncStatus(snapshot.plannerSync, refreshing)}
+        </p>
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={refreshing || pending}
+          onClick={() => void refresh()}
+        >
+          {plannerSyncText("retry")}
+        </Button>
+      </div>
       {form ? (
         <CardContent hidden={!showForm}>
           <PlannerForm
@@ -252,7 +380,7 @@ export function PlannerCard({
           />
         </CardContent>
       ) : null}
-      {!showForm && planner === null ? (
+      {!showForm && planner === null && refreshing ? (
         <CardContent>
           <LoadingState
             className="h-32 w-full"
@@ -262,7 +390,9 @@ export function PlannerCard({
       ) : null}
       {!showForm && planner ? (
         <CardContent className="flex flex-col gap-4">
-          {shownEntries.length === 0 && notifications.length === 0 ? (
+          {shownEntries.length === 0 &&
+          notifications.length === 0 &&
+          snapshot.plannerSync.lastAppliedAt !== null ? (
             <Empty className="min-h-48">
               <EmptyHeader>
                 <EmptyMedia variant="icon">

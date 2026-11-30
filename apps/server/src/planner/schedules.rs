@@ -97,6 +97,17 @@ pub async fn load(
         .ok_or_else(ApiError::not_found)
 }
 
+/// `GET /v1/schedules/{id}`：按所属账户读取完整记录，不受工作名单的时间窗与条数限制。
+pub async fn get(
+    State(state): State<Shared>,
+    identity: Identity,
+    Path(id): Path<String>,
+) -> Result<Json<Schedule>, ApiError> {
+    Ok(Json(
+        load(&state.pool, &identity.account_id, &id).await?.view(),
+    ))
+}
+
 async fn insert(
     executor: impl SqliteExecutor<'_, Database = sqlx::Sqlite>,
     id: &str,

@@ -33,6 +33,8 @@ use crate::registry::{
     Cancellation, Destination, DraftView, Next, Registry, TransferFailure, TransferView, Updated,
 };
 
+pub(crate) mod snapshot_order;
+
 /// 一次进行中的登录尝试。
 #[derive(Debug, Clone)]
 pub struct SignIn {
@@ -312,6 +314,8 @@ impl UpdateView {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
+    #[serde(rename = "snapshotRevision")]
+    pub revision: snapshot_order::SnapshotRevision,
     #[serde(default)]
     pub remote: assemble_protocol::remote::RemoteView,
     #[serde(default)]
@@ -336,6 +340,7 @@ pub struct Snapshot {
     pub notice: Option<Notice>,
     /// 日程、提醒与还没读的通知。没登录、或名单还没拿回来时为 `None`。
     pub planner: Option<PlannerView>,
+    pub planner_sync: crate::planner::SyncView,
     /// 这台电脑到点时不弹提醒。
     pub planner_muted: bool,
     pub update: UpdateView,
@@ -465,6 +470,7 @@ pub struct View {
     /// 服务端最近一次给的名单；拿不到时留着上一份。没登录时为 `None`。
     /// 接下来七天的场次在每次出快照时重算，所以过了零点"今天"自然就换了。
     planner: Option<Planner>,
+    planner_sync: crate::planner::sync::Sync,
     /// 点开某条通知之后要定位到的那一条。它已读或换了一份账户之后清掉。
     planner_focus: Option<String>,
     /// 最近弹过的系统通知：`handle` 对应哪一条通知。点通知时按 `handle` 找回它。
@@ -500,6 +506,7 @@ impl View {
     /// 这份状态交给界面的样子。`launch_at_login` 由调用方提供：它要问系统，不该在持锁时问。
     fn snapshot(&self, launch_at_login: LaunchState) -> Snapshot {
         Snapshot {
+            revision: snapshot_order::SnapshotRevision::default(),
             remote: self.remote.clone(),
             system_notifications:
                 assemble_protocol::system_notifications::SystemNotifications::default(),
@@ -519,6 +526,7 @@ impl View {
             planner: self.planner.as_ref().map(|planner| {
                 crate::planner::view(planner, self.planner_focus.as_deref(), self.planner_compose)
             }),
+            planner_sync: self.planner_sync.view.clone(),
             planner_muted: self.planner_muted,
             update: self.update.clone(),
         }
@@ -546,6 +554,7 @@ impl View {
             },
             notice: None,
             planner: None,
+            planner_sync: crate::planner::sync::Sync::default(),
             planner_focus: None,
             planner_handles: Vec::new(),
             planner_muted: false,
@@ -569,6 +578,7 @@ pub struct AppState<R: tauri::Runtime = tauri::Wry> {
     secrets: Option<Arc<dyn SecretStore>>,
     stored_session_key: SecretKey,
     view: Mutex<View>,
+    snapshot_order: snapshot_order::Publisher,
     /// 正在进行的登录尝试；没有时为 `None`。
     sign_in: Mutex<Option<SignIn>>,
     /// 当前这一次登录的后台任务。退出登录或重新登录时取消，换上新的。
@@ -623,6 +633,7 @@ impl<R: tauri::Runtime> AppState<R> {
                 "current",
             ),
             view,
+            snapshot_order: snapshot_order::Publisher::default(),
             sign_in: Mutex::new(None),
             session_cancel: Mutex::new(CancellationToken::new()),
             session_epoch,
@@ -646,21 +657,35 @@ impl<R: tauri::Runtime> AppState<R> {
     }
 
     pub fn snapshot(&self) -> Snapshot {
-        let snapshot = self
-            .view
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .snapshot(launch_state(&self.app));
-        self.with_system_notifications(snapshot)
+        self.capture_current(false)
     }
 
-    fn with_system_notifications(&self, mut snapshot: Snapshot) -> Snapshot {
-        snapshot.system_notifications = self
-            .system_inbox
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .observe(&snapshot, self.client.origin().as_str());
-        snapshot
+    fn publish_current(&self) -> Snapshot {
+        self.capture_current(true)
+    }
+
+    fn capture_current(&self, publish: bool) -> Snapshot {
+        // 轮到本次捕获后再查询系统与业务状态，不能复用触发者留下的旧克隆。
+        self.snapshot_order.capture(
+            publish,
+            |revision| {
+                let launch_at_login = launch_state(&self.app);
+                let view = self.view.lock().unwrap_or_else(PoisonError::into_inner);
+                let mut snapshot = view.snapshot(launch_at_login);
+                snapshot.revision = revision;
+                // 持有视图直到通知观察完成；较晚的旧账户观察不能恢复或撤销当前账户的问题。
+                snapshot.system_notifications = self
+                    .system_inbox
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .observe(&snapshot, self.client.origin().as_str());
+                snapshot
+            },
+            |snapshot| {
+                // 单一队列依序发送，监听器回调期间没有发布、视图、通知或持久化锁。
+                let _ = self.app.emit(SNAPSHOT_EVENT, snapshot);
+            },
+        )
     }
 
     pub fn attach_system_notifications(&self, path: PathBuf) {
@@ -675,38 +700,30 @@ impl<R: tauri::Runtime> AppState<R> {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .refresh();
-        let snapshot = self.snapshot();
-        let _ = self.app.emit(SNAPSHOT_EVENT, &snapshot);
-        snapshot
+        self.publish_current()
     }
 
     pub fn read_system_notifications(
         &self,
         items: &[assemble_protocol::system_notifications::SystemNotificationRead],
     ) -> Result<Snapshot, ()> {
-        let current = self
-            .view
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .snapshot(launch_state(&self.app));
-        self.system_inbox
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .read(&current, self.client.origin().as_str(), items)?;
-        let snapshot = self.snapshot();
-        let _ = self.app.emit(SNAPSHOT_EVENT, &snapshot);
-        Ok(snapshot)
+        let launch_at_login = launch_state(&self.app);
+        {
+            let view = self.view.lock().unwrap_or_else(PoisonError::into_inner);
+            let current = view.snapshot(launch_at_login);
+            self.system_inbox
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .read(&current, self.client.origin().as_str(), items)?;
+        }
+        Ok(self.publish_current())
     }
 
     /// 改动状态。与之前不同才推送给界面。
     pub fn update(&self, change: impl FnOnce(&mut View)) {
-        // 开机启动的状态要问系统，放到锁外面取：持锁期间不该等任何别的东西。
-        let launch_at_login = launch_state(&self.app);
-        let ((), snapshot) = revise(&self.view, change, || launch_at_login);
-        // 没有窗口时什么都不做。
-        if let Some(snapshot) = snapshot {
-            let snapshot = self.with_system_notifications(snapshot);
-            let _ = self.app.emit(SNAPSHOT_EVENT, snapshot);
+        let ((), changed) = revise(&self.view, change);
+        if changed {
+            self.publish_current();
         }
     }
 
@@ -728,42 +745,40 @@ impl<R: tauri::Runtime> AppState<R> {
     }
 
     pub fn set_session(&self, session: SessionView) {
-        let launch_at_login = launch_state(&self.app);
         let mut history = self
             .transfer_history
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         let mut recovery = self.recovery.lock().unwrap_or_else(PoisonError::into_inner);
-        let ((), snapshot) = revise(
-            &self.view,
-            |view| {
-                if let SessionView::SignedIn { account, device } = &session {
-                    if history.restore(&account.id, &mut view.registry).is_err() {
-                        tracing::warn!("the transfer history could not be restored");
-                    }
-                    if recovery
-                        .restore(&account.id, &device.id, &mut view.registry)
-                        .is_err()
-                    {
-                        view.notice = Some(Notice::error(
-                            "无法读取传输恢复记录，请保留原文件并重新启动应用。",
-                        ));
-                    }
-                } else {
-                    recovery.detach();
-                    history.detach();
-                    view.registry.clear();
+        let ((), changed) = revise(&self.view, |view| {
+            if let SessionView::SignedIn { account, device } = &session {
+                if history.restore(&account.id, &mut view.registry).is_err() {
+                    tracing::warn!("the transfer history could not be restored");
                 }
-                view.session = session;
-            },
-            || launch_at_login,
-        );
+                if recovery
+                    .restore(&account.id, &device.id, &mut view.registry)
+                    .is_err()
+                {
+                    view.notice = Some(Notice::error(
+                        "无法读取传输恢复记录，请保留原文件并重新启动应用。",
+                    ));
+                }
+            } else {
+                recovery.detach();
+                history.detach();
+                view.registry.clear();
+            }
+            if view.session.device_id() != session.device_id() {
+                view.planner = None;
+                view.planner_sync = crate::planner::sync::Sync::default();
+                view.planner_focus = None;
+            }
+            view.session = session;
+        });
         drop(recovery);
         drop(history);
-        if let Some(snapshot) = snapshot {
-            let _ = self
-                .app
-                .emit(SNAPSHOT_EVENT, self.with_system_notifications(snapshot));
+        if changed {
+            self.publish_current();
         }
     }
 
@@ -784,28 +799,21 @@ impl<R: tauri::Runtime> AppState<R> {
         &self,
         path: PathBuf,
     ) -> Result<(), assemble_store::json::StoreError> {
-        let launch_at_login = launch_state(&self.app);
         let mut history = self
             .transfer_history
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         history.attach(path);
-        let (result, snapshot) = revise(
-            &self.view,
-            |view| {
-                if let SessionView::SignedIn { account, .. } = &view.session {
-                    history.restore(&account.id, &mut view.registry)
-                } else {
-                    Ok(())
-                }
-            },
-            || launch_at_login,
-        );
+        let (result, changed) = revise(&self.view, |view| {
+            if let SessionView::SignedIn { account, .. } = &view.session {
+                history.restore(&account.id, &mut view.registry)
+            } else {
+                Ok(())
+            }
+        });
         drop(history);
-        if let Some(snapshot) = snapshot {
-            let _ = self
-                .app
-                .emit(SNAPSHOT_EVENT, self.with_system_notifications(snapshot));
+        if changed {
+            self.publish_current();
         }
         result
     }
@@ -935,12 +943,25 @@ impl<R: tauri::Runtime> AppState<R> {
 
     /// 开始一次新的登录会话：旧会话的后台任务到此为止，并通知后台任务重新开始。
     pub fn begin_session(&self) {
-        *self
-            .session_cancel
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = self.lifetime.child_token();
-        self.session_epoch
-            .send_modify(|epoch| *epoch = epoch.wrapping_add(1));
+        // 捕获会话也持这把视图锁：不能在新 token 与旧 epoch 的间隙登记一条无人完成的请求。
+        let ((), changed) = revise(&self.view, |view| {
+            let old = std::mem::replace(
+                &mut *self
+                    .session_cancel
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner),
+                self.lifetime.child_token(),
+            );
+            old.cancel();
+            view.planner = None;
+            view.planner_sync = crate::planner::sync::Sync::default();
+            view.planner_focus = None;
+            self.session_epoch
+                .send_modify(|epoch| *epoch = epoch.wrapping_add(1));
+        });
+        if changed {
+            self.publish_current();
+        }
     }
 
     /// 当前登录会话的取消令牌。只在登录期间有效，退出或重新登录时触发。
@@ -1028,37 +1049,29 @@ impl<R: tauri::Runtime> AppState<R> {
 
     /// 改动传输记录表；有变化才推送给界面。返回改动函数的结果。
     fn registry<T>(&self, change: impl FnOnce(&mut Registry) -> T) -> T {
-        // 开机启动的状态要问系统，放到锁外面取：持锁期间不该等任何别的东西。
-        let launch_at_login = launch_state(&self.app);
         let mut history = self
             .transfer_history
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         let mut recovery = self.recovery.lock().unwrap_or_else(PoisonError::into_inner);
-        let (result, snapshot) = revise(
-            &self.view,
-            |view| {
-                let before = view.registry.clone();
-                let result = change(&mut view.registry);
-                if recovery.active() && recovery.persist(&view.registry).is_err() {
-                    view.registry = before;
-                    view.notice = Some(Notice::error(
-                        "无法保存传输恢复记录，请检查本机存储后重新启动应用。",
-                    ));
-                }
-                if history.persist(&view.registry).is_err() {
-                    tracing::warn!("the transfer history could not be saved");
-                }
-                result
-            },
-            || launch_at_login,
-        );
+        let (result, changed) = revise(&self.view, |view| {
+            let before = view.registry.clone();
+            let result = change(&mut view.registry);
+            if recovery.active() && recovery.persist(&view.registry).is_err() {
+                view.registry = before;
+                view.notice = Some(Notice::error(
+                    "无法保存传输恢复记录，请检查本机存储后重新启动应用。",
+                ));
+            }
+            if history.persist(&view.registry).is_err() {
+                tracing::warn!("the transfer history could not be saved");
+            }
+            result
+        });
         drop(recovery);
         drop(history);
-        // 没有窗口时什么都不做。
-        if let Some(snapshot) = snapshot {
-            let snapshot = self.with_system_notifications(snapshot);
-            let _ = self.app.emit(SNAPSHOT_EVENT, snapshot);
+        if changed {
+            self.publish_current();
         }
         result
     }
@@ -1316,6 +1329,9 @@ impl<R: tauri::Runtime> AppState<R> {
     /// 换上一份日程名单；传 `None` 清掉（没登录的时候）。
     pub fn set_planner(&self, planner: Option<Planner>) {
         self.update(|view| {
+            if planner.is_none() {
+                view.planner_sync = crate::planner::sync::Sync::default();
+            }
             view.planner = planner;
             // 要定位的那一条已经不在未读名单里了：不再定位。
             if view.planner_focus.as_ref().is_some_and(|focus| {
@@ -1327,6 +1343,120 @@ impl<R: tauri::Runtime> AppState<R> {
                 view.planner_focus = None;
             }
         });
+    }
+
+    pub(crate) fn planner_session(&self) -> Option<crate::planner::Session> {
+        if !self.client.has_bearer() {
+            return None;
+        }
+        let view = self.view.lock().unwrap_or_else(PoisonError::into_inner);
+        Some(crate::planner::Session {
+            epoch: *self.session_epoch.borrow(),
+            cancel: self
+                .session_cancel
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone(),
+            device_id: view.session.device_id()?.to_owned(),
+        })
+    }
+
+    /// 会话复核、协调状态与名单在同一把视图锁内更新；通知和 emit 都在锁外。
+    fn planner_edit<T>(
+        &self,
+        session: &crate::planner::Session,
+        allow_cancelled: bool,
+        change: impl FnOnce(&mut View) -> T,
+    ) -> Option<T> {
+        let (result, changed) = revise(&self.view, |view| {
+            if self.planner_owner_matches(view, session, allow_cancelled) {
+                Some(change(view))
+            } else {
+                None
+            }
+        });
+        if changed {
+            self.publish_current();
+        }
+        result
+    }
+
+    pub(crate) fn planner_request(
+        &self,
+        session: &crate::planner::Session,
+        after_change: bool,
+    ) -> Option<crate::planner::sync::Started> {
+        self.planner_edit(session, false, |view| {
+            view.planner_sync.request(after_change)
+        })
+    }
+
+    pub(crate) fn planner_invalidated(
+        &self,
+        session: &crate::planner::Session,
+    ) -> Option<crate::planner::sync::Started> {
+        self.planner_edit(session, false, |view| view.planner_sync.invalidate())
+    }
+
+    pub(crate) fn planner_current(&self, session: &crate::planner::Session) -> bool {
+        let view = self.view.lock().unwrap_or_else(PoisonError::into_inner);
+        self.planner_owner_matches(&view, session, false)
+    }
+
+    fn planner_owner_matches(
+        &self,
+        view: &View,
+        session: &crate::planner::Session,
+        allow_cancelled: bool,
+    ) -> bool {
+        (allow_cancelled || !session.cancel.is_cancelled())
+            && *self.session_epoch.borrow() == session.epoch
+            && view.session.device_id() == Some(session.device_id.as_str())
+    }
+
+    pub(crate) fn planner_settings<T>(
+        &self,
+        session: &crate::planner::Session,
+        change: impl FnOnce(&mut Settings) -> T,
+    ) -> Option<T> {
+        self.planner_edit(session, false, |_| {
+            let mut settings = self.settings.lock().unwrap_or_else(PoisonError::into_inner);
+            change(&mut settings)
+        })
+    }
+
+    pub(crate) fn planner_finished(
+        &self,
+        session: &crate::planner::Session,
+        request: crate::planner::sync::Request,
+        result: Result<Planner, assemble_client::ClientError>,
+        now: Timestamp,
+    ) -> Option<crate::planner::sync::Finished> {
+        self.planner_edit(session, true, |view| {
+            let result = if session.cancel.is_cancelled() {
+                Err(assemble_client::ClientError::Cancelled)
+            } else {
+                result
+            };
+            let finished = view.planner_sync.finish(request, result, now)?;
+            if let Some(planner) = &finished.applied {
+                Self::apply_planner(view, planner.clone());
+            }
+            Some(finished)
+        })
+        .flatten()
+    }
+
+    fn apply_planner(view: &mut View, planner: Planner) {
+        if view.planner_focus.as_ref().is_some_and(|focus| {
+            !planner
+                .notifications
+                .iter()
+                .any(|notification| &notification.id == focus)
+        }) {
+            view.planner_focus = None;
+        }
+        view.planner = Some(planner);
     }
 
     /// 改一份本机设置，返回改动函数给出的东西。
@@ -1342,8 +1472,13 @@ impl<R: tauri::Runtime> AppState<R> {
     }
 
     /// 给一条日程通知登记 `handle`：点开它时找得回是哪一条。
-    pub fn track_notification(&self, handle: i32, notification_id: &str) {
-        self.update(|view| {
+    pub(crate) fn track_notification(
+        &self,
+        session: &crate::planner::Session,
+        handle: i32,
+        notification_id: &str,
+    ) -> bool {
+        self.planner_edit(session, false, |view| {
             view.planner_handles
                 .push((handle, notification_id.to_owned()));
             // 留最近的就够了：通知中心里的旧通知早就没了。
@@ -1351,7 +1486,8 @@ impl<R: tauri::Runtime> AppState<R> {
                 let excess = view.planner_handles.len() - 200;
                 view.planner_handles.drain(..excess);
             }
-        });
+        })
+        .is_some()
     }
 
     /// 某条系统通知对应哪一条日程通知；不是日程的通知（比如"收到文件"）为 `None`。
@@ -1376,8 +1512,16 @@ impl<R: tauri::Runtime> AppState<R> {
     }
 
     /// 一条日程或提醒到点了，告诉用户。
-    pub fn notify_reminder(&self, handle: i32, title: &str, body: &str) {
-        self.notifier.reminder(handle, title, body);
+    pub(crate) fn notify_reminder(
+        &self,
+        session: &crate::planner::Session,
+        handle: i32,
+        title: &str,
+        body: &str,
+    ) {
+        if self.planner_current(session) {
+            self.notifier.reminder(handle, title, body);
+        }
     }
 
     /// 云盘名单上的一个文件；名单上没有时为 `None`。
@@ -1521,23 +1665,15 @@ impl<R: tauri::Runtime> Drop for TrackedTransfer<'_, R> {
     }
 }
 
-/// 改动状态：返回改动函数的结果，以及改了什么；没有变化时后者为 `None`。
+/// 改动状态：返回业务结果与是否变化；这里不提前克隆一份可能迟到的快照。
 ///
-/// 快照必须在锁内算好：这个函数返回时锁已经放开，之后再读状态就是另一次加锁了。
-/// 曾经在这里犯过一个错——持着锁去调一个会再次加锁的函数，线程把自己锁死，
-/// 而且永远占着这把锁。所以"比较"与"快照"都收在这一个函数里，不给出在锁内回调的机会。
-fn revise<T>(
-    view: &Mutex<View>,
-    change: impl FnOnce(&mut View) -> T,
-    launch_at_login: impl FnOnce() -> LaunchState,
-) -> (T, Option<Snapshot>) {
+/// 业务锁释放之后才进入发布队列，避免发布与传输持久化之间形成相反的锁顺序。
+/// 真正轮到发布时重读当前状态，不能为此前捕获的旧账户内容分配一个更大的序号。
+fn revise<T>(view: &Mutex<View>, change: impl FnOnce(&mut View) -> T) -> (T, bool) {
     let mut view = view.lock().unwrap_or_else(PoisonError::into_inner);
     let before = view.clone();
     let result = change(&mut view);
-    (
-        result,
-        (*view != before).then(|| view.snapshot(launch_at_login())),
-    )
+    (result, *view != before)
 }
 
 /// 开机启动在系统里的实际状态。
@@ -1650,28 +1786,22 @@ mod tests {
     }
 
     #[test]
-    fn revising_returns_a_snapshot_only_when_something_changed() {
+    fn revising_only_reports_changes_and_releases_the_view_lock() {
         let view = Mutex::new(View::initial(&ServerOrigin::development()));
-        let launch = || LaunchState::Disabled;
 
         // 没有变化：不惊动界面。
-        assert!(revise(&view, |_| {}, launch).1.is_none());
-        assert!(revise(&view, |v| v.notice = None, launch).1.is_none());
+        assert!(!revise(&view, |_| {}).1);
+        assert!(!revise(&view, |v| v.notice = None).1);
 
         // 改动函数的结果原样交回，快照在它之后。
-        let (devices, snapshot) = revise(&view, |v| v.devices.len(), launch);
+        let (devices, changed) = revise(&view, |v| v.devices.len());
         assert_eq!(devices, 0);
-        assert!(snapshot.is_none());
+        assert!(!changed);
 
-        let ((), snapshot) = revise(&view, |v| v.notice = Some(Notice::info("你好")), launch);
-        let snapshot = snapshot.unwrap();
-        assert_eq!(snapshot.notice, Some(Notice::info("你好")));
-        assert_eq!(snapshot.launch_at_login, LaunchState::Disabled);
-        assert_eq!(snapshot.service.stream, StreamState::Off);
+        assert!(revise(&view, |v| v.notice = Some(Notice::info("你好"))).1);
+        assert_eq!(view.lock().unwrap().notice, Some(Notice::info("你好")));
         // 改完之后锁是放开的：同一个线程马上还能再读、再改。
-        let ((), snapshot) = revise(&view, |v| v.devices.push(device("d1", "Mac", true)), launch);
-        let snapshot = snapshot.expect("the device list changed");
-        assert_eq!(snapshot.devices.len(), 1);
+        assert!(revise(&view, |v| v.devices.push(device("d1", "Mac", true))).1);
         assert_eq!(
             view.lock()
                 .unwrap()
@@ -1681,7 +1811,7 @@ mod tests {
             1
         );
         // 换回原值也算一次变化：界面得看到它被撤回了。
-        assert!(revise(&view, |v| v.notice = None, launch).1.is_some());
+        assert!(revise(&view, |v| v.notice = None).1);
     }
 
     #[test]

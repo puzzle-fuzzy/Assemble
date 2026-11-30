@@ -626,6 +626,7 @@ mod tests {
         );
         done.status = assemble_protocol::schedule::ScheduleStatus::Done;
         let planner = Planner {
+            revision: assemble_protocol::agenda::Revision::ZERO,
             navigation: Vec::new(),
             notifications: vec![
                 assemble_protocol::schedule::Notification {
@@ -743,6 +744,7 @@ mod tests {
         let now = now();
         let (account, device) = who(now);
         let planner = Planner {
+            revision: assemble_protocol::agenda::Revision::ZERO,
             navigation: Vec::new(),
             notifications: Vec::new(),
             schedules: vec![schedule(

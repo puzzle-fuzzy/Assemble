@@ -26,6 +26,54 @@ describe("状态契约样本", () => {
     expect(checked().length).toBeGreaterThan(0);
   });
 
+  test("名单查询修订号穿过快照仍保留超过 JS 安全整数的全部位数", () => {
+    const planners = checked().flatMap((snapshot) =>
+      snapshot.planner ? [snapshot.planner] : [],
+    );
+    expect(planners.length).toBeGreaterThan(0);
+    expect(
+      planners.every((planner) => planner.revision === "9007199254740993"),
+    ).toBe(true);
+  });
+
+  test("日程同步覆盖未获取、刷新中、成功与失败保留旧名单", () => {
+    const snapshots = checked();
+    expect(
+      snapshots.some(
+        (s) =>
+          s.planner === null &&
+          s.plannerSync.lastAppliedAt === null &&
+          !s.plannerSync.refreshing &&
+          s.plannerSync.lastError === null,
+      ),
+    ).toBe(true);
+    expect(snapshots.some((s) => s.plannerSync.refreshing)).toBe(true);
+    expect(
+      snapshots.some(
+        (s) =>
+          s.planner === null &&
+          s.plannerSync.lastAppliedAt === null &&
+          s.plannerSync.lastError === "fetchFailed",
+      ),
+    ).toBe(true);
+    const failed = snapshots.find(
+      (s) =>
+        s.plannerSync.lastError === "fetchFailed" &&
+        s.plannerSync.lastAppliedAt !== null,
+    );
+    const applied = snapshots.find(
+      (s) =>
+        s.plannerSync.lastAppliedAt === failed?.plannerSync.lastAppliedAt &&
+        !s.plannerSync.refreshing &&
+        s.plannerSync.lastError === null,
+    );
+    expect(applied?.planner).not.toBeNull();
+    expect(failed?.plannerSync.lastAppliedAt).toBe(
+      applied?.plannerSync.lastAppliedAt,
+    );
+    expect(failed?.planner).toEqual(applied?.planner);
+  });
+
   test("磁力网络模式兼容旧状态并拒绝未知或用于视频的模式", () => {
     const source = samples.find((s) =>
       s.downloads.tasks.some((t) => t.kind === "magnet"),

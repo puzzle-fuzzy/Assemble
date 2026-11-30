@@ -78,11 +78,11 @@ pub async fn get(
 }
 
 pub async fn listing(
-    pool: &sqlx::SqlitePool,
+    executor: impl SqliteExecutor<'_>,
     account: &str,
 ) -> Result<Vec<RecordLocations>, sqlx::Error> {
     let rows: Vec<(String,String,String)> = sqlx::query_as("SELECT l.resource,l.resource_id,l.locations FROM record_locations l WHERE l.account_id=? AND ((l.resource='schedule' AND EXISTS(SELECT 1 FROM schedules s WHERE s.account_id=l.account_id AND s.id=l.resource_id)) OR (l.resource='reminder' AND EXISTS(SELECT 1 FROM reminders r WHERE r.account_id=l.account_id AND r.id=l.resource_id))) ORDER BY l.resource,l.resource_id")
-        .bind(account).fetch_all(pool).await?;
+        .bind(account).fetch_all(executor).await?;
     rows.into_iter()
         .map(|(resource, id, raw)| {
             Ok(RecordLocations {

@@ -7,7 +7,7 @@
 //!
 //! - **时间必须带时区。** "明天 9:00"在不同时区是不同的时刻；换算是助手的事，这里不猜。
 //! - **版本号要对得上。** 改、取消、删除都带着名单里给出的版本号。别处改过时，这里自己
-//!   拉最新的名单，把那一条现在的样子告诉助手，而不是只丢一个错误码。
+//!   按标识读取完整当前记录，交给助手重新判断，不自动重试覆盖。
 //! - **新建带幂等键。** 同一次调用重试不会建出两条。
 //! - **撞车只提示，不拦。** 两件事挨得近，有时就是有意的。
 
@@ -18,11 +18,11 @@ use assemble_client::{Client, ClientError, ReminderAction, RequestOptions, Sched
 use assemble_protocol::primitives::{Timestamp, is_text};
 use assemble_protocol::schedule::{
     EARLIEST_MILLIS, LOCATION_LABEL_MAX_UNITS, Location, NOTES_MAX_UNITS, Planner,
-    REMIND_BEFORE_MAX_MINUTES, ReminderContent, ReminderStatus, ReminderUpdate, Repeat,
-    ScheduleContent, ScheduleStatus, ScheduleUpdate, TITLE_MAX_UNITS,
+    REMIND_BEFORE_MAX_MINUTES, Reminder, ReminderContent, ReminderStatus, ReminderUpdate, Repeat,
+    Schedule, ScheduleContent, ScheduleStatus, ScheduleUpdate, TITLE_MAX_UNITS,
 };
 use rmcp::schemars::JsonSchema;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 use crate::planning::{self, Now};
@@ -210,6 +210,20 @@ impl Call<'_> {
             .await
             .map_err(|error| explain(&error))
     }
+
+    async fn schedule(&self, id: &str) -> Result<Schedule, Failure> {
+        self.client()
+            .schedule(id, &self.options())
+            .await
+            .map_err(|error| explain(&error))
+    }
+
+    async fn reminder(&self, id: &str) -> Result<Reminder, Failure> {
+        self.client()
+            .reminder(id, &self.options())
+            .await
+            .map_err(|error| explain(&error))
+    }
 }
 
 // ---- 没做成的缘故 ----
@@ -221,7 +235,8 @@ const VERSION_CONFLICT: &str = "VERSION_CONFLICT";
 const LOGGED_OUT: &str = "这台助手还没有登录 Assemble，或者登录已经被收回。\
     请让用户在自己的终端里运行 `assemble-mcp login`，登录之后再试。";
 const UNREACHABLE: &str = "连不上 Assemble 的服务端：网络不通，或者服务端暂时不可用。稍后再试。";
-const GONE: &str = "找不到这一条：它可能已经被删掉了。先用 assemble_planner 看一眼现在的名单。";
+const GONE: &str = "找不到这一条。请核对 id；assemble_planner 只展示近期名单，\
+    已有 id 可用 assemble_schedule_get 或 assemble_reminder_get 直接读取。";
 
 /// 工具没有办成。每一种都有一句给助手看的话，告诉他接下来该怎么办。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -230,7 +245,7 @@ pub enum Failure {
     LoggedOut,
     /// 助手给的内容不对。里面说的是哪里不对。
     Rejected(String),
-    /// 这一条在别处被改过。里面是它现在的样子；拉不到名单时是一句说明。
+    /// 这一条在别处被改过。里面是完整当前记录；暂时读不到时是一句说明。
     ChangedElsewhere(String),
     NotFound,
     /// 现在的状态不能这样改。`true` 是提醒，`false` 是日程：两边不能改的缘故不一样。
@@ -247,7 +262,8 @@ impl Failure {
             Self::Rejected(reason) => reason.clone(),
             Self::ChangedElsewhere(current) => format!(
                 "这一条在别处被改过，你手里的版本号已经旧了。它现在是：{current}。\
-                 看清楚之后带上新的版本号再提交；如果它已经符合用户的要求，就不用再改。"
+                 本次没有重试写入。请按当前记录重新判断，确需修改时带上新的版本号再提交；\
+                 如果它已经符合用户的要求，就不用再改。"
             ),
             Self::NotFound => GONE.to_owned(),
             Self::InvalidState(true) => "这条提醒已经到点了：到点的提醒不能再改时间和标题，\
@@ -302,12 +318,11 @@ pub(crate) fn explain(error: &ClientError) -> Failure {
 /// 撞上版本冲突就去把那一条现在的样子拿回来；提醒的"状态不能这样改"换成提醒自己的说法。
 async fn reported(call: &Call<'_>, id: &str, error: ClientError, reminder: bool) -> Failure {
     match explain(&error) {
-        Failure::ChangedElsewhere(_) => match current_line(call, id, reminder).await {
-            Ok(Some(line)) => Failure::ChangedElsewhere(line),
-            Ok(None) => Failure::NotFound,
-            // 名单拉不到：照样告诉助手是版本的事，只是说不出现在的样子。
+        Failure::ChangedElsewhere(_) => match title_and_resource(call, id, reminder).await {
+            Ok((_, resource)) => Failure::ChangedElsewhere(resource),
+            // 当前记录读不到：保留版本冲突，不把近期名单当作完整资源来源。
             Err(Failure::Unreachable) => Failure::ChangedElsewhere(
-                "（现在拉不到最新的名单，请稍后用 assemble_planner 再看一眼）".into(),
+                "（暂时读不到完整当前记录，请稍后用 assemble_schedule_get 或 assemble_reminder_get 按 id 重读）".into(),
             ),
             Err(other) => other,
         },
@@ -316,48 +331,24 @@ async fn reported(call: &Call<'_>, id: &str, error: ClientError, reminder: bool)
     }
 }
 
-/// 名单里那一条现在的样子。
-async fn current_line(
-    call: &Call<'_>,
-    id: &str,
-    reminder: bool,
-) -> Result<Option<String>, Failure> {
-    Ok(title_and_line(call, id, reminder)
-        .await?
-        .map(|(_, line)| line))
+/// 完整资源不经过近期名单的窗口或数量裁剪。
+fn resource_text(resource: &impl Serialize) -> Result<String, Failure> {
+    serde_json::to_string(resource).map_err(|_| Failure::Other("当前记录无法编码。".into()))
 }
 
-/// 名单里那一条的标题与样子。找不到也不算错，只是给出 `None`。
-async fn title_and_line(
+/// 按标识读取标题与完整记录；不存在、已删除和其他账户的资源统一找不到。
+async fn title_and_resource(
     call: &Call<'_>,
     id: &str,
     reminder: bool,
-) -> Result<Option<(String, String)>, Failure> {
-    let planner = call.planner().await?;
-    let found = if reminder {
-        planner
-            .reminders
-            .iter()
-            .find(|item| item.id == id)
-            .map(|item| {
-                (
-                    item.content.title.clone(),
-                    planning::reminder_line(call.now, item),
-                )
-            })
+) -> Result<(String, String), Failure> {
+    if reminder {
+        let item = call.reminder(id).await?;
+        Ok((item.content.title.clone(), resource_text(&item)?))
     } else {
-        planner
-            .schedules
-            .iter()
-            .find(|item| item.id == id)
-            .map(|item| {
-                (
-                    item.content.title.clone(),
-                    planning::schedule_line(call.now, item, call.now.days_ahead(7)),
-                )
-            })
-    };
-    Ok(found.map(|(title, line)| (title, line.trim_start_matches("- ").to_owned())))
+        let item = call.schedule(id).await?;
+        Ok((item.content.title.clone(), resource_text(&item)?))
+    }
 }
 
 // ---- 助手给的东西 ----
@@ -476,6 +467,15 @@ pub struct ReminderChanges {
     /// 新的备注。给空串表示去掉备注。
     #[serde(default)]
     pub notes: Option<String>,
+}
+
+/// 按标识读取一条完整资源，不受近期名单窗口限制。
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(deny_unknown_fields)]
+pub struct ResourceIdInput {
+    /// 这一条记录的 id。
+    pub id: String,
 }
 
 /// 要动哪一条。
@@ -739,11 +739,13 @@ fn resolve(current: Option<&ScheduleContent>, fields: Fields) -> Result<Schedule
         .remind_before
         .unwrap_or_else(|| current.map_or(0, ScheduleContent::lead_minutes));
     let location = match fields.location {
-        Change::Set(given) => Some(given),
+        Change::Set(label) => Some(Location {
+            address: label.clone(),
+            label,
+        }),
         Change::Clear => None,
-        Change::Keep => {
-            current.and_then(|content| content.location.as_ref().map(|place| place.label.clone()))
-        }
+        // 名字和导航地址可以不同；未提地点时整份保留，不能重新从名字推算地址。
+        Change::Keep => current.and_then(|content| content.location.clone()),
     };
     let notes = match fields.notes {
         Change::Set(given) => Some(given),
@@ -767,10 +769,7 @@ fn resolve(current: Option<&ScheduleContent>, fields: Fields) -> Result<Schedule
     }
     let content = ScheduleContent {
         title,
-        location: location.map(|label| Location {
-            address: label.clone(),
-            label,
-        }),
+        location,
         start_at,
         end_at,
         repeat,
@@ -842,6 +841,18 @@ pub async fn planner(call: &Call<'_>, input: &PlannerInput) -> Result<String, Fa
     ))
 }
 
+/// 读取当前账户的一条完整日程，不以近期名单是否包含它判断存在与否。
+pub async fn schedule_get(call: &Call<'_>, id: &str) -> Result<String, Failure> {
+    checked_id(id)?;
+    resource_text(&call.schedule(id).await?)
+}
+
+/// 读取当前账户的一条完整提醒；读取不改变记录状态或通知。
+pub async fn reminder_get(call: &Call<'_>, id: &str) -> Result<String, Failure> {
+    checked_id(id)?;
+    resource_text(&call.reminder(id).await?)
+}
+
 /// 把撞车的提示接在结果后面；没有提示就原样。
 fn with_hint(body: &str, hint: &str) -> String {
     if hint.is_empty() {
@@ -879,26 +890,20 @@ pub async fn update_schedule(
 ) -> Result<String, Failure> {
     checked_id(id)?;
     checked_version(version)?;
-    let planner = call.planner().await?;
-    let Some(current) = planner.schedules.iter().find(|schedule| schedule.id == id) else {
-        return Err(Failure::NotFound);
-    };
+    let current = call.schedule(id).await?;
     if current.version != version {
-        let until = call.now.days_ahead(7);
-        return Err(Failure::ChangedElsewhere(
-            planning::schedule_line(call.now, current, until)
-                .trim_start_matches("- ")
-                .to_owned(),
-        ));
+        return Err(Failure::ChangedElsewhere(resource_text(&current)?));
     }
     let content = resolve(Some(&current.content), changes.parse()?)?;
     if content == current.content {
         return Ok(format!(
             "什么都没改：{}",
-            planning::schedule_line(call.now, current, call.now.days_ahead(7))
+            planning::schedule_line(call.now, &current, call.now.days_ahead(7))
                 .trim_start_matches("- ")
         ));
     }
+    // 名单只用于沿用现有撞车提示；目标记录始终来自按标识读取。
+    let planner = call.planner().await?;
     let hint = planning::conflict_text(&planning::conflicts(
         &content,
         &planner.schedules,
@@ -965,15 +970,13 @@ fn reminder_state(status: ReminderStatus) -> &'static str {
 pub async fn delete_schedule(call: &Call<'_>, id: &str, version: i64) -> Result<String, Failure> {
     checked_id(id)?;
     checked_version(version)?;
-    let title = title_and_line(call, id, false)
-        .await?
-        .map(|(title, _)| title);
+    let (title, _) = title_and_resource(call, id, false).await?;
     match call
         .client()
         .delete_schedule(id, version, &call.options())
         .await
     {
-        Ok(()) => Ok(format!("已删除日程{}。", quoted(title.as_deref()))),
+        Ok(()) => Ok(format!("已删除日程{}。", quoted(Some(&title)))),
         Err(error) => Err(reported(call, id, error, false).await),
     }
 }
@@ -1008,16 +1011,9 @@ pub async fn update_reminder(
 ) -> Result<String, Failure> {
     checked_id(id)?;
     checked_version(version)?;
-    let planner = call.planner().await?;
-    let Some(current) = planner.reminders.iter().find(|reminder| reminder.id == id) else {
-        return Err(Failure::NotFound);
-    };
+    let current = call.reminder(id).await?;
     if current.version != version {
-        return Err(Failure::ChangedElsewhere(
-            planning::reminder_line(call.now, current)
-                .trim_start_matches("- ")
-                .to_owned(),
-        ));
+        return Err(Failure::ChangedElsewhere(resource_text(&current)?));
     }
     // 给了空白也算"给了"：照样过检查，不能悄悄当成没提。
     let title = changes.title.as_deref().unwrap_or(&current.content.title);
@@ -1035,7 +1031,7 @@ pub async fn update_reminder(
     if content == current.content {
         return Ok(format!(
             "什么都没改：{}",
-            planning::reminder_line(call.now, current).trim_start_matches("- ")
+            planning::reminder_line(call.now, &current).trim_start_matches("- ")
         ));
     }
     let saved = match call
@@ -1083,15 +1079,13 @@ pub async fn set_reminder_status(
 pub async fn delete_reminder(call: &Call<'_>, id: &str, version: i64) -> Result<String, Failure> {
     checked_id(id)?;
     checked_version(version)?;
-    let title = title_and_line(call, id, true)
-        .await?
-        .map(|(title, _)| title);
+    let (title, _) = title_and_resource(call, id, true).await?;
     match call
         .client()
         .delete_reminder(id, version, &call.options())
         .await
     {
-        Ok(()) => Ok(format!("已删除提醒{}。", quoted(title.as_deref()))),
+        Ok(()) => Ok(format!("已删除提醒{}。", quoted(Some(&title)))),
         Err(error) => Err(reported(call, id, error, true).await),
     }
 }
@@ -1248,6 +1242,14 @@ mod tests {
 
     #[test]
     fn unknown_fields_and_values_are_refused_rather_than_ignored() {
+        for bad in [
+            serde_json::json!({}),
+            serde_json::json!({"id": 5}),
+            serde_json::json!({"id": "s1", "path": "/private"}),
+        ] {
+            assert!(serde_json::from_value::<ResourceIdInput>(bad).is_err());
+        }
+        assert!(serde_json::from_value::<ResourceIdInput>(serde_json::json!({"id":"s1"})).is_ok());
         assert!(
             serde_json::from_value::<ScheduleInput>(
                 serde_json::json!({ "title": "火车", "start": NINE, "colour": "red" })
@@ -1323,6 +1325,38 @@ mod tests {
         );
     }
 
+    #[test]
+    fn an_omitted_location_preserves_its_distinct_navigation_address() {
+        let mut original = current();
+        original.location = Some(Location {
+            label: "上海虹桥站".into(),
+            address: "上海市闵行区申虹路 1500 号".into(),
+        });
+        let unchanged =
+            resolve(Some(&original), ScheduleChanges::default().parse().unwrap()).unwrap();
+        assert_eq!(unchanged, original);
+        let renamed = changes(serde_json::json!({"title":"高铁"}));
+        let merged = resolve(Some(&original), renamed.parse().unwrap()).unwrap();
+        assert_eq!(merged.title, "高铁");
+        assert_eq!(merged.location, original.location);
+        let replaced = changes(serde_json::json!({"location":"杭州东站"}));
+        let merged = resolve(Some(&original), replaced.parse().unwrap()).unwrap();
+        assert_eq!(
+            merged.location,
+            Some(Location {
+                label: "杭州东站".into(),
+                address: "杭州东站".into()
+            })
+        );
+        let cleared = changes(serde_json::json!({"location":""}));
+        assert_eq!(
+            resolve(Some(&original), cleared.parse().unwrap())
+                .unwrap()
+                .location,
+            None
+        );
+    }
+
     fn signed_in() -> SignedIn {
         let origin = ServerOrigin::development();
         let client = Client::new(origin).unwrap();
@@ -1365,6 +1399,12 @@ mod tests {
         let signed = signed_in();
         let cancel = CancellationToken::new();
         let call = call(&signed, &cancel);
+        for result in [
+            schedule_get(&call, " ").await,
+            reminder_get(&call, "").await,
+        ] {
+            assert!(matches!(result, Err(Failure::Rejected(_))));
+        }
         // 服务端根本没有在跑：这些调用要是发了请求，等来的会是"连不上"，而不是下面的缘故。
         assert_eq!(
             planner(&call, &PlannerInput { days: Some(32) })
@@ -1459,6 +1499,7 @@ mod tests {
             )
         );
         assert!(message.ends_with("如果它已经符合用户的要求，就不用再改。"));
+        assert!(message.contains("本次没有重试写入"));
         assert!(
             Failure::InvalidState(true)
                 .message()

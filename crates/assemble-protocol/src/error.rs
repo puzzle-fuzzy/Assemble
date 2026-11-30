@@ -34,6 +34,12 @@ pub mod codes {
     pub const INVALID_AUTH_CODE: &str = "INVALID_AUTH_CODE";
     /// 修改时带的版本号与服务端的不一致：这条记录在别处被改过。刷新之后重来。
     pub const VERSION_CONFLICT: &str = "VERSION_CONFLICT";
+    /// 日程查询在翻页之间发生改变，丢弃已拼接的页并重新读取。
+    pub const QUERY_STALE: &str = "QUERY_STALE";
+    /// 游标被修改、用于另一账户／查询，或签署它的服务进程已重启。
+    pub const INVALID_CURSOR: &str = "INVALID_CURSOR";
+    /// 单次日程查询的计算量超出保护范围，需缩小窗口或筛选。
+    pub const QUERY_TOO_COMPLEX: &str = "QUERY_TOO_COMPLEX";
     /// 这条记录现在的状态不允许这个操作（比如已经到点的提醒不能再改时间）。
     pub const INVALID_STATE: &str = "INVALID_STATE";
     /// 网页表单的防伪校验没通过。

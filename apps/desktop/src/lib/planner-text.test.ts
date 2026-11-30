@@ -149,6 +149,7 @@ describe("接下来的安排", () => {
 
   function planner(): PlannerView {
     return {
+      revision: "0",
       notifications: [],
       schedules: [weekly, daily, train],
       reminders: [call, picked],

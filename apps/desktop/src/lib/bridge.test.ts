@@ -11,6 +11,7 @@ import memoSamples from "../../contract/memos.json";
 type InvokeCall = { command: string; args: Record<string, unknown> };
 
 const STATE: Snapshot = {
+  snapshotRevision: "0",
   driveTree: null,
   driveTrash: null,
   remote: { sessions: [] },
@@ -33,6 +34,7 @@ const STATE: Snapshot = {
   launchAtLogin: "disabled",
   notice: null,
   planner: null,
+  plannerSync: { lastAppliedAt: null, refreshing: false, lastError: null },
   plannerMuted: false,
   update: {
     state: "idle",
@@ -713,6 +715,84 @@ describe("桥接", () => {
       listeners.get(SNAPSHOT_EVENT)?.({ payload: { phase: "weird" } }),
     ).toThrow(BridgeError);
     expect(received).toEqual([]);
+  });
+
+  test("同步状态缺失或坏字段不能从命令与推送进入界面", async () => {
+    const received: Snapshot[] = [];
+    const stop = await bridge.subscribe((state) => received.push(state));
+    for (const plannerSync of [
+      undefined,
+      null,
+      {},
+      { ...STATE.plannerSync, lastAppliedAt: 123 },
+      { ...STATE.plannerSync, lastAppliedAt: "not-a-date" },
+      { ...STATE.plannerSync, refreshing: "true" },
+      { ...STATE.plannerSync, lastError: "private error detail" },
+    ]) {
+      respondWith = { ...STATE, plannerSync };
+      await expect(bridge.plannerRefresh()).rejects.toMatchObject({
+        code: "INVALID_STATE",
+      });
+      expect(() =>
+        listeners.get(SNAPSHOT_EVENT)?.({ payload: respondWith }),
+      ).toThrow(BridgeError);
+    }
+    expect(received).toEqual([]);
+    stop();
+  });
+
+  test("同步状态正常也不能让损坏的 IPC 名单通过守卫", async () => {
+    respondWith = {
+      ...STATE,
+      plannerSync: { ...STATE.plannerSync },
+      planner: {
+        revision: "0",
+        schedules: [],
+        reminders: "broken",
+        notifications: [],
+      },
+    };
+    await expect(bridge.plannerRefresh()).rejects.toMatchObject({
+      code: "INVALID_STATE",
+    });
+  });
+
+  test("RPC 与推送都要求合法 u64 字符串修订，不接受缺失、数字或非规范文本", async () => {
+    const received: Snapshot[] = [];
+    const stop = await bridge.subscribe((state) => received.push(state));
+    for (const snapshotRevision of [
+      undefined,
+      null,
+      0,
+      "",
+      "00",
+      "01",
+      "+1",
+      "-1",
+      "1.0",
+      "1e1",
+      "1\n",
+      "1\r\n",
+      "18446744073709551616",
+    ]) {
+      respondWith = { ...STATE, snapshotRevision };
+      await expect(bridge.snapshot()).rejects.toMatchObject({
+        code: "INVALID_STATE",
+      });
+      expect(() =>
+        listeners.get(SNAPSHOT_EVENT)?.({ payload: respondWith }),
+      ).toThrow(BridgeError);
+    }
+    expect(received).toEqual([]);
+    // 桥接只核形状；排序水位由各个消费者独立维护，不能在这里全局丢弃同版本事件。
+    respondWith = { ...STATE, snapshotRevision: "18446744073709551615" };
+    expect((await bridge.snapshot()).snapshotRevision).toBe(
+      "18446744073709551615",
+    );
+    listeners.get(SNAPSHOT_EVENT)?.({ payload: respondWith });
+    listeners.get(SNAPSHOT_EVENT)?.({ payload: respondWith });
+    expect(received).toHaveLength(2);
+    stop();
   });
 
   test("标识列表形状不对时在交界处被拦下", async () => {

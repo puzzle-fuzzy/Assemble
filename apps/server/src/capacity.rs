@@ -127,6 +127,15 @@ fn measured(root: &Path, claims: &[(PathBuf, u64)]) -> std::io::Result<Space> {
 }
 
 fn allocated(root: &Path) -> std::io::Result<u64> {
+    // 未落盘的预留仍全额计入；路径不可检查或被换成链接时，各平台都应明确拒绝。
+    let metadata = match std::fs::symlink_metadata(root) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        Err(error) => return Err(error),
+    };
+    if metadata.file_type().is_symlink() {
+        return Err(std::io::Error::other("unexpected capacity path link"));
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
@@ -173,7 +182,6 @@ fn allocated(root: &Path) -> std::io::Result<u64> {
     #[cfg(not(unix))]
     {
         // 没有可去重的物理块计量时，不提前返还预留，不能按稀疏文件长度猜空间。
-        let _ = root;
         Ok(0)
     }
 }
@@ -203,6 +211,17 @@ mod tests {
             .usable(),
             0
         );
+    }
+
+    #[test]
+    fn missing_and_unwritten_paths_keep_their_reservations_and_invalid_paths_fail() {
+        let directory = tempfile::tempdir().unwrap();
+        let empty = directory.path().join("empty");
+        std::fs::File::create(&empty).unwrap();
+        let missing = directory.path().join("not-written-yet");
+        let space = measured(directory.path(), &[(empty, 1024), (missing, 2048)]).unwrap();
+        assert_eq!(space.committed, 3072);
+        assert!(allocated(Path::new("\0")).is_err());
     }
 
     #[cfg(unix)]

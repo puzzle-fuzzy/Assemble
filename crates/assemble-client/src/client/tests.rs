@@ -29,6 +29,312 @@ use assemble_protocol::primitives::Platform;
 use assemble_protocol::sends::{Direction, FailReason, SendState};
 
 #[tokio::test]
+async fn planner_get_requires_and_preserves_the_canonical_query_revision() {
+    for revision in [
+        json!("0"),
+        json!("9007199254740993"),
+        json!("9223372036854775807"),
+    ] {
+        let server = Server::start(instant(
+            StatusCode::OK,
+            json!({
+                "revision": revision, "schedules": [], "reminders": [], "notifications": []
+            }),
+        ))
+        .await;
+        let client = server.client();
+        client.set_bearer(Some(SecretString::new("fixture-revision-token")));
+        let listing = client
+            .planner(&RequestOptions::new(&CancellationToken::new()))
+            .await
+            .unwrap();
+        assert_eq!(serde_json::to_value(listing).unwrap()["revision"], revision);
+    }
+    for revision in [
+        Value::Null,
+        json!(0),
+        json!("01"),
+        json!("-1"),
+        json!("1\n"),
+        json!("9223372036854775808"),
+    ] {
+        let server = Server::start(instant(
+            StatusCode::OK,
+            json!({
+                "revision": revision, "schedules": [], "reminders": [], "notifications": []
+            }),
+        ))
+        .await;
+        let client = server.client();
+        client.set_bearer(Some(SecretString::new("fixture-revision-token")));
+        assert_eq!(
+            client
+                .planner(&RequestOptions::new(&CancellationToken::new()))
+                .await
+                .unwrap_err(),
+            ClientError::InvalidResponse
+        );
+    }
+    let server = Server::start(instant(
+        StatusCode::OK,
+        json!({"schedules": [], "reminders": [], "notifications": []}),
+    ))
+    .await;
+    let client = server.client();
+    client.set_bearer(Some(SecretString::new("fixture-revision-token")));
+    assert_eq!(
+        client
+            .planner(&RequestOptions::new(&CancellationToken::new()))
+            .await
+            .unwrap_err(),
+        ClientError::InvalidResponse
+    );
+}
+
+#[tokio::test]
+async fn agenda_queries_encode_the_window_filters_and_opaque_cursor_without_a_body() {
+    let page = json!({
+        "query": {"from":"2026-11-30T16:00:00.000Z", "until":"2026-12-01T16:00:00.000Z",
+            "kind":"all", "scheduleStatus":"done", "reminderStatus":"cancelled",
+            "order":"desc", "pageSize":2},
+        "readAt":"2026-12-02T00:00:00.000Z", "revision":"9007199254740993",
+        "entries":[{"kind":"schedule", "occurrenceAt":"2026-12-01T08:00:00.000Z",
+            "occurrenceEndAt":"2026-12-01T09:00:00.000Z", "schedule":{
+                "id":"s1", "version":3, "status":"done", "title":"历史安排",
+                "location":{"label":"车站","address":"导航地址"}, "repeat":"weekly"}}],
+        "nextCursor":"opaque_page-2"
+    });
+    let expected = page.clone();
+    let server = Server::start(instant(StatusCode::OK, page)).await;
+    let client = server.client();
+    client.set_bearer(Some(SecretString::new("fixture-agenda-token")));
+    let cancel = CancellationToken::new();
+    let query: assemble_protocol::agenda::Query = serde_json::from_value(json!({
+        "from":"2026-12-01T00:00:00+08:00", "until":"2026-12-02T00:00:00+08:00",
+        "kind":"all", "scheduleStatus":"done", "reminderStatus":"cancelled",
+        "order":"desc", "pageSize":2, "cursor":"opaque_page-1"
+    }))
+    .unwrap();
+    let response = client
+        .planner_agenda(&query, &RequestOptions::new(&cancel))
+        .await
+        .unwrap();
+    assert_eq!(serde_json::to_value(response).unwrap(), expected);
+    let requests = server.requests(1).await;
+    let request = &requests[0];
+    assert_eq!(request.method, Method::GET);
+    assert_eq!(request.path, "/v1/planner/agenda");
+    assert!(request.body.is_empty());
+    assert_eq!(
+        request.header("authorization"),
+        Some("Bearer fixture-agenda-token")
+    );
+    assert_eq!(
+        request.params(),
+        json!({
+            "from":"2026-11-30T16:00:00.000Z", "until":"2026-12-01T16:00:00.000Z",
+            "kind":"all", "scheduleStatus":"done", "reminderStatus":"cancelled",
+            "order":"desc", "pageSize":"2", "cursor":"opaque_page-1"
+        })
+        .as_object()
+        .unwrap()
+        .clone()
+    );
+}
+
+#[tokio::test]
+async fn unhandled_reminder_query_keeps_a_fixed_cutoff_and_does_not_retry_stale_pages() {
+    let server = Server::start(with(|request| {
+        if request.path == "/v1/planner/agenda" {
+            return json_response(
+                StatusCode::CONFLICT,
+                json!({"error":{"code":"QUERY_STALE", "message":"restart the query"}}),
+            );
+        }
+        json_response(
+            StatusCode::OK,
+            json!({
+                "query":{"through":"2026-12-01T00:00:00.000Z", "order":"asc", "pageSize":1},
+                "readAt":"2026-12-02T00:00:00.000Z", "revision":"12",
+                "entries":[{"id":"r1", "version":2, "status":"scheduled", "title":"待处理",
+                    "dueAt":"2025-12-01T00:00:00.000Z"}], "nextCursor":null
+            }),
+        )
+    }))
+    .await;
+    let client = server.client();
+    client.set_bearer(Some(SecretString::new("fixture-agenda-token")));
+    let cancel = CancellationToken::new();
+    let options = RequestOptions::new(&cancel);
+    let query: assemble_protocol::agenda::UnresolvedQuery = serde_json::from_value(json!({
+        "through":"2026-12-01T08:00:00+08:00", "pageSize":1, "cursor":"opaque_cutoff-1"
+    }))
+    .unwrap();
+    let page = client.unhandled_reminders(&query, &options).await.unwrap();
+    assert_eq!(page.entries.len(), 1);
+    let agenda = serde_json::from_value(json!({
+        "from":"2026-12-01T00:00:00Z", "until":"2026-12-02T00:00:00Z",
+        "cursor":"opaque_stale-1"
+    }))
+    .unwrap();
+    assert!(matches!(client.planner_agenda(&agenda, &options).await,
+        Err(ClientError::Http {status:409, remote_code:Some(code)}) if code == "QUERY_STALE"));
+    let requests = server.requests(2).await;
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0].path, "/v1/planner/unhandled-reminders");
+    assert_eq!(
+        requests[0].params(),
+        json!({
+            "through":"2026-12-01T00:00:00.000Z", "order":"asc", "pageSize":"1",
+            "cursor":"opaque_cutoff-1"
+        })
+        .as_object()
+        .unwrap()
+        .clone()
+    );
+}
+
+#[tokio::test]
+async fn invalid_agenda_windows_and_page_sizes_are_rejected_before_http() {
+    let server = Server::start(instant(StatusCode::OK, json!({}))).await;
+    let client = server.client();
+    client.set_bearer(Some(SecretString::new("fixture-agenda-token")));
+    let cancel = CancellationToken::new();
+    let options = RequestOptions::new(&cancel);
+    for invalid in [
+        json!({"from":"2026-12-01T00:00:00Z","until":"2026-12-01T00:00:00Z"}),
+        json!({"from":"2026-12-01T00:00:00Z","until":"2026-11-01T00:00:00Z"}),
+        json!({"from":"2026-01-01T00:00:00Z","until":"2028-01-01T00:00:00Z"}),
+        json!({"from":"2026-12-01T00:00:00Z","until":"2026-12-02T00:00:00Z","pageSize":0}),
+        json!({"from":"2026-12-01T00:00:00Z","until":"2026-12-02T00:00:00Z","pageSize":201}),
+    ] {
+        let query = serde_json::from_value(invalid).unwrap();
+        assert_eq!(
+            client.planner_agenda(&query, &options).await.unwrap_err(),
+            ClientError::InvalidRequest
+        );
+    }
+    for size in [0, 201] {
+        let query =
+            serde_json::from_value(json!({"through":"2026-12-01T00:00:00Z","pageSize":size}))
+                .unwrap();
+        assert_eq!(
+            client
+                .unhandled_reminders(&query, &options)
+                .await
+                .unwrap_err(),
+            ClientError::InvalidRequest
+        );
+    }
+    cancel.cancel();
+    let query = serde_json::from_value(
+        json!({"from":"2026-12-01T00:00:00Z","until":"2026-12-02T00:00:00Z"}),
+    )
+    .unwrap();
+    assert_eq!(
+        client.planner_agenda(&query, &options).await.unwrap_err(),
+        ClientError::Cancelled
+    );
+    assert_eq!(server.received(), 0);
+}
+
+#[tokio::test]
+async fn planner_resources_get_full_records_with_bearer_and_without_a_body() {
+    let schedule = json!({
+        "id": "schedule-501", "version": 12, "status": "cancelled",
+        "createdBy": "另一台设备", "createdAt": "2025-01-01T00:00:00.000Z",
+        "updatedAt": "2025-01-02T00:00:00.000Z", "title": "旧日程",
+        "startAt": "2025-01-03T00:00:00.000Z", "endAt": "2025-01-03T01:00:00.000Z",
+        "repeat": "weekly", "repeatUntil": "2025-02-03T00:00:00.000Z",
+        "remindBefore": 30, "notes": "完整备注",
+        "location": {"label": "车站", "address": "杭州站"}
+    });
+    let reminder = json!({
+        "id": "reminder-501", "version": 9, "status": "dismissed",
+        "createdBy": "助手", "createdAt": "2025-01-01T00:00:00.000Z",
+        "updatedAt": "2025-01-02T00:00:00.000Z", "title": "旧提醒",
+        "dueAt": "2025-01-03T00:00:00.000Z", "notes": "已处理的内容"
+    });
+    let expected_schedule = schedule.clone();
+    let expected_reminder = reminder.clone();
+    let server = Server::start(with(move |request| match request.path.as_str() {
+        "/v1/schedules/schedule-501" => json_response(StatusCode::OK, schedule.clone()),
+        "/v1/reminders/reminder-501" => json_response(StatusCode::OK, reminder.clone()),
+        _ => panic!("unexpected resource path"),
+    }))
+    .await;
+    let client = server.client();
+    client.set_bearer(Some(SecretString::new("fixture-resource-token")));
+    let cancel = CancellationToken::new();
+    let options = RequestOptions::new(&cancel);
+    let schedule = client.schedule("schedule-501", &options).await.unwrap();
+    let reminder = client.reminder("reminder-501", &options).await.unwrap();
+    assert_eq!(serde_json::to_value(schedule).unwrap(), expected_schedule);
+    assert_eq!(serde_json::to_value(reminder).unwrap(), expected_reminder);
+    let requests = server.requests(2).await;
+    for request in requests {
+        assert_eq!(request.method, Method::GET);
+        assert!(request.query.is_empty());
+        assert!(request.body.is_empty());
+        assert_eq!(
+            request.header("authorization"),
+            Some("Bearer fixture-resource-token")
+        );
+    }
+}
+
+#[tokio::test]
+async fn planner_resource_gets_reject_bad_ids_and_cancellation_without_requests() {
+    let server = Server::start(instant(StatusCode::OK, json!({}))).await;
+    let client = server.client();
+    let cancel = CancellationToken::new();
+    let options = RequestOptions::new(&cancel);
+    for bad_id in ["", ".", "..", "a/b", "a?b", "a#b", "a%2fb", "a b", "a\nb"] {
+        assert_eq!(
+            client.schedule(bad_id, &options).await.unwrap_err(),
+            ClientError::InvalidRequest
+        );
+        assert_eq!(
+            client.reminder(bad_id, &options).await.unwrap_err(),
+            ClientError::InvalidRequest
+        );
+    }
+    cancel.cancel();
+    assert_eq!(
+        client.schedule("saved-id", &options).await.unwrap_err(),
+        ClientError::Cancelled
+    );
+    assert_eq!(
+        client.reminder("saved-id", &options).await.unwrap_err(),
+        ClientError::Cancelled
+    );
+    assert_eq!(server.received(), 0);
+}
+
+#[tokio::test]
+async fn planner_resource_not_found_preserves_the_http_error_without_falling_back() {
+    let server = Server::start(instant(
+        StatusCode::NOT_FOUND,
+        json!({"error": {"code": "NOT_FOUND"}}),
+    ))
+    .await;
+    let client = server.client();
+    client.set_bearer(Some(SecretString::new("fixture-resource-token")));
+    let cancel = CancellationToken::new();
+    let options = RequestOptions::new(&cancel);
+    for error in [
+        client.schedule("gone", &options).await.unwrap_err(),
+        client.reminder("gone", &options).await.unwrap_err(),
+    ] {
+        assert!(matches!(error, ClientError::Http { status: 404, .. }));
+    }
+    let requests = server.requests(2).await;
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0].path, "/v1/schedules/gone");
+    assert_eq!(requests[1].path, "/v1/reminders/gone");
+}
+
+#[tokio::test]
 async fn resumable_capability_only_falls_back_for_explicit_not_found() {
     for status in [
         StatusCode::NOT_FOUND,

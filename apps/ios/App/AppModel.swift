@@ -54,6 +54,11 @@ final class AppModel {
     private(set) var notificationsAllowed = false
     /// 想打开到点提醒，系统却不让发通知。
     private(set) var remindersDenied = false
+    private(set) var plannerSync = PlannerSyncObservation()
+    private(set) var permissionObservation: NotificationPermissionObservation?
+    private(set) var pendingObservation: NotificationPendingObservation?
+    private(set) var schedulingObservation: NotificationSchedulingObservation?
+    private(set) var notificationsRefreshing = false
     private(set) var pairing = PairingProgress.idle
     /// 点开通知之后要定位到的那一条；界面定位完调用 `consumeFocus()`。
     private(set) var focus: NotificationTarget?
@@ -63,7 +68,7 @@ final class AppModel {
     /// "看过了"，那条通知晚一步才到名单里，来了也顺手标成已读，不然"到点的提醒"里会冒出一条已经办完的。
     private var handled: Set<String> = []
 
-    /// 本机已经弹过的通知。名单每次都带着全部未读的通知，靠它知道哪几条已经弹过。
+    /// 本机已交给系统的请求，以及关闭提醒期间已忽略的通知。这里只用于去重，不证明实际显示。
     private var delivered: Set<String>
     /// 上一次排进系统的每一条通知的样子：时刻变了或者文字变了都要重排。
     private var fingerprints: [String: String]
@@ -73,6 +78,11 @@ final class AppModel {
     /// 正在读名单的那一轮属于哪一代登录。同一代里重叠的请求合并成一次；换了一代就另起一轮。
     private var reading: UUID?
     private var refreshQueued = false
+    /// 系统 add 无法在退出后撤回调用本身：把旧调用、退出清理和新会话排程放在同一条队列里。
+    private var notificationLane: Task<Void, Never>?
+    private var notificationOperation = UUID()
+    /// 权限申请属于一次明确的开关操作，不能被同时到来的普通刷新变成自动申请。
+    private var reminderIntent = UUID()
 
     init(
         origin: URL,
@@ -135,7 +145,10 @@ final class AppModel {
                 log.info("a stored session was found; reading the list")
                 session = saved
                 phase = .signedIn
-                notificationsAllowed = await scheduler.status() == .authorized
+                let mine = generation
+                // 冷启动也先核查系统；不能等名单网络请求结束后才知道权限已被改过。
+                await checkNotifications(mine: mine)
+                guard mine == generation, phase == .signedIn else { return }
                 await refresh()
             } else {
                 log.info("no stored session; showing the sign-in page")
@@ -154,7 +167,12 @@ final class AppModel {
             open(notificationID: id)
         }
         guard phase == .signedIn else { return }
+        let mine = generation
+        // 先核查系统设置，慢网络不应让后台刚改过的权限继续显示成旧值。
+        await checkNotifications(mine: mine)
+        guard mine == generation, phase == .signedIn else { return }
         await refresh()
+        guard mine == generation, phase == .signedIn else { return }
         startLoop()
     }
 
@@ -206,12 +224,14 @@ final class AppModel {
             let claimed = try await api.claim(
                 PairingClaim(ticket: ticket, codeChallenge: proof.challenge, deviceName: deviceName)
             )
+            try Task.checkCancellation()
             pairing = .confirm(code: claimed.confirmationCode, until: claimed.expiresAt.millis)
             let deadline = claimed.expiresAt.millis + 5_000
             while now() < deadline {
                 try await Task.sleep(for: .seconds(2))
                 try Task.checkCancellation()
                 let outcome = try await api.finish(PairingFinish(ticket: ticket, codeVerifier: proof.verifier))
+                try Task.checkCancellation()
                 switch outcome.state {
                 case .pending:
                     continue
@@ -239,6 +259,18 @@ final class AppModel {
     private func signIn(_ session: SignedInSession) async {
         log.info("signed in; reading the list")
         generation = UUID()
+        resetObservations()
+        handled = []
+        busy = nil
+        reading = nil
+        refreshQueued = false
+        if self.session != nil {
+            delivered = []
+            fingerprints = [:]
+            persistLedger()
+            persistFingerprints()
+            queueNotificationCleanup()
+        }
         self.session = session
         phase = .signedIn
         problem = nil
@@ -248,8 +280,9 @@ final class AppModel {
         } catch {
             problem = "登录没有保存下来：下次打开应用要重新扫码。"
         }
-        notificationsAllowed = await scheduler.status() == .authorized
+        let mine = generation
         await refresh()
+        guard mine == generation, phase == .signedIn else { return }
         startLoop()
     }
 
@@ -272,11 +305,19 @@ final class AppModel {
         defer {
             if reading == mine {
                 reading = nil
+                if mine == generation {
+                    plannerSync.refreshing = false
+                }
             }
         }
         while true {
             refreshQueued = false
+            plannerSync.refreshing = true
             await readPlanner(token: token, mine: mine)
+            guard mine == generation else { return }
+            plannerSync.refreshing = false
+            // 网络失败也要重查系统设置；它与名单是否取得是两件独立的观察。
+            await checkNotifications(mine: mine)
             // 补的那一轮必须真的跑：要求它的那个动作（标已读、看过了）改过的东西，前一轮的回应里未必有。
             // 中途换了一代的话，排队的那一次是别人的，留给他们。
             guard refreshQueued, mine == generation, reading == mine else { return }
@@ -291,82 +332,218 @@ final class AppModel {
             log.info("planner fetched: \(planner.schedules.count) schedules, \(planner.reminders.count) reminders, \(planner.notifications.count) unread notifications, current=\(current)")
             guard mine == generation else { return }
             self.planner = planner
-            problem = nil
+            plannerSync.lastAppliedAt = now()
+            plannerSync.lastError = nil
             // 被点开的那一条在等名单：现在有了。名单里已经没有它的话，也就不等了。
             if let id = pendingOpen {
                 pendingOpen = nil
                 locate(id)
             }
-            await settleNotifications(ofHandled: planner.notifications)
-            await syncNotifications(for: planner)
+            await settleNotifications(ofHandled: planner.notifications, mine: mine)
         } catch APIError.cancelled {
             log.info("planner fetch cancelled")
         } catch {
             log.error("planner fetch failed: \((error as? APIError).map(String.init(describing:)) ?? "other", privacy: .public)")
             guard mine == generation else { return }
             if (error as? APIError)?.isAuthenticationFailure == true {
-                forgetSession(explained: Words.sessionExpired)
+                await forgetSession(explained: Words.sessionExpired)
                 return
             }
-            problem = Words.describe(error)
+            plannerSync.lastError = .fetchFailed
         }
     }
 
-    private func syncNotifications(for planner: Planner) async {
-        let instant = now()
-        if !remindersEnabled {
-            // 不弹提醒的手机也一样记下：以后打开提醒时，不该把积压的全弹一遍。
-            delivered.formUnion(NotificationPlan.catchUp(planner, now: instant, delivered: delivered).map(\.id))
-            persistLedger()
-            return
+    private func checkNotifications(mine: UUID, requestFor intent: UUID? = nil, clear: Bool = false) async {
+        guard mine == generation else { return }
+        let operation = UUID()
+        notificationOperation = operation
+        notificationsRefreshing = true
+        let previous = notificationLane
+        let task = Task { @MainActor [weak self] in
+            await previous?.value
+            guard let self else { return }
+            await self.observeNotifications(mine: mine, operation: operation, requestFor: intent, clear: clear)
         }
-        guard notificationsAllowed else { return }
+        notificationLane = task
+        await task.value
+    }
 
-        let wanted = NotificationPlan.upcoming(in: planner, now: instant)
-        let existing = await scheduler.pending()
+    private func notificationCurrent(_ mine: UUID, _ operation: UUID) -> Bool {
+        mine == generation && operation == notificationOperation
+    }
+
+    private func observeNotifications(mine: UUID, operation: UUID, requestFor intent: UUID?, clear: Bool) async {
+        defer {
+            if notificationCurrent(mine, operation) {
+                notificationsRefreshing = false
+            }
+        }
+        // 普通刷新可以合并；明确打开提醒的操作仍要办完，除非用户已经又关掉它。
+        let mayRequest = intent != nil && intent == reminderIntent && remindersEnabled
+        let mustClear = clear && intent != nil && intent == reminderIntent && !remindersEnabled
+        guard mine == generation, notificationCurrent(mine, operation) || mayRequest || mustClear else { return }
+        var settings = await scheduler.settings()
+        guard mine == generation else { return }
+        if let intent, intent == reminderIntent, remindersEnabled {
+            var requestFailed = false
+            if settings.authorization == .notDetermined {
+                do {
+                    try await scheduler.requestAuthorization()
+                } catch {
+                    requestFailed = true
+                    if mine == generation, intent == reminderIntent {
+                        problem = Words.notificationPermissionRequestFailed
+                    }
+                }
+                // request 的返回只说明调用结束；允许与否始终再问一次实际设置。
+                settings = await scheduler.settings()
+                guard mine == generation else { return }
+            }
+            if intent == reminderIntent {
+                remindersEnabled = settings.allowsRequests
+                remindersDenied = !settings.allowsRequests
+                if !requestFailed, settings.allowsRequests, problem == Words.notificationPermissionRequestFailed {
+                    problem = nil
+                }
+                persistReminderIntent()
+            }
+        }
+        // 关闭是本机副作用，不能被晚到的普通名单刷新吞掉；较新的明确开关意图才可取代它。
+        var clearedRequests: [PendingSystemNotification]?
+        if clear, intent == reminderIntent, !remindersEnabled {
+            await scheduler.removeAll()
+            guard mine == generation else { return }
+            fingerprints = [:]
+            persistFingerprints()
+            clearedRequests = await scheduler.pending()
+            guard mine == generation else { return }
+        }
+        guard notificationCurrent(mine, operation) else { return }
+        permissionObservation = NotificationPermissionObservation(observedAt: now(), settings: settings)
+        notificationsAllowed = settings.allowsRequests
+        remindersDenied = !settings.allowsRequests && (remindersEnabled || remindersDenied)
+        let existing: [PendingSystemNotification]
+        if let clearedRequests {
+            existing = clearedRequests
+        } else {
+            existing = await scheduler.pending()
+        }
+        guard notificationCurrent(mine, operation) else { return }
+        if let planner, remindersEnabled, settings.allowsRequests {
+            await syncNotifications(for: planner, existing: existing, mine: mine, operation: operation)
+            guard notificationCurrent(mine, operation) else { return }
+            let pending = await scheduler.pending()
+            guard notificationCurrent(mine, operation) else { return }
+            pendingObservation = NotificationPendingObservation(observedAt: now(), requests: pending)
+        } else {
+            if let planner, !remindersEnabled {
+                // 关闭期间已知的积压保持原有去重策略；不把这份账本称为已经显示。
+                delivered.formUnion(NotificationPlan.catchUp(planner, now: now(), delivered: delivered).map(\.id))
+                persistLedger()
+            }
+            pendingObservation = NotificationPendingObservation(observedAt: now(), requests: existing)
+        }
+    }
+
+    private func syncNotifications(
+        for planner: Planner,
+        existing: [PendingSystemNotification],
+        mine: UUID,
+        operation: UUID
+    ) async {
+        guard notificationCurrent(mine, operation) else { return }
+        let instant = now()
+        let summary = NotificationPlan.summary(in: planner, now: instant)
+        let wanted = summary.items
+        var existingTimes: [String: Int64] = [:]
+        for request in existing where !request.repeats {
+            existingTimes[request.id] = request.nextTriggerAt
+        }
         var remove: [String] = []
         var add: [PlannedNotification] = []
-        // 交给了系统去响的那一些。它们记进账本：服务端到点之后生成的同一条通知来了，不再补弹一遍——
-        // 不然同一条提醒会响两次。
-        var handed: Set<String> = []
         for notification in wanted {
             let fingerprint = fingerprint(of: notification)
-            if existing[notification.id] == notification.fireAt, fingerprints[notification.id] == fingerprint {
-                // 系统里排着的正是它，不用动。
-                handed.insert(notification.id)
+            if existingTimes[notification.id] == notification.fireAt, fingerprints[notification.id] == fingerprint {
+                delivered.insert(notification.id)
             } else {
                 remove.append(notification.id)
                 add.append(notification)
             }
-            fingerprints[notification.id] = fingerprint
         }
-        for id in existing.keys where !wanted.contains(where: { $0.id == id }) {
-            remove.append(id)
-            fingerprints[id] = nil
+        for request in existing where !wanted.contains(where: { $0.id == request.id }) {
+            remove.append(request.id)
         }
         if !remove.isEmpty {
-            await scheduler.remove(remove)
+            await scheduler.remove(Array(Set(remove)).sorted())
+            guard mine == generation else { return }
+            for id in remove {
+                fingerprints[id] = nil
+            }
+            persistFingerprints()
+            guard notificationCurrent(mine, operation) else { return }
         }
+        var accepted = 0
+        var failed = 0
         for notification in add {
+            guard notificationCurrent(mine, operation) else { return }
             do {
                 try await scheduler.schedule(notification, body: body(for: notification))
-                handed.insert(notification.id)
+                guard mine == generation else { return }
+                accepted += 1
+                // 同账户的新操作到来，也不能忘掉系统刚刚明确接受的事实。
+                delivered.insert(notification.id)
+                fingerprints[notification.id] = fingerprint(of: notification)
+                persistFingerprints()
+                persistLedger()
             } catch {
-                // 没排进去就不记：等名单里出现它的记录时补弹，正好补上这一下。
+                guard mine == generation else { return }
+                failed += 1
             }
         }
-        delivered.formUnion(handed)
-        persistFingerprints()
-
         for notification in NotificationPlan.catchUp(planner, now: instant, delivered: delivered) {
+            guard notificationCurrent(mine, operation) else { return }
             do {
                 try await scheduler.present(id: notification.id, title: notification.title, body: body(for: notification))
+                guard mine == generation else { return }
+                accepted += 1
                 delivered.insert(notification.id)
+                persistLedger()
             } catch {
-                // 没弹成就不记账：下一次同步还会补。
+                guard mine == generation else { return }
+                failed += 1
             }
         }
+        guard notificationCurrent(mine, operation) else { return }
         persistLedger()
+        schedulingObservation = NotificationSchedulingObservation(
+            completedAt: now(), plannedCount: wanted.count, acceptedCount: accepted, failedCount: failed, limited: summary.limited
+        )
+    }
+
+    @discardableResult
+    private func queueNotificationCleanup() -> Task<Void, Never> {
+        let previous = notificationLane
+        let scheduler = scheduler
+        let cleanup = Task {
+            await previous?.value
+            await scheduler.removeAll()
+            // 不把旧范围读回发布给新账户；也不把移除调用的完成写成系统实际显示或交付结论。
+            _ = await scheduler.pending()
+        }
+        notificationLane = cleanup
+        return cleanup
+    }
+
+    private func resetObservations() {
+        plannerSync = PlannerSyncObservation()
+        permissionObservation = nil
+        pendingObservation = nil
+        schedulingObservation = nil
+        notificationsRefreshing = false
+        notificationsAllowed = false
+        remindersDenied = false
+        notificationOperation = UUID()
+        reminderIntent = UUID()
     }
 
     private func fingerprint(of notification: PlannedNotification) -> String {
@@ -477,15 +654,14 @@ final class AppModel {
 
     /// 办完的日程与提醒，它们到点的通知一并标成已读：名单的"到点的提醒"里不留一条已经办完的。
     /// 标成了就把本地名单里的那几条也当场去掉，不用等下一回读名单；没标成不算这一步失败，下一次读名单再来。
-    private func settleNotifications(ofHandled raised: [PlannerNotification]) async {
-        guard let token = session?.token else { return }
+    private func settleNotifications(ofHandled raised: [PlannerNotification], mine: UUID) async {
+        guard mine == generation, let token = session?.token else { return }
         let ids = Set(
             raised.filter { notification in
                 handled.contains(notification.reminderId ?? "") || handled.contains(notification.scheduleId ?? "")
             }.map(\.id)
         )
         guard !ids.isEmpty else { return }
-        let mine = generation
         do {
             try await api.signedIn(as: token).readNotifications(Array(ids.sorted()))
         } catch {
@@ -495,6 +671,7 @@ final class AppModel {
         guard mine == generation, let planner else { return }
         log.info("read \(ids.count) notification(s) of handled items")
         self.planner = Planner(
+            revision: planner.revision,
             schedules: planner.schedules,
             reminders: planner.reminders,
             notifications: planner.notifications.filter { !ids.contains($0.id) }
@@ -522,6 +699,7 @@ final class AppModel {
         var conflicted = false
         do {
             try await work(api.signedIn(as: token))
+            guard mine == generation else { return false }
             if let itemID {
                 handled.insert(itemID)
             }
@@ -530,15 +708,17 @@ final class AppModel {
         } catch {
             guard mine == generation else { return false }
             if (error as? APIError)?.isAuthenticationFailure == true {
-                forgetSession(explained: Words.sessionExpired)
+                await forgetSession(explained: Words.sessionExpired)
                 return false
             }
             conflicted = (error as? APIError) == .versionConflict
             problem = Words.describe(error)
         }
         guard mine == generation else { return false }
-        await settleNotifications(ofHandled: planner?.notifications ?? [])
+        await settleNotifications(ofHandled: planner?.notifications ?? [], mine: mine)
+        guard mine == generation else { return false }
         await refresh()
+        guard mine == generation else { return false }
         return conflicted
     }
 
@@ -557,22 +737,28 @@ final class AppModel {
         } catch APIError.cancelled {
             return
         } catch {
+            guard mine == generation else { return }
             // 令牌已经被撤销（比如在别的设备上移除了这台）：服务端已经不认它，可以忘掉。
             if (error as? APIError)?.isAuthenticationFailure != true {
                 problem = Words.signOutUnreachable
                 return
             }
         }
-        forgetSession(explained: nil)
+        guard mine == generation else { return }
+        await forgetSession(explained: nil)
     }
 
-    private func forgetSession(explained: String?) {
+    private func forgetSession(explained: String?) async {
         if explained == nil {
             log.info("the session was forgotten after signing out")
         } else {
             log.info("the server rejected the session; forgetting it")
         }
         generation = UUID()
+        resetObservations()
+        busy = nil
+        reading = nil
+        refreshQueued = false
         pairingTask?.cancel()
         loop?.cancel()
         pairingTask = nil
@@ -594,39 +780,22 @@ final class AppModel {
         fingerprints = [:]
         persistLedger()
         persistFingerprints()
-        Task { await scheduler.removeAll() }
+        await queueNotificationCleanup().value
     }
 
     // ---- 到点提醒的开关 ----
 
     func setReminders(enabled: Bool) async {
-        if enabled {
-            let before = await scheduler.status()
-            if before == .notDetermined {
-                notificationsAllowed = await scheduler.requestAuthorization()
-            } else {
-                notificationsAllowed = before == .authorized
-            }
-            remindersEnabled = notificationsAllowed
-            // 系统不让发通知（用户在系统的框里点过"不允许"，或者在设置里关了）：开关弹回去，
-            // 账户页上留着一句怎么说，直到下一次打开成功。这句话不能放在 `problem` 里：
-            // 那一个每回读名单成功都会清掉，撑不过三十秒。
-            remindersDenied = !notificationsAllowed
-            let after = notificationsAllowed
-            log.info("reminders turned on; authorized before=\(before.rawValue, privacy: .public) after=\(after)")
-            if notificationsAllowed {
-                problem = nil
-                if let planner {
-                    await syncNotifications(for: planner)
-                }
-            }
-        } else {
-            remindersEnabled = false
-            log.info("reminders turned off")
-            await scheduler.removeAll()
-            fingerprints = [:]
-            persistFingerprints()
-        }
+        let mine = generation
+        reminderIntent = UUID()
+        let intent = reminderIntent
+        remindersEnabled = enabled
+        remindersDenied = false
+        persistReminderIntent()
+        await checkNotifications(mine: mine, requestFor: intent, clear: !enabled)
+    }
+
+    private func persistReminderIntent() {
         defaults?.set(remindersEnabled, forKey: "assemble.reminders.\(origin.absoluteString)")
     }
 

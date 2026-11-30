@@ -6,6 +6,7 @@ import {
   canReceiveFiles,
   isAccountView,
   isDeviceView,
+  isPlannerRevision,
   isPlatform,
   isSnapshot,
 } from "@/lib/guard";
@@ -19,6 +20,37 @@ const ACCOUNT = {
   avatarUrl: null,
 };
 const DEVICE = { id: "d", name: "MacBook", platform: "macos", online: true };
+
+test("查询修订号必填且只接受 canonical 非负 i64 字符串，不与快照 u64 混用", () => {
+  for (const value of ["0", "9007199254740993", "9223372036854775807"]) {
+    expect(isPlannerRevision(value)).toBe(true);
+    expect(
+      isSnapshot({ ...VALID, planner: { ...PLANNER, revision: value } }),
+    ).toBe(true);
+  }
+  for (const value of [
+    undefined,
+    null,
+    0,
+    1,
+    "",
+    "00",
+    "01",
+    "+1",
+    "-1",
+    "1.0",
+    "1e2",
+    " 1",
+    "1\n",
+    "9223372036854775808",
+    "18446744073709551615",
+  ]) {
+    expect(isPlannerRevision(value)).toBe(false);
+    expect(
+      isSnapshot({ ...VALID, planner: { ...PLANNER, revision: value } }),
+    ).toBe(false);
+  }
+});
 
 test("头像只接受已知 GitHub 数字身份地址", () => {
   expect(
@@ -53,6 +85,7 @@ test("认得手机和兜底的平台；只有电脑上的应用能收文件", ()
 });
 
 const VALID: Snapshot = {
+  snapshotRevision: "0",
   driveTree: null,
   driveTrash: null,
   remote: { sessions: [] },
@@ -75,6 +108,7 @@ const VALID: Snapshot = {
   launchAtLogin: "disabled",
   notice: null,
   planner: null,
+  plannerSync: { lastAppliedAt: null, refreshing: false, lastError: null },
   plannerMuted: false,
   update: {
     state: "idle",
@@ -88,6 +122,7 @@ const VALID: Snapshot = {
 
 /** 一份日程名单：一条日程、一条提醒、一条没读的通知，定位在其中一条上。 */
 const PLANNER = {
+  revision: "0",
   notifications: [
     {
       id: "n1",

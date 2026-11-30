@@ -277,6 +277,25 @@ mod tests {
     }
 
     #[test]
+    fn planner_frames_keep_large_revisions_and_do_not_deduplicate_notification_changes() {
+        let wire = concat!(
+            "data: {\"type\":\"planner_changed\",\"planner\":{\"revision\":\"9007199254740993\",\"schedules\":[],\"reminders\":[],\"notifications\":[]}}\n\n",
+            "data: {\"type\":\"planner_changed\",\"planner\":{\"revision\":\"9007199254740993\",\"schedules\":[],\"reminders\":[],\"notifications\":[{\"id\":\"n-one\",\"kind\":\"reminder\",\"title\":\"same query revision\",\"reminderId\":\"r-one\",\"raisedAt\":\"2026-11-30T00:00:00.000Z\"}]}}\n\n",
+        );
+        let frames = events_from(wire.as_bytes());
+        assert_eq!(frames.len(), 2);
+        for (index, event) in frames.iter().enumerate() {
+            let Event::PlannerChanged { planner } = event else {
+                panic!("expected planner frame");
+            };
+            assert_eq!(planner.revision.to_string(), "9007199254740993");
+            assert_eq!(planner.notifications.len(), index);
+        }
+        let missing = "data: {\"type\":\"planner_changed\",\"planner\":{\"schedules\":[],\"reminders\":[],\"notifications\":[]}}\n\n";
+        assert!(events_from(missing.as_bytes()).is_empty());
+    }
+
+    #[test]
     fn frames_split_on_blank_lines_and_ignores_everything_but_data() {
         let wire = concat!(
             ": ping\n\n",
