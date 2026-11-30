@@ -123,6 +123,7 @@ mod tests {
             Event::SendUpdated { send: send() },
             Event::PlannerChanged {
                 planner: Planner {
+                    revision: crate::agenda::Revision::new(9_007_199_254_740_993).unwrap(),
                     navigation: Vec::new(),
                     schedules: Vec::new(),
                     reminders: Vec::new(),
@@ -138,6 +139,9 @@ mod tests {
             // 发出去的 JSON 就是 `kind` 所说的那个类型。
             let value: serde_json::Value = serde_json::from_str(&encoded).unwrap();
             assert_eq!(value["type"], event.kind());
+            if matches!(event, Event::PlannerChanged { .. }) {
+                assert_eq!(value["planner"]["revision"], "9007199254740993");
+            }
         }
         // 不认识的类型留给以后的版本，不至于解析成别的事件。
         assert!(serde_json::from_str::<Event>(r#"{"type":"future_thing"}"#).is_err());

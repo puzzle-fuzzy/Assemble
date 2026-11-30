@@ -106,12 +106,18 @@ async fn overview_storage_uses_real_totals_without_paths_or_credentials() {
     assert_eq!(overview.storage.upload_temp_bytes, Some(0));
     assert_eq!(overview.storage.trash_bytes, 0);
     assert_eq!(overview.storage.reclaimable_bytes, Some(0));
-    assert_eq!(
-        overview.storage.budget_bytes,
-        f.server.state.config.storage_budget_bytes
-    );
+    assert!(overview.storage.budget_bytes > overview.storage.content_bytes);
     assert_eq!(overview.storage.warning_percent, 80);
-    assert!(!overview.storage.budget_warning);
+    assert_eq!(
+        overview.storage.budget_warning,
+        u128::from(
+            overview
+                .storage
+                .budget_bytes
+                .saturating_sub(overview.storage.disk_available_bytes.unwrap())
+        ) * 100
+            >= u128::from(overview.storage.budget_bytes) * 80
+    );
     assert!(overview.storage.database_bytes.is_some_and(|size| size > 0));
     assert!(overview.storage.disk_available_bytes.is_some());
     assert_eq!(overview.storage.top_accounts.len(), 2);

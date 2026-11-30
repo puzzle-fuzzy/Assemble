@@ -33,6 +33,8 @@ use crate::web::LoginThrottle;
 /// 所有请求处理器共享的状态。
 #[derive(Debug)]
 pub struct AppState {
+    /// 仅签署本进程内的日程查询游标；随机源不可用时拒绝查询，不降级成可篡改游标。
+    pub agenda_cursor_key: crate::planner::agenda::CursorKey,
     pub remote: crate::remote::RemoteSessions,
     pub pool: SqlitePool,
     pub config: Arc<Config>,
@@ -59,6 +61,7 @@ pub struct AppState {
 impl AppState {
     pub fn new(pool: SqlitePool, config: Config) -> Self {
         Self {
+            agenda_cursor_key: crate::planner::agenda::CursorKey::default(),
             remote: crate::remote::RemoteSessions::default(),
             magnets: Arc::new(crate::magnets::Runtime::default()),
             media: Arc::new(crate::media::jobs::Runtime::new(config.media.clone())),
@@ -227,6 +230,11 @@ pub fn router(state: Shared) -> Router {
 
 fn planner_resource_routes() -> Router<Shared> {
     Router::new()
+        .route("/v1/planner/agenda", get(crate::planner::agenda::query))
+        .route(
+            "/v1/planner/unhandled-reminders",
+            get(crate::planner::agenda::unhandled),
+        )
         .route(
             "/v1/schedules/{id}",
             get(schedules::get)
@@ -437,7 +445,8 @@ pub(crate) async fn refuse_upload(
 
     let mut stream = body.into_data_stream();
     let mut discarded = 0u64;
-    while discarded <= assemble_protocol::primitives::MAX_FILE_SIZE {
+    // 拒绝请求的排空工作量独立于合法文件容量，不能因大文件支持而无限吞正文。
+    while discarded <= 100_000_000 {
         let chunk = tokio::time::timeout(crate::blobs::UPLOAD_STALL, stream.next()).await;
         match chunk {
             Ok(Some(Ok(bytes))) => discarded += bytes.len() as u64,

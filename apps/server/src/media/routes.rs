@@ -18,17 +18,29 @@ use axum::{Extension, Json, Router};
 use bytes::Bytes;
 use serde::Deserialize;
 
+#[derive(Clone, Copy)]
+struct Administrative(bool);
+
+async fn writer(
+    state: &Shared,
+    headers: &HeaderMap,
+    scope: MediaScope,
+    access: Administrative,
+) -> Result<auth::Principal, ApiError> {
+    let principal = auth::writer(state, headers, scope).await?;
+    if access.0 {
+        // 共享协作不扩展管理命名空间：普通设备和网页账户不能借此访问管理员接口。
+        auth::admin_read(&principal, state, headers)?;
+    }
+    Ok(principal)
+}
+
 pub fn routes() -> Router<Shared> {
     let public = Router::new()
         .route("/entries", get(public_list))
         .route("/entries/{id}", get(public_detail))
         .route("/entries/{id}/gallery", get(public_gallery));
     let shared = Router::new()
-        .route("/entries", get(list))
-        .route("/entries/{id}", get(detail))
-        .route("/entries/{id}/gallery", get(gallery))
-        .layer(Extension(MediaScope::Shared));
-    let private = Router::new()
         .route("/entries", get(list).post(create))
         .route("/entries/{id}", get(detail).put(update).delete(remove))
         .route("/entries/{id}/gallery", get(gallery))
@@ -36,7 +48,10 @@ pub fn routes() -> Router<Shared> {
         .route("/entries/{id}/poster", patch(poster))
         .route("/imports", post(import))
         .route("/jobs/{id}", get(job))
-        .layer(Extension(MediaScope::Private));
+        .layer(Extension(MediaScope::Shared))
+        .layer(Extension(Administrative(false)));
+    // 旧私人地址兼容读取和维护同一个共享库，不再产生新的私人归属。
+    let private = shared.clone();
     let admin = Router::new()
         .route("/entries", get(admin_list).post(create))
         .route(
@@ -54,7 +69,8 @@ pub fn routes() -> Router<Shared> {
             axum::routing::put(collection_update).delete(collection_remove),
         )
         .route("/statistics", get(statistics))
-        .layer(Extension(MediaScope::Shared));
+        .layer(Extension(MediaScope::Shared))
+        .layer(Extension(Administrative(true)));
     Router::new()
         .nest("/v1/media/shared", shared)
         .nest("/v1/media/public", public)
@@ -159,25 +175,13 @@ async fn admin_job(
 }
 async fn mutation_target(
     state: &Shared,
-    headers: &HeaderMap,
-    scope: MediaScope,
-    mut principal: auth::Principal,
+    _headers: &HeaderMap,
+    _scope: MediaScope,
+    principal: auth::Principal,
     id: &str,
 ) -> Result<(MediaScope, auth::Principal), ApiError> {
-    if scope == MediaScope::Shared {
-        auth::admin_read(&principal, state, headers)?;
-        let entry = store::load_any(&state.pool, id).await?;
-        if entry.scope == MediaScope::Private {
-            principal.target_owner = Some(
-                entry
-                    .owner
-                    .ok_or_else(|| ApiError::internal("private entry owner missing"))?
-                    .id,
-            );
-        }
-        return Ok((entry.scope, principal));
-    }
-    Ok((scope, principal))
+    let entry = store::load_any(&state.pool, id).await?;
+    Ok((entry.scope, principal))
 }
 async fn private_response(request: Request, next: Next) -> Response {
     let mut response = next.run(request).await;
@@ -225,10 +229,8 @@ async fn capabilities(
     let principal = auth::optional(&state, &headers).await?;
     Ok(Json(MediaCapabilities {
         providers: state.media.providers.capabilities(),
-        can_maintain_shared: principal
-            .as_ref()
-            .is_some_and(|p| p.admin && p.credential_kind == "web"),
-        can_maintain_private: principal.is_some(),
+        can_maintain_shared: principal.is_some(),
+        can_maintain_private: false,
     }))
 }
 async fn list(
@@ -262,34 +264,37 @@ async fn detail(
 }
 async fn create(
     State(state): State<Shared>,
+    Extension(access): Extension<Administrative>,
     Extension(scope): Extension<MediaScope>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<MediaItem<MediaEntry>>, ApiError> {
-    let principal = auth::writer(&state, &headers, scope).await?;
+    let principal = writer(&state, &headers, scope, access).await?;
     let entry = store::create(&state.pool, scope, &principal, read_json(&body)?).await?;
     Ok(Json(MediaItem { item: entry }))
 }
 async fn update(
     State(state): State<Shared>,
+    Extension(access): Extension<Administrative>,
     Extension(scope): Extension<MediaScope>,
     headers: HeaderMap,
     Path(id): Path<String>,
     body: Bytes,
 ) -> Result<Json<MediaItem<MediaEntry>>, ApiError> {
-    let principal = auth::writer(&state, &headers, scope).await?;
+    let principal = writer(&state, &headers, scope, access).await?;
     let (scope, principal) = mutation_target(&state, &headers, scope, principal, &id).await?;
     let entry = store::update(&state.pool, scope, &principal, &id, read_json(&body)?).await?;
     Ok(Json(MediaItem { item: entry }))
 }
 async fn remove(
     State(state): State<Shared>,
+    Extension(access): Extension<Administrative>,
     Extension(scope): Extension<MediaScope>,
     headers: HeaderMap,
     Path(id): Path<String>,
     body: Bytes,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let principal = auth::writer(&state, &headers, scope).await?;
+    let principal = writer(&state, &headers, scope, access).await?;
     let (scope, principal) = mutation_target(&state, &headers, scope, principal, &id).await?;
     let input: MediaVersion = read_json(&body)?;
     store::remove(&state.pool, scope, &principal, &id, input.version).await?;
@@ -308,12 +313,13 @@ async fn gallery(
 }
 async fn poster(
     State(state): State<Shared>,
+    Extension(access): Extension<Administrative>,
     Extension(scope): Extension<MediaScope>,
     headers: HeaderMap,
     Path(id): Path<String>,
     body: Bytes,
 ) -> Result<Json<MediaItem<MediaEntry>>, ApiError> {
-    let principal = auth::writer(&state, &headers, scope).await?;
+    let principal = writer(&state, &headers, scope, access).await?;
     let (scope, principal) = mutation_target(&state, &headers, scope, principal, &id).await?;
     let input: MediaPoster = read_json(&body)?;
     store::check_id(&input.asset_id)?;
@@ -339,11 +345,12 @@ async fn poster(
 }
 async fn import(
     State(state): State<Shared>,
+    Extension(access): Extension<Administrative>,
     Extension(scope): Extension<MediaScope>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<MediaJob>, ApiError> {
-    let principal = auth::writer(&state, &headers, scope).await?;
+    let principal = writer(&state, &headers, scope, access).await?;
     let input: MediaImport = read_json(&body)?;
     Ok(Json(
         jobs::queue(
@@ -360,12 +367,13 @@ async fn import(
 }
 async fn sync(
     State(state): State<Shared>,
+    Extension(access): Extension<Administrative>,
     Extension(scope): Extension<MediaScope>,
     headers: HeaderMap,
     Path(id): Path<String>,
     body: Bytes,
 ) -> Result<Json<MediaJob>, ApiError> {
-    let principal = auth::writer(&state, &headers, scope).await?;
+    let principal = writer(&state, &headers, scope, access).await?;
     let (scope, principal) = mutation_target(&state, &headers, scope, principal, &id).await?;
     let input: MediaSync = read_json(&body)?;
     let entry = store::load(
@@ -400,9 +408,6 @@ async fn job(
     Path(id): Path<String>,
 ) -> Result<Json<MediaJob>, ApiError> {
     let principal = auth::required(&state, &headers).await?;
-    if scope == MediaScope::Shared {
-        auth::admin_read(&principal, &state, &headers)?;
-    }
     Ok(Json(jobs::get(&state.pool, scope, &principal, &id).await?))
 }
 #[derive(Deserialize)]
@@ -528,32 +533,35 @@ async fn collection_detail(
 }
 async fn collection_create(
     State(state): State<Shared>,
+    Extension(access): Extension<Administrative>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<MediaItem<MediaCollection>>, ApiError> {
-    let principal = auth::writer(&state, &headers, MediaScope::Shared).await?;
+    let principal = writer(&state, &headers, MediaScope::Shared, access).await?;
     Ok(Json(MediaItem {
         item: collections::create(&state.pool, &principal, read_json(&body)?).await?,
     }))
 }
 async fn collection_update(
     State(state): State<Shared>,
+    Extension(access): Extension<Administrative>,
     headers: HeaderMap,
     Path(id): Path<String>,
     body: Bytes,
 ) -> Result<Json<MediaItem<MediaCollection>>, ApiError> {
-    let principal = auth::writer(&state, &headers, MediaScope::Shared).await?;
+    let principal = writer(&state, &headers, MediaScope::Shared, access).await?;
     Ok(Json(MediaItem {
         item: collections::update(&state.pool, &principal, &id, read_json(&body)?).await?,
     }))
 }
 async fn collection_remove(
     State(state): State<Shared>,
+    Extension(access): Extension<Administrative>,
     headers: HeaderMap,
     Path(id): Path<String>,
     body: Bytes,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let principal = auth::writer(&state, &headers, MediaScope::Shared).await?;
+    let principal = writer(&state, &headers, MediaScope::Shared, access).await?;
     let input: MediaVersion = read_json(&body)?;
     collections::remove(&state.pool, &principal, &id, input.version).await?;
     Ok(Json(serde_json::json!({"ok":true})))

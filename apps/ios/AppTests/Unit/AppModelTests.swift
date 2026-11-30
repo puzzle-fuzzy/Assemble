@@ -526,6 +526,7 @@ struct AppModelTests {
         #expect(StubServer.paths.contains("/v1/reminders/r-soon/dismiss"))
         #expect(StubServer.paths.contains("/v1/notifications/read"), "它那条通知跟着标成已读")
         #expect(model.planner?.notifications.contains { $0.id == "n-r-soon" } == false, "名单里当场去掉")
+        #expect(model.planner?.revision == Sample.planner.revision, "本机移除已读通知时保留账户查询修订号")
         #expect(model.problem == nil)
     }
 
@@ -542,6 +543,7 @@ struct AppModelTests {
         row["version"] = 2
         let fired = try JSONDecoder().decode(Reminder.self, from: JSONSerialization.data(withJSONObject: row))
         let afterTheTick = Planner(
+            revision: planner.revision,
             schedules: planner.schedules,
             reminders: planner.reminders.map { $0.id == soon.id ? fired : $0 },
             notifications: planner.notifications
@@ -592,7 +594,7 @@ struct AppModelTests {
         let model = model()
         let soon = try #require(Sample.planner.reminders.first { $0.id == "r-soon" })
         // 到点之后的头十几秒：提醒还在，服务端还没为它生成通知。
-        let quiet = Planner(schedules: Sample.planner.schedules, reminders: Sample.planner.reminders, notifications: [])
+        let quiet = Planner(revision: Sample.planner.revision, schedules: Sample.planner.schedules, reminders: Sample.planner.reminders, notifications: [])
         StubServer.answer = { path, _ in
             switch path {
             case "/v1/planner":

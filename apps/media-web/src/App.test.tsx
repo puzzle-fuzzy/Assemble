@@ -313,72 +313,27 @@ describe("影视展示端", () => {
     expect(window.location.search).toBe("?mediaType=tv&plannedPage=2");
   });
 
-  test("个人主页请求始终携带 ownerId，跨用户导航丢弃旧海报与迟到响应", async () => {
-    let finishAlice: ((value: Response) => void) | undefined;
-    let aliceSignal: AbortSignal | null | undefined;
-    handle = (path, init) => {
-      const url = new URL(path, "http://localhost");
-      if (url.pathname !== "/v1/media/public/entries") return response(path);
-      const owner = url.searchParams.get("ownerId");
-      if (owner === "alice" && url.searchParams.get("page") === "2") {
-        aliceSignal = init?.signal;
-        return new Promise((resolve) => {
-          finishAlice = resolve;
-        });
-      }
-      return json(
-        list(
-          [
-            {
-              ...entry,
-              scope: "private",
-              published: true,
-              owner: {
-                id: owner ?? "global",
-                displayName: owner ?? "全站",
-                avatarUrl: null,
-              },
-              title: `${owner ?? "全站"}公开作品`,
-            },
-          ],
-          1,
-          48,
-        ),
-      );
-    };
-    await act(async () => navigate("/movies/users/alice"));
+  test("旧个人主页回到同一个共享片库，不再按账户筛选", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      "/movies/users/account-a?mediaType=movie",
+    );
     const host = await render(<App />);
-    expect(host.textContent).toContain("alice公开作品");
-    expect(host.textContent).not.toContain("全站公开作品");
-    const shelf = host.querySelector<HTMLElement>(
-      '[aria-labelledby="shelf-planned"]',
-    );
-    if (!shelf) throw new Error("SHELF_MISSING");
-    await click(button(shelf, "下一页"));
-    expect(window.location.pathname).toBe("/movies/users/alice");
-    expect(aliceSignal?.aborted).toBe(false);
-    await act(async () => navigate("/movies/users/bob"));
-    await settle();
-    expect(aliceSignal?.aborted).toBe(true);
-    expect(host.textContent).toContain("bob公开作品");
-    expect(host.textContent).not.toContain("alice公开作品");
-    await act(async () =>
-      finishAlice?.(json(list([{ ...entry, title: "迟到alice作品" }], 2, 48))),
-    );
-    await settle();
-    expect(host.textContent).not.toContain("迟到alice作品");
-    await click(button(host, "剧集"));
-    expect(window.location.pathname).toBe("/movies/users/bob");
-    const ownerQueries = requests
-      .filter((item) => item.path.startsWith("/v1/media/public/entries?"))
-      .map((item) => new URL(item.path, "http://localhost"));
+    expect(host.textContent).toContain(entry.title);
     expect(
-      ownerQueries.every((url) =>
-        ["alice", "bob"].includes(url.searchParams.get("ownerId") ?? ""),
-      ),
+      requests
+        .filter(({ path }) => path.includes("entries?"))
+        .every(({ path }) => !path.includes("ownerId")),
     ).toBe(true);
-    expect(ownerQueries.at(-1)?.searchParams.get("ownerId")).toBe("bob");
-    expect(ownerQueries.at(-1)?.searchParams.get("mediaType")).toBe("tv");
+    await act(async () => navigate("/movies/users/account-b?mediaType=movie"));
+    await settle();
+    expect(host.textContent).toContain(entry.title);
+    expect(
+      requests
+        .filter(({ path }) => path.includes("entries?"))
+        .every(({ path }) => !path.includes("ownerId")),
+    ).toBe(true);
   });
 
   test("慢速翻页保留当前海报、分页焦点和其他分区，只请求目标页", async () => {
@@ -461,21 +416,21 @@ describe("影视展示端", () => {
     expect(host.textContent).not.toContain("迟到电影");
   });
 
-  test("匿名访问私人地址只显示登录入口，不发私人请求", async () => {
+  test("旧私人地址向匿名浏览者展示共享片库，不请求私人接口", async () => {
     window.history.replaceState(null, "", "/movies/private");
     const host = await render(<App />);
-    expect(host.textContent).toContain("登录后查看自己的私人片库");
-    expect(requests.map(({ path }) => path)).toEqual(["/v1/media/session"]);
+    expect(host.textContent).toContain(entry.title);
     expect(
-      host.querySelector('a[href="/web/login?next=/movies/"]'),
-    ).not.toBeNull();
+      requests.some(({ path }) => path.startsWith("/v1/media/public/entries")),
+    ).toBe(true);
+    expect(requests.some(({ path }) => path.includes("/private/"))).toBe(false);
+    expect(host.querySelector('a[href="/movies/private"]')).toBeNull();
   });
 
-  test("重新聚焦先隐藏上一账户私库，退出后卸载私人数据", async () => {
+  test("重新核验会话时共享视图仍暂时不可操作，退出后重新显示公开片库", async () => {
     session = { account };
     window.history.replaceState(null, "", "/movies/private");
     const host = await render(<App />);
-    expect(host.textContent).toContain("账户甲的私人作品");
     let finish: ((value: Response) => void) | undefined;
     handle = (path) =>
       path === "/v1/media/session"
@@ -489,8 +444,8 @@ describe("影视展示端", () => {
     expect(checking?.hasAttribute("inert")).toBe(true);
     await act(async () => finish?.(json({ account: null })));
     await settle();
-    expect(host.textContent).toContain("登录后查看自己的私人片库");
-    expect(host.textContent).not.toContain("账户甲的私人作品");
+    expect(host.textContent).toContain(entry.title);
+    expect(requests.some(({ path }) => path.includes("/private/"))).toBe(false);
   });
 
   test("同账户重新聚焦安全隐藏并恢复类型选择、原视图和控件焦点", async () => {
@@ -529,7 +484,7 @@ describe("影视展示端", () => {
     ).toHaveLength(reads);
   });
 
-  test("账户切换重新请求私库，不复用上一账户的内容", async () => {
+  test("账户切换重新加载同一个共享片库，丢弃旧会话视图", async () => {
     session = { account };
     window.history.replaceState(null, "", "/movies/private");
     const host = await render(<App />);
@@ -537,18 +492,16 @@ describe("影视展示端", () => {
       account: { ...account, id: "account-b", displayName: "账户乙" },
     };
     handle = (path) =>
-      path.startsWith("/v1/media/private/entries")
-        ? json(
-            list([{ ...entry, scope: "private", title: "账户乙的私人作品" }]),
-          )
+      path.startsWith("/v1/media/public/entries?")
+        ? json(list([{ ...entry, title: "共享资料已更新" }]))
         : response(path);
     await act(async () => window.dispatchEvent(new Event("focus")));
     await settle();
-    expect(host.textContent).toContain("账户乙的私人作品");
-    expect(host.textContent).not.toContain("账户甲的私人作品");
+    expect(host.textContent).toContain("共享资料已更新");
+    expect(host.textContent).not.toContain(entry.title);
     expect(
       requests.filter(({ path }) =>
-        path.startsWith("/v1/media/private/entries"),
+        path.startsWith("/v1/media/public/entries?"),
       ),
     ).toHaveLength(6);
   });
@@ -712,11 +665,11 @@ describe("影视展示端", () => {
     }
   });
 
-  test("私人请求被拒绝时显示账户验证入口，不展示服务端诊断", async () => {
+  test("共享请求被拒绝时显示账户验证入口，不展示服务端诊断", async () => {
     session = { account };
     window.history.replaceState(null, "", "/movies/private");
     handle = (path) =>
-      path.startsWith("/v1/media/private/entries")
+      path.startsWith("/v1/media/public/entries")
         ? json({ code: "FORBIDDEN", detail: "untrusted-sensitive-detail" }, 403)
         : response(path);
     const host = await render(<App />);

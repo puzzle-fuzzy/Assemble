@@ -32,20 +32,21 @@ function fakeMedia() {
     if (path === "/v1/media/capabilities")
       return Response.json({
         ...samples.capabilities,
-        canMaintainPrivate: true,
+        canMaintainShared: true,
+        canMaintainPrivate: false,
       });
     if (path.includes("/entries?")) {
       const scope = path.includes("/private/") ? "private" : "shared";
       const entry = {
         ...samples.entries[scope === "private" ? 1 : 0],
         scope,
-        title: scope === "private" ? "私人片名" : "共享片名",
+        title: scope === "private" ? "共享片名" : "共享片名",
       };
       return Response.json({ ...samples.listing, items: [entry] });
     }
-    if (path.startsWith("/v1/media/private/entries/"))
+    if (path.startsWith("/v1/media/shared/entries/"))
       return Response.json({
-        item: { ...samples.entries[1], title: "私人片名" },
+        item: { ...samples.entries[0], title: "共享片名" },
       });
     return Response.json({ code: "NOT_FOUND" }, { status: 404 });
   }) as typeof fetch;
@@ -58,21 +59,21 @@ function fakeMedia() {
   };
   return { calls, source };
 }
-test("桌面只维护本人片库，未登录不发片库请求，可打开全站网页", async () => {
+test("桌面维护共享片库，未登录不发片库请求，可打开全站网页", async () => {
   const auth = new FakeBridge(snapshot());
   const media = fakeMedia();
   const view = await render(<App bridge={auth} mediaBridge={media.source} />);
   await settle();
   await click(button(view.host, "影视"));
   await settle();
-  expect(text(view.host)).toContain("登录后管理私人片库");
+  expect(text(view.host)).toContain("登录后维护共享片库");
   expect(text(view.host)).not.toContain("共享片名");
   expect(view.host.querySelector('[role="tablist"]')).toBeNull();
   expect(media.calls).toHaveLength(0);
   await act(async () => setLanguage("en"));
-  expect(text(view.host)).toContain("Sign in to manage your library");
+  expect(text(view.host)).toContain("Sign in to manage the shared library");
 });
-test("退出账户立即卸载私人列表和仍在等待的旧请求", async () => {
+test("退出账户立即卸载维护界面和仍在等待的旧请求", async () => {
   const auth = new FakeBridge(snapshot({ phase: "signedIn" }));
   const media = fakeMedia();
   let privateSignal: AbortSignal | undefined;
@@ -81,7 +82,7 @@ test("退出账户立即卸载私人列表和仍在等待的旧请求", async ()
     ...media.source,
     client: (scope) => {
       const client = media.source.client(scope);
-      if (scope === "shared") return client;
+      if (scope !== "shared") return client;
       return {
         ...client,
         list: async (_query, signal) => {
@@ -107,30 +108,29 @@ test("退出账户立即卸载私人列表和仍在等待的旧请求", async ()
       items: [
         {
           ...samples.entries[0],
-          scope: "private",
-          title: "迟到私人内容",
+          scope: "shared",
+          title: "迟到旧内容",
         } as MediaEntry,
       ],
     }),
   );
   await settle();
-  expect(text(view.host)).not.toContain("迟到私人内容");
-  expect(text(view.host)).toContain("登录后管理私人片库");
-  expect(media.calls.some((path) => path.includes("/shared/"))).toBe(false);
+  expect(text(view.host)).not.toContain("迟到旧内容");
+  expect(text(view.host)).toContain("登录后维护共享片库");
+  expect(media.calls.some((path) => path.includes("/private/"))).toBe(false);
 });
 
-test("登录后直接维护私人记录，浏览全站调用固定入口", async () => {
+test("登录后直接维护共享记录，浏览全站调用固定入口", async () => {
   const auth = new FakeBridge(snapshot({ phase: "signedIn" }));
   const media = fakeMedia();
   const view = await render(<App bridge={auth} mediaBridge={media.source} />);
   await settle();
   await click(button(view.host, "影视"));
   await settle();
-  expect(text(view.host)).toContain("私人片名");
-  expect(text(view.host)).not.toContain("共享片名");
+  expect(text(view.host)).toContain("共享片名");
   await click(button(view.host, "浏览全站片库"));
   expect(auth.calls).toContain("openPublicMedia");
-  expect(media.calls.some((path) => path.includes("/shared/"))).toBe(false);
+  expect(media.calls.some((path) => path.includes("/private/"))).toBe(false);
 });
 
 test("影视详情通过顶部面包屑返回原查询和页码，没有重复返回按钮，切换账户清除旧片名", async () => {
@@ -162,12 +162,12 @@ test("影视详情通过顶部面包屑返回原查询和页码，没有重复�
   const listReads = media.calls.filter((path) =>
     path.includes("/entries?"),
   ).length;
-  await click(button(region, "查看 私人片名 的详情"));
+  await click(button(region, "查看 共享片名 的详情"));
   await settle();
   expect(
     view.host.querySelector('header [data-slot="breadcrumb-page"]')
       ?.textContent,
-  ).toBe("私人片名");
+  ).toBe("共享片名");
   expect(button(region, "返回片库")).toBeUndefined();
   expect(
     view.host.querySelectorAll('header [aria-current="page"]'),
@@ -181,7 +181,7 @@ test("影视详情通过顶部面包屑返回原查询和页码，没有重复�
   expect(
     view.host.querySelector('header [data-slot="breadcrumb-page"]')
       ?.textContent,
-  ).toBe("私人片名");
+  ).toBe("共享片名");
   await click(parent);
   await act(
     async () =>
@@ -199,7 +199,7 @@ test("影视详情通过顶部面包屑返回原查询和页码，没有重复�
   expect(document.activeElement).toBe(
     view.host.querySelector('header [data-slot="breadcrumb-page"]'),
   );
-  await click(button(region, "View details for 私人片名"));
+  await click(button(region, "View details for 共享片名"));
   await act(async () => auth.push(snapshot()));
   await settle();
   expect(
@@ -207,5 +207,5 @@ test("影视详情通过顶部面包屑返回原查询和页码，没有重复�
       ?.textContent,
   ).toBe("Movies & TV");
   expect(view.host.querySelector('header a[href="#media"]')).toBeNull();
-  expect(region.textContent).not.toContain("私人片名");
+  expect(region.textContent).not.toContain("共享片名");
 });

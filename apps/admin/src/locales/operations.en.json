@@ -32,9 +32,10 @@
     "unavailable": "Unavailable",
     "usage": "{{used}} / {{budget}}",
     "warningTitle": "Storage capacity needs attention",
-    "budgetWarning": "Stored content and upload reservations have reached the warning threshold ({{percent}}%).",
+    "budgetWarning": "Actual disk usage has reached the warning threshold ({{percent}}%).",
     "diskWarning": "Available disk space is below 2 GiB.",
     "uploadReserved": "Transfer cache reservations",
-    "uploadTemp": "Upload temporary files"
+    "uploadTemp": "Upload temporary files",
+    "diskUsage": "Disk usage"
   }
 }

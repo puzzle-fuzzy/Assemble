@@ -671,6 +671,7 @@ final class AppModel {
         guard mine == generation, let planner else { return }
         log.info("read \(ids.count) notification(s) of handled items")
         self.planner = Planner(
+            revision: planner.revision,
             schedules: planner.schedules,
             reminders: planner.reminders,
             notifications: planner.notifications.filter { !ids.contains($0.id) }

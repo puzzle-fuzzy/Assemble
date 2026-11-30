@@ -35,16 +35,12 @@ pub async fn observe_storage(pool: &SqlitePool, storage: &AdminStorage) -> Resul
             key: "storage-budget".into(),
             content: Content::StorageBudget {
                 used_bytes: storage
-                    .content_bytes
-                    .saturating_add(storage.upload_reserved_bytes.unwrap_or(0)),
+                    .budget_bytes
+                    .saturating_sub(storage.disk_available_bytes.unwrap_or(storage.budget_bytes)),
                 budget_bytes: storage.budget_bytes,
                 warning_percent: storage.warning_percent,
             },
-            level: if storage
-                .content_bytes
-                .saturating_add(storage.upload_reserved_bytes.unwrap_or(0))
-                >= storage.budget_bytes
-            {
+            level: if storage.disk_available_bytes == Some(0) {
                 Level::Error
             } else {
                 Level::Warning

@@ -447,7 +447,7 @@ async fn race_write(
 
 async fn race_planner(State(state): State<Race>) -> Json<Value> {
     state.planner_reads.fetch_add(1, Ordering::SeqCst);
-    Json(json!({"schedules":[],"reminders":[],"notifications":[],"navigation":[]}))
+    Json(json!({"revision":"0","schedules":[],"reminders":[],"notifications":[],"navigation":[]}))
 }
 
 async fn racing_server(

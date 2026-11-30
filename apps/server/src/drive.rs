@@ -79,14 +79,6 @@ where
     Ok(u64::try_from(used.unwrap_or(0)).unwrap_or(0))
 }
 
-fn quota_exceeded() -> ApiError {
-    ApiError::new(
-        StatusCode::PAYLOAD_TOO_LARGE,
-        codes::QUOTA_EXCEEDED,
-        "the drive or the server has no room for this file",
-    )
-}
-
 fn too_large() -> ApiError {
     ApiError::new(
         StatusCode::PAYLOAD_TOO_LARGE,
@@ -179,29 +171,14 @@ pub(crate) async fn upload_at(
     let name = check_new_file(input, &parts.headers);
 
     // 这几项检查不用看正文。拒绝之前要让对方把话说完，见 [`http::refuse_upload`]。
-    let limit = state.config.drive_quota_bytes;
     let admitted = match name {
         Ok(name) => {
-            // 先按"收下之后会不会超"拒绝，免得白收一遍。
             if let Err(error) =
                 crate::drive_tree::check_parent(&state.pool, &identity.account_id, parent).await
             {
                 return Err(http::refuse_upload(body, error).await);
             }
-            let used = used_bytes(&state.pool, &identity.account_id).await?;
-            // 全站的总量也先看一眼，免得白收一遍。作数的是入库时事务里的那一次。
-            let full = blobs::over_budget(
-                &state.pool,
-                &input.sha256,
-                input.size,
-                state.config.storage_budget_bytes,
-            )
-            .await?;
-            if used.saturating_add(input.size) > limit || full {
-                Err(quota_exceeded())
-            } else {
-                Ok(name)
-            }
+            Ok(name)
         }
         Err(error) => Err(error),
     };
@@ -352,7 +329,7 @@ pub async fn list(
     Ok(Json(DriveListing {
         items: rows.iter().map(DriveRow::view).collect(),
         used_bytes: used,
-        limit_bytes: state.config.drive_quota_bytes,
+        limit_bytes: used.saturating_add(crate::capacity::available(&state).await?),
     }))
 }
 

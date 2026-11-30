@@ -12,6 +12,7 @@
 //!
 //! 到点检查见 [`tick`]：每一场只通知一次，太晚的不补，提醒不管多晚都补。
 
+pub mod agenda;
 pub mod archive;
 pub mod locations;
 pub mod notifications;
@@ -19,6 +20,7 @@ pub mod reminders;
 pub mod schedules;
 pub mod tick;
 
+use std::future::Future;
 use std::sync::Arc;
 
 use assemble_protocol::error::codes;
@@ -65,6 +67,19 @@ pub async fn planner_of(
     account_id: &str,
     now: Timestamp,
 ) -> Result<Planner, sqlx::Error> {
+    planner_of_after(pool, account_id, now, std::future::ready(())).await
+}
+
+async fn planner_of_after(
+    pool: &sqlx::SqlitePool,
+    account_id: &str,
+    now: Timestamp,
+    after_revision: impl Future<Output = ()>,
+) -> Result<Planner, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    // 第一条读语句固定本页视图；修订号、三份名单与导航不能来自不同次提交。
+    let revision = agenda::revision(&mut tx, account_id).await?;
+    after_revision.await;
     let since = now.as_millis() - RECENT_MILLIS;
     // 还可能再提醒的日程：一次性的，是最近七天里开始的；重复的，还没有停下来
     // （或者刚停不到七天）。早就过去的一次性日程状态一直停在"进行中"，却再也不会提醒。
@@ -81,7 +96,7 @@ pub async fn planner_of(
     .bind(since)
     .bind(since)
     .bind(LISTING_LIMIT)
-    .fetch_all(pool)
+    .fetch_all(&mut *tx)
     .await?;
     // 到点之后一直没人处理的提醒，和它的通知一样只留七天；还没到点的一直留着。
     let reminders: Vec<reminders::ReminderRow> = sqlx::query_as(
@@ -94,7 +109,7 @@ pub async fn planner_of(
     .bind(since)
     .bind(since)
     .bind(LISTING_LIMIT)
-    .fetch_all(pool)
+    .fetch_all(&mut *tx)
     .await?;
     let notifications: Vec<notifications::NotificationRow> = sqlx::query_as(
         "SELECT * FROM notifications \
@@ -104,10 +119,13 @@ pub async fn planner_of(
     .bind(account_id)
     .bind(since)
     .bind(NOTIFICATION_LIMIT)
-    .fetch_all(pool)
+    .fetch_all(&mut *tx)
     .await?;
+    let navigation = locations::listing(&mut *tx, account_id).await?;
+    tx.commit().await?;
     Ok(Planner {
-        navigation: locations::listing(pool, account_id).await?,
+        revision,
+        navigation,
         schedules: schedules.iter().map(schedules::ScheduleRow::view).collect(),
         reminders: reminders.iter().map(reminders::ReminderRow::view).collect(),
         notifications: notifications

@@ -268,7 +268,7 @@ async fn zero_byte_layout_session_caps_and_idle_progress_are_bounded() {
 }
 
 #[tokio::test]
-async fn concurrent_reservations_enforce_global_budget_on_old_and_new_routes() {
+async fn configured_byte_quotas_do_not_limit_concurrent_or_legacy_uploads() {
     let mut f = fixture().await;
     let mut pc = register(&f, 'a', "PC", Platform::Windows).await;
     let (file, _) = source(&f, &pc, 100).await;
@@ -297,19 +297,19 @@ async fn concurrent_reservations_enforce_global_budget_on_old_and_new_routes() {
         pc.upload_create(&a, &options),
         pc.upload_create(&b, &options)
     );
-    assert_ne!(a.is_ok(), b.is_ok());
-    code(a.err().or_else(|| b.err()).unwrap(), "QUOTA_EXCEEDED");
-    code(
-        pc.drive_upload("legacy", &file, TransferOptions::new(&pc.cancel), None)
-            .await
-            .unwrap_err(),
-        "QUOTA_EXCEEDED",
-    );
+    assert!(a.is_ok() && b.is_ok());
+    pc.drive_upload("legacy", &file, TransferOptions::new(&pc.cancel), None)
+        .await
+        .unwrap();
     let reserved: i64 = sqlx::query_scalar("SELECT sum(bytes) FROM upload_reservations")
         .fetch_one(&f.server.state.pool)
         .await
         .unwrap();
-    assert_eq!(reserved, 100);
+    let unit = fs4::allocation_granularity(f.dir.path()).unwrap();
+    assert_eq!(
+        u64::try_from(reserved).unwrap(),
+        100_u64.div_ceil(unit) * unit * 3 * 2
+    );
     f.server.stop().await;
 }
 #[tokio::test]
@@ -462,12 +462,12 @@ async fn reservations_block_legacy_bypasses_and_cleanup_retries_after_restart() 
         .await
         .unwrap();
     let account = pc.me(&pc.options()).await.unwrap().account.id;
-    sqlx::query("INSERT INTO upload_reservations(id,account_id,logical_bytes,bytes,expires_at) VALUES ('quota-test',?,?,?,?)").bind(&account).bind(i64::try_from(f.server.state.config.drive_quota_bytes).unwrap()).bind(0_i64).bind(i64::MAX).execute(&f.server.state.pool).await.unwrap();
+    sqlx::query("INSERT INTO upload_reservations(id,account_id,logical_bytes,bytes,expires_at) VALUES ('quota-test',?,?,?,?)").bind(&account).bind(0_i64).bind(i64::MAX).bind(i64::MAX).execute(&f.server.state.pool).await.unwrap();
     code(
         pc.drive_upload("legacy", &file, TransferOptions::new(&pc.cancel), None)
             .await
             .unwrap_err(),
-        "QUOTA_EXCEEDED",
+        "STORAGE_FULL",
     );
     sqlx::query("DELETE FROM upload_reservations WHERE id='quota-test'")
         .execute(&f.server.state.pool)

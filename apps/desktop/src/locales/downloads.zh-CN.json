@@ -46,7 +46,7 @@
     "DOWNLOAD_SOURCE_UNAVAILABLE": "来源不可用或已过期，请重新获取地址。",
     "DOWNLOAD_NETWORK": "网络连接失败，请稍后重试。",
     "DOWNLOAD_UNSUPPORTED": "暂不支持此来源：视频不支持直播或 DRM；磁力仅支持公开的 BitTorrent v1，不支持纯 v2 或私有种子。",
-    "DOWNLOAD_LIMIT": "超过限制：视频最多 10 GiB / 20,000 分片；磁力最多选择 100 GiB / 10,000 文件；元数据最多 4 MiB。 磁力容量还受服务器缓存配额限制。",
+    "DOWNLOAD_LIMIT": "来源超出解析或协议边界：视频最多 20,000 分片，磁力最多 10,000 文件，元数据最多 4 MiB；下载容量由实际磁盘空间决定。",
     "DOWNLOAD_INVALID_MEDIA": "文件内容或资源元数据未通过校验，未发布到下载目录。",
     "DOWNLOAD_STORAGE": "无法保存文件，请检查目录权限和文件系统是否支持硬链接。",
     "DOWNLOAD_NO_SPACE": "下载目录所在的磁盘空间不够，请腾出空间或换一个下载目录。",
@@ -62,7 +62,7 @@
     "DOWNLOAD_SERVER_UNAVAILABLE": "暂时无法连接服务器下载服务，请稍后重试。",
     "DOWNLOAD_SIGN_IN_REQUIRED": "请先登录后使用磁力下载。",
     "DOWNLOAD_ACCOUNT_MISMATCH": "请登录创建此任务的账户后继续。",
-    "DOWNLOAD_SERVER_QUOTA": "服务器下载缓存空间不足，请等待任务完成或取消不用的任务。"
+    "DOWNLOAD_SERVER_QUOTA": "服务器实际磁盘空间不足，请减少本次文件选择或清理服务器空间。"
   },
   "magnet": "磁力链",
   "magnetAddress": "磁力链接",

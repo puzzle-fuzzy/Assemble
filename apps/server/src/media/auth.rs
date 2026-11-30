@@ -83,12 +83,9 @@ pub(super) fn admin_read(
 pub(super) async fn writer(
     state: &Shared,
     headers: &HeaderMap,
-    scope: MediaScope,
+    _scope: MediaScope,
 ) -> Result<Principal, ApiError> {
     let principal = required(state, headers).await?;
-    if scope == MediaScope::Shared && (!principal.admin || principal.credential_kind != "web") {
-        return Err(forbidden());
-    }
     if principal.credential_kind == "web" {
         crate::auth::verify_browser_write(
             headers,
@@ -104,13 +101,13 @@ pub(super) async fn writer(
 pub(super) async fn revalidate(
     tx: &mut Transaction<'_, Sqlite>,
     principal: &Principal,
-    scope: MediaScope,
+    _scope: MediaScope,
 ) -> Result<(), ApiError> {
-    let needs_admin = scope == MediaScope::Shared || principal.target_owner.is_some();
+    let needs_admin = principal.admin || principal.target_owner.is_some();
     let valid: bool = if principal.credential_kind == "web" {
         sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM web_sessions s JOIN accounts a ON a.id = s.account_id WHERE s.id = ? AND s.account_id = ? AND s.expires_at > ? AND a.suspended_at IS NULL AND (? = 0 OR (a.is_super_admin = 1 AND a.email IS NOT NULL AND a.email_verified_at IS NOT NULL)))")
             .bind(&principal.credential_id).bind(&principal.account_id).bind(super::now()).bind(needs_admin).fetch_one(&mut **tx).await?
-    } else if scope == MediaScope::Private && !needs_admin {
+    } else if !needs_admin {
         sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM devices d JOIN accounts a ON a.id = d.account_id WHERE d.id = ? AND d.account_id = ? AND a.suspended_at IS NULL)")
             .bind(&principal.credential_id)
             .bind(&principal.account_id)

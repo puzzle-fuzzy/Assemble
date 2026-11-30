@@ -273,6 +273,7 @@ mod tests {
     #[test]
     fn unversioned_planner_events_are_only_invalidation_signals() {
         let planner = assemble_protocol::schedule::Planner {
+            revision: assemble_protocol::agenda::Revision::ZERO,
             navigation: Vec::new(),
             schedules: Vec::new(),
             reminders: Vec::new(),

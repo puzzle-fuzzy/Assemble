@@ -1382,7 +1382,7 @@ async fn a_draft_sent_to_the_drive_is_stored_and_the_listing_shows_it() {
         ["季度报表.xlsx"]
     );
     assert_eq!(listing.used_bytes, bytes.len() as u64);
-    assert_eq!(listing.limit_bytes, f.server.state.config.drive_quota_bytes);
+    assert!(listing.limit_bytes > listing.used_bytes);
     let shown = serde_json::to_string(&listing).unwrap();
     assert!(!shown.contains("sha256"), "{shown}");
 
@@ -1603,6 +1603,9 @@ async fn a_drive_file_removed_before_it_is_fetched_is_reported_as_gone() {
 async fn a_drive_upload_that_does_not_fit_is_reported_and_a_smaller_one_still_fits() {
     let f = fixture_with_quota(Some(1_000)).await;
     f.start_receiving();
+    // 模拟其他在途工作已经承诺全部真实空闲空间，不重新引入账户配额。
+    sqlx::query("INSERT INTO upload_reservations(id,account_id,logical_bytes,bytes,expires_at) SELECT 'physical-space-test',id,0,?,? FROM accounts WHERE username='alex'")
+        .bind(i64::MAX).bind(i64::MAX).execute(&f.server.state.pool).await.unwrap();
     let big = pick(&f.dir, "备份.zip", &payload(2_000)).await;
     let small = pick(&f.dir, "说明.txt", &payload(500)).await;
 
@@ -1631,6 +1634,10 @@ async fn a_drive_upload_that_does_not_fit_is_reported_and_a_smaller_one_still_fi
     let refused = view_of(&f, &refused.id);
     assert!(refused.retryable);
 
+    sqlx::query("DELETE FROM upload_reservations WHERE id='physical-space-test'")
+        .execute(&f.server.state.pool)
+        .await
+        .unwrap();
     f.state().queue_files(Destination::Drive, vec![small]);
     until("the small file to be stored", || {
         f.state()

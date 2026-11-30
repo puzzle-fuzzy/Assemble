@@ -230,15 +230,6 @@ fn target_cannot_receive() -> ApiError {
     ApiError::invalid("the application on the target device cannot receive files")
 }
 
-/// 服务端的内容总量到了上限。和"云盘空间不够"回答同一个码：对发文件的一方来说下一步一样。
-fn storage_full() -> ApiError {
-    ApiError::new(
-        StatusCode::PAYLOAD_TOO_LARGE,
-        codes::QUOTA_EXCEEDED,
-        "the server has no room for this file",
-    )
-}
-
 fn is_online(state: &Shared, account_id: &str, device_id: &str) -> bool {
     state.presence.is_online(account_id, device_id)
 }
@@ -278,16 +269,6 @@ pub async fn create(
             } else if !is_online(&state, &identity.account_id, &target.id) {
                 // 只能发给在线设备：离线的设备没人收，服务端也不替它保管。
                 Err(target_offline())
-            } else if blobs::over_budget(
-                &state.pool,
-                &input.sha256,
-                input.size,
-                state.config.storage_budget_bytes,
-            )
-            .await?
-            {
-                // 全站的总量先粗筛一遍，免得白收；作数的是入库时事务里的那一次。
-                Err(storage_full())
             } else {
                 Ok((target, name))
             }

@@ -593,14 +593,6 @@ async function trashRead<T>(
     close();
   }
 }
-function requirePrivate(scope: MediaScope): void {
-  if (scope !== "private")
-    throw new BridgeError(
-      "FORBIDDEN",
-      "shared media is maintained in the admin app",
-    );
-}
-
 /** 影视同样只走具名命令；界面既不能指定网络地址，也拿不到本机图片路径。 */
 export const mediaBridge: MediaBridge = {
   client: (scope) => ({
@@ -612,7 +604,6 @@ export const mediaBridge: MediaBridge = {
     get: (id, signal) =>
       mediaInvoke("media_get", { scope, id }, isMediaEntry, signal),
     create: (content, requestId, signal) => {
-      requirePrivate(scope);
       return mediaInvoke(
         "media_create",
         { input: { content, requestId } },
@@ -621,7 +612,6 @@ export const mediaBridge: MediaBridge = {
       );
     },
     update: (id, version, content, signal) => {
-      requirePrivate(scope);
       return mediaInvoke(
         "media_update",
         { id, input: { version, content } },
@@ -630,7 +620,6 @@ export const mediaBridge: MediaBridge = {
       );
     },
     remove: async (id, version, signal) => {
-      requirePrivate(scope);
       signal?.throwIfAborted();
       await run(() => invoke<void>("media_remove", { id, version }));
       signal?.throwIfAborted();
@@ -658,7 +647,6 @@ export const mediaBridge: MediaBridge = {
         signal,
       ),
     import: (identity, requestId, signal) => {
-      requirePrivate(scope);
       return mediaInvoke(
         "media_import",
         { input: { identity, requestId } },
@@ -667,13 +655,11 @@ export const mediaBridge: MediaBridge = {
       );
     },
     job: (id, signal) => {
-      requirePrivate(scope);
       return mediaInvoke("media_job", { id }, isMediaJob, signal);
     },
     gallery: (id, signal) =>
       mediaInvoke("media_gallery", { scope, id }, isMediaGallery, signal),
     syncGallery: (id, version, requestId, signal) => {
-      requirePrivate(scope);
       return mediaInvoke(
         "media_sync_gallery",
         { id, input: { version, requestId } },
@@ -682,7 +668,6 @@ export const mediaBridge: MediaBridge = {
       );
     },
     selectPoster: (id, version, assetId, signal) => {
-      requirePrivate(scope);
       return mediaInvoke(
         "media_select_poster",
         { id, input: { version, assetId } },

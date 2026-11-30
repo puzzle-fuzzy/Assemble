@@ -30,7 +30,7 @@ export function MediaPage({
 }) {
   useDesktopTranslation();
   const { t } = useMediaTranslation();
-  const client = useMemo(() => source.client("private"), [source]);
+  const client = useMemo(() => source.client("shared"), [source]);
   return (
     <div className="flex flex-col gap-4">
       {accountId === null ? (

@@ -10,7 +10,7 @@
   "loading": "正在读取通知",
   "error": "通知暂时无法更新，正在自动重试。",
   "readError": "已读状态未能保存，请重试。",
-  "storageBudget": "文件存储用量达到预警线",
+  "storageBudget": "磁盘使用量达到预警线",
   "storageFull": "服务器文件存储预算已用完",
   "storageBudgetBody": "{{used}} / {{budget}} · 预警线 {{percent}}%",
   "storageDisk": "服务器磁盘空间不足",

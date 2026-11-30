@@ -79,6 +79,7 @@ export const DRIVE: DriveView = {
  * 一条每周的，一条已经过了点的提醒和一条没到的，两条没读的通知。
  */
 export const PLANNER: PlannerView = {
+  revision: "0",
   notifications: [
     {
       id: "reminder-1",

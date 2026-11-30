@@ -63,6 +63,7 @@ struct FixtureTests {
         #expect(signedIn?.account == fixture.account)
 
         let planner = fixture.planner
+        #expect(planner.revision.value == 9_007_199_254_740_993)
         #expect(planner.schedules.count == 7)
         #expect(planner.reminders.count == 5)
         #expect(planner.notifications.count == 3)
@@ -100,7 +101,7 @@ struct FixtureTests {
         let device = try JSONDecoder().decode(Device.self, from: Data(json.utf8))
         #expect(device.platform == .other)
         // 多出来的字段不影响：以后服务端加了字段，这一版照样读得出名单。
-        let richer = #"{"schedules":[],"reminders":[],"notifications":[],"surprise":1}"#
+        let richer = #"{"revision":"0","schedules":[],"reminders":[],"notifications":[],"surprise":1}"#
         #expect(try JSONDecoder().decode(Planner.self, from: Data(richer.utf8)).schedules.isEmpty)
     }
 

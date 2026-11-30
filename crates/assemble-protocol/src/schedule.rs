@@ -303,6 +303,8 @@ pub struct Notification {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Planner {
+    /// 账户安排的查询修订号；通知已读不推进它，不能用于整份名单的去重或排序。
+    pub revision: crate::agenda::Revision,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub navigation: Vec<RecordLocations>,
     pub schedules: Vec<Schedule>,

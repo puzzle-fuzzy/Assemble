@@ -223,6 +223,8 @@ export interface NotificationView {
 
 /** 日程面板：还没读的通知、还在进行中的日程与提醒。 */
 export interface PlannerView {
+  /** 账户安排的 canonical 非负 i64 字符串；通知已读不会推进它。 */
+  revision: string;
   navigation?: {
     resource: "schedule" | "reminder";
     id: string;

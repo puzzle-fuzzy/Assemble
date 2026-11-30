@@ -1,9 +1,9 @@
 {
   "scope": {
     "shared": "共享片库",
-    "private": "我的片库",
-    "sharedHint": "共享条目由管理员维护，所有人可以浏览。",
-    "privateHint": "记录默认私有，可以逐条选择公开。"
+    "private": "共享片库",
+    "sharedHint": "所有账户共同维护影片和观看状态，片库资料公开可见。",
+    "privateHint": "所有账户共同维护影片和观看状态，片库资料公开可见。"
   },
   "type": {
     "all": "全部类型",
@@ -75,7 +75,7 @@
     "watchedAt": "观看日期",
     "review": "观后感",
     "notes": "备注",
-    "notesHint": "备注仅本人和管理员可见，不在公开页面展示。",
+    "notesHint": "工作备注由已登录账户共用，匿名访问不返回。",
     "magnet": "磁力链接",
     "copyMagnet": "复制磁力链接",
     "copied": "已复制",
@@ -165,7 +165,7 @@
     "MEDIA_JOB_CANCELLED": "任务已取消，可以重新导入。",
     "MEDIA_JOB_INTERRUPTED": "服务重启中断了任务，请重新导入。",
     "CSRF_REJECTED": "页面验证已失效，请重新载入后再试。",
-    "QUOTA_EXCEEDED": "影视图片存储已达到上限，请联系管理员。",
+    "QUOTA_EXCEEDED": "服务器磁盘空间不足，请清理不用的内容后重试。",
     "INVALID_REQUEST": "请检查填写的内容后重试。",
     "INVALID_INPUT": "请检查填写的内容后重试。",
     "VERSION_CONFLICT": "资料已被更新，请重新载入后再试。",
@@ -177,7 +177,8 @@
     "SOURCE_BLOCKED": "资料源限制了访问，请换用其他来源或稍后重试。",
     "MEDIA_ALREADY_EXISTS": "当前片库已经有这部作品。",
     "INVALID_MEDIA_CONTENT": "请检查条目内容后重试。",
-    "generic": "操作未完成，请稍后重试。"
+    "generic": "操作未完成，请稍后重试。",
+    "STORAGE_FULL": "服务器磁盘空间不足，请清理不用的内容后重试。"
   },
   "collections": {
     "title": "影视合集",
@@ -213,7 +214,7 @@
     "count": "{{count}} 部"
   },
   "publication": {
-    "allLibraries": "全部片库",
+    "allLibraries": "共享片库",
     "userLibraries": "用户片库",
     "owner": "归属",
     "visibility": "可见性",
@@ -222,7 +223,7 @@
     "publish": "公开这条记录",
     "ownerOnly": "只有所有者本人能公开这条记录。",
     "hint": "公开后会展示资料、图集和观后感；备注不公开，磁力需登录。取消勾选并保存即可撤销。",
-    "search": "片名、用户名称或账户 ID",
+    "search": "片名",
     "browseAll": "浏览全站片库"
   }
 }

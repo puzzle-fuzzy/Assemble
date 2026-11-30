@@ -57,7 +57,7 @@ pub struct DriveListing {
     pub items: Vec<DriveFile>,
     /// 已经占用的字节数。
     pub used_bytes: u64,
-    /// 这个账户的上限。
+    /// 兼容旧客户端的已用量加服务器实际可用量；不作为账户配额。
     pub limit_bytes: u64,
 }
 

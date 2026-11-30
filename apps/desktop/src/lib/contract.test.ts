@@ -26,6 +26,16 @@ describe("状态契约样本", () => {
     expect(checked().length).toBeGreaterThan(0);
   });
 
+  test("名单查询修订号穿过快照仍保留超过 JS 安全整数的全部位数", () => {
+    const planners = checked().flatMap((snapshot) =>
+      snapshot.planner ? [snapshot.planner] : [],
+    );
+    expect(planners.length).toBeGreaterThan(0);
+    expect(
+      planners.every((planner) => planner.revision === "9007199254740993"),
+    ).toBe(true);
+  });
+
   test("日程同步覆盖未获取、刷新中、成功与失败保留旧名单", () => {
     const snapshots = checked();
     expect(

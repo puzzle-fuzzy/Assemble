@@ -69,7 +69,7 @@ export function readRoute(location: string): SiteRoute {
     return {
       kind: "wall",
       scope: "shared",
-      query: { ...readQuery(url.searchParams), ownerId: parts[1] },
+      query: readQuery(url.searchParams),
       pages: {
         planned: positive(url.searchParams.get("plannedPage")),
         watching: positive(url.searchParams.get("watchingPage")),
@@ -80,7 +80,7 @@ export function readRoute(location: string): SiteRoute {
   if (parts.length === 0 || (parts.length === 1 && parts[0] === "private")) {
     return {
       kind: "wall",
-      scope: parts[0] === "private" ? "private" : "shared",
+      scope: "shared",
       query: readQuery(url.searchParams),
       pages: {
         planned: positive(
@@ -97,7 +97,7 @@ export function readRoute(location: string): SiteRoute {
     (parts[1] === "shared" || parts[1] === "private") &&
     validId(parts[2])
   ) {
-    return { kind: "entry", scope: parts[1], id: parts[2] };
+    return { kind: "entry", scope: "shared", id: parts[2] };
   }
   if (parts[0] === "collections") {
     if (parts.length === 1)
@@ -137,7 +137,7 @@ export function readRoute(location: string): SiteRoute {
 }
 
 export function wallPath(
-  scope: MediaScope,
+  _scope: MediaScope,
   query: MediaQuery = {},
   pages?: ShelfPages,
 ) {
@@ -151,12 +151,7 @@ export function wallPath(
     parameters.set("plannedPage", String(query.page));
   }
   const search = parameters.toString();
-  const base =
-    scope === "private"
-      ? "/movies/private"
-      : query.ownerId
-        ? userLibraryPath(query.ownerId)
-        : "/movies/";
+  const base = "/movies/";
   return `${base}${search ? `?${search}` : ""}`;
 }
 export const userLibraryPath = (accountId: string) =>

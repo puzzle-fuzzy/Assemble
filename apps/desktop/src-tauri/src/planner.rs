@@ -65,6 +65,8 @@ pub enum Compose {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlannerView {
+    /// 日程查询的账户修订号，不替代原生快照序号或通知的新鲜度判断。
+    pub revision: assemble_protocol::agenda::Revision,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub navigation: Vec<assemble_protocol::schedule::RecordLocations>,
     /// 还没读的通知，新的在前。
@@ -180,6 +182,7 @@ pub fn view(planner: &Planner, focus: Option<&str>, compose: Option<Compose>) ->
     reminders.sort_by(|a, b| a.due_at.cmp(&b.due_at).then_with(|| a.title.cmp(&b.title)));
 
     PlannerView {
+        revision: planner.revision,
         navigation: planner.navigation.clone(),
         notifications: planner
             .notifications
@@ -479,6 +482,7 @@ mod tests {
 
     fn planner() -> Planner {
         Planner {
+            revision: assemble_protocol::agenda::Revision::ZERO,
             navigation: Vec::new(),
             schedules: Vec::new(),
             reminders: Vec::new(),
@@ -493,6 +497,18 @@ mod tests {
                 raised_at: Timestamp::now(),
             }],
         }
+    }
+
+    #[test]
+    fn the_query_revision_survives_the_desktop_projection_without_number_conversion() {
+        let mut listing = planner();
+        listing.revision = assemble_protocol::agenda::Revision::new(9_007_199_254_740_993).unwrap();
+        let projected = view(&listing, None, None);
+        assert_eq!(projected.revision, listing.revision);
+        assert_eq!(
+            serde_json::to_value(projected).unwrap()["revision"],
+            "9007199254740993"
+        );
     }
 
     pub(super) fn state_with(
@@ -654,6 +670,7 @@ mod tests {
             ..once
         };
         let listing = Planner {
+            revision: assemble_protocol::agenda::Revision::ZERO,
             navigation: Vec::new(),
             schedules: vec![done],
             reminders: Vec::new(),
@@ -683,6 +700,7 @@ mod tests {
             }
         };
         let listing = Planner {
+            revision: assemble_protocol::agenda::Revision::ZERO,
             navigation: Vec::new(),
             schedules: Vec::new(),
             reminders: vec![

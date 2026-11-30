@@ -402,7 +402,7 @@ async fn administrators_see_other_accounts_private_edits_without_leaking_session
             .unwrap()
             .owner_id
             .as_deref(),
-        Some(owner.id.as_str())
+        None
     );
     assert_eq!(records.items[0].subject.as_ref().unwrap().id, id);
     assert!(records.items[0].actor.device_id.is_none());

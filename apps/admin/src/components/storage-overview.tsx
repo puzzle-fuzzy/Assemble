@@ -24,7 +24,7 @@ export function StorageWarnings({ storage }: { storage?: AdminStorage }) {
     <div
       role="status"
       className={
-        storage.diskWarning || storage.contentBytes >= storage.budgetBytes
+        storage.diskWarning || storage.diskAvailableBytes === 0
           ? "text-sm text-destructive"
           : "text-sm text-warning"
       }
@@ -44,6 +44,10 @@ export function StorageOverview({ storage }: { storage?: AdminStorage }) {
     bytes === null
       ? t("storage.unavailable")
       : storageBytes(bytes, i18n.resolvedLanguage || i18n.language);
+  const diskUsed =
+    storage?.diskAvailableBytes == null
+      ? null
+      : Math.max(0, storage.budgetBytes - storage.diskAvailableBytes);
   const columns: DataTableColumn<AdminStorageAccount>[] = [
     {
       id: "user",
@@ -81,30 +85,38 @@ export function StorageOverview({ storage }: { storage?: AdminStorage }) {
             <dl className="grid gap-4 md:grid-cols-3">
               <div className="flex flex-col gap-2">
                 <dt className="text-sm text-muted-foreground">
-                  {t("storage.content")}
+                  {t("storage.diskUsage")}
                 </dt>
                 <dd className="flex flex-col gap-2">
                   <span className="font-medium tabular-nums">
                     {t("storage.usage", {
-                      used: format(storage.contentBytes),
+                      used: format(diskUsed),
                       budget: format(storage.budgetBytes),
                     })}
                   </span>
                   <Progress
-                    aria-label={t("storage.content")}
+                    aria-label={t("storage.diskUsage")}
                     aria-valuetext={t("storage.usage", {
-                      used: format(storage.contentBytes),
+                      used: format(diskUsed),
                       budget: format(storage.budgetBytes),
                     })}
                     value={
                       storage.budgetBytes > 0
                         ? Math.min(
                             100,
-                            (storage.contentBytes / storage.budgetBytes) * 100,
+                            ((diskUsed ?? 0) / storage.budgetBytes) * 100,
                           )
                         : 0
                     }
                   />
+                </dd>
+              </div>
+              <div className="flex flex-col gap-2">
+                <dt className="text-sm text-muted-foreground">
+                  {t("storage.content")}
+                </dt>
+                <dd className="font-medium tabular-nums">
+                  {format(storage.contentBytes)}
                 </dd>
               </div>
               <div className="flex flex-col gap-2">

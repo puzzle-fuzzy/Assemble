@@ -300,6 +300,7 @@ fn sample() -> Value {
             },
         },
         "planner": Planner {
+            revision: assemble_protocol::agenda::Revision::new(9_007_199_254_740_993).unwrap(),
             navigation: Vec::new(),
             schedules: schedules(),
             reminders: reminders(),

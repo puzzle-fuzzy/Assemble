@@ -46,6 +46,7 @@ impl Service {
             .map_err(|_| DownloadError::Storage)?;
         Ok(Arc::new(Self {
             options: engine::Options {
+                space_policy: engine::SpacePolicy::Hosted,
                 discovery: Some(crate::hosted::Discovery::open(&root).await?),
                 pool: Some(tracker_pool::Pool::open(root.join("trackers.json"))),
                 pool_shared: true,
@@ -63,6 +64,7 @@ impl Service {
     pub fn for_test(peers: Vec<std::net::SocketAddr>) -> Arc<Self> {
         Arc::new(Self {
             options: engine::Options {
+                space_policy: engine::SpacePolicy::Hosted,
                 local_test: true,
                 test_peers: peers,
                 ..engine::Options::default()
@@ -79,6 +81,7 @@ impl Service {
     ) -> Result<Arc<Self>> {
         Ok(Arc::new(Self {
             options: engine::Options {
+                space_policy: engine::SpacePolicy::Hosted,
                 discovery: Some(crate::hosted::Discovery::for_test(root, peers).await?),
                 local_test: true,
                 ..engine::Options::default()
@@ -221,6 +224,22 @@ impl Account {
             .info_hash
             .as_string();
         Ok((hash, size))
+    }
+    /// 缓存和发布副本按文件系统分配单元计量，微小文件不能只按逻辑长度预留。
+    pub fn physical_reservation(metadata: &[u8], ids: &[u32], unit: u64) -> Result<u64> {
+        if unit == 0 {
+            return Err(DownloadError::Storage);
+        }
+        let (_, all, _) = engine::describe(metadata)?;
+        let (selected, _) = select_files(&all, ids)?;
+        selected.iter().try_fold(0_u64, |total, file| {
+            file.size
+                .div_ceil(unit)
+                .checked_mul(unit)
+                .and_then(|one| one.checked_mul(2))
+                .and_then(|size| total.checked_add(size))
+                .ok_or(DownloadError::Limit)
+        })
     }
     /// 先持久为暂停；只有用户明确继续并取得租约后才开始网络。
     pub async fn install(&self, id: &str, metadata: &[u8], ids: &[u32]) -> Result<()> {

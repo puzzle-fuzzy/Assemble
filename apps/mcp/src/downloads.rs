@@ -62,7 +62,9 @@ pub fn result(reply: &AssistantDownloadReply) -> Result<String, Failure> {
             "DOWNLOAD_SERVER_UNAVAILABLE" => "暂时无法连接服务器下载服务。",
             "DOWNLOAD_SIGN_IN_REQUIRED" => "请先在 Assemble 桌面应用登录。",
             "DOWNLOAD_ACCOUNT_MISMATCH" => "请登录创建此任务的账户再继续。",
-            "DOWNLOAD_SERVER_QUOTA" => "服务器临时下载空间不足。",
+            "DOWNLOAD_SERVER_QUOTA" => {
+                "服务器实际磁盘空间不足，请减少本次文件选择或清理服务器空间。"
+            }
             "DOWNLOAD_ROUTE_UNAVAILABLE" => "此版本磁力下载使用服务器，不再接受本机网络选择。",
             "DOWNLOAD_METADATA_UNAVAILABLE" => "服务器未获取到文件列表，资源可能暂时没有可用节点。",
             "DOWNLOAD_BUSY" => "当前下载任务过多，请稍后再试。",

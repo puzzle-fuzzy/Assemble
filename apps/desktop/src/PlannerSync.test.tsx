@@ -20,6 +20,7 @@ import {
 import { ACCOUNT, FakeBridge, PLANNER, snapshot } from "@/test-support/fakes";
 
 const EMPTY: PlannerView = {
+  revision: "0",
   schedules: [],
   reminders: [],
   notifications: [],

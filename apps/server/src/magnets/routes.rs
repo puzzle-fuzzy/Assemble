@@ -137,28 +137,26 @@ async fn start(
         let record = owned(&state, &identity, &input.request_id).await?;
         return Ok(Json(state.magnets.task(&state, &record).await?));
     }
-    let reserve = size
-        .checked_mul(2)
-        .ok_or_else(|| error(assemble_download::DownloadError::Limit))?;
-    let used:(i64,i64,i64,i64,i64,i64)=sqlx::query_as("SELECT (SELECT coalesce(sum(size),0) FROM blobs)+(SELECT coalesce(sum(bytes),0) FROM upload_reservations)+(SELECT coalesce(sum(reserved_bytes),0) FROM hosted_magnets),(SELECT coalesce(sum(selected_bytes),0) FROM hosted_magnets WHERE account_id=? AND state='active'),(SELECT count(*) FROM hosted_magnets WHERE account_id=? AND state='active'),(SELECT count(*) FROM hosted_magnets WHERE state='active'),(SELECT coalesce(sum(length(metadata)),0) FROM hosted_magnets),(SELECT count(*) FROM hosted_magnets)").bind(&identity.account_id).bind(&identity.account_id).fetch_one(&mut*tx).await?;
-    if u64::try_from(used.0)
-        .unwrap_or(u64::MAX)
-        .saturating_add(reserve)
-        > state.config.storage_budget_bytes
-        || u64::try_from(used.1)
-            .unwrap_or(u64::MAX)
-            .saturating_add(size)
-            > state.config.drive_quota_bytes
+    let reserve = Account::physical_reservation(
+        &metadata,
+        &ids,
+        crate::capacity::allocation_unit(&state).await?,
+    )
+    .map_err(error)?;
+    let used: (i64, i64, i64) = sqlx::query_as("SELECT (SELECT count(*) FROM hosted_magnets WHERE state='active'),(SELECT coalesce(sum(length(metadata)),0) FROM hosted_magnets),(SELECT count(*) FROM hosted_magnets)")
+        .fetch_one(&mut *tx).await?;
+    if !crate::capacity::measure(&mut tx, &state, "")
+        .await?
+        .fits(reserve)
     {
         return Err(error(assemble_download::DownloadError::ServerQuota));
     }
-    if used.2 >= 8
-        || used.3 >= 128
+    if used.0 >= 128
         || used
-            .4
+            .1
             .saturating_add(i64::try_from(metadata.len()).unwrap_or(i64::MAX))
             > 64 * 1024 * 1024
-        || used.5 >= 10000
+        || used.2 >= 10000
     {
         return Err(error(assemble_download::DownloadError::Busy));
     }

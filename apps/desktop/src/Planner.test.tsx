@@ -68,6 +68,7 @@ function raised(secondsAgo: number): string {
  */
 function listing(overrides: Partial<PlannerView> = {}): PlannerView {
   return {
+    revision: "0",
     notifications: [
       {
         id: "note-picked",

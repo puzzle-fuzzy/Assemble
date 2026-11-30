@@ -498,7 +498,7 @@ extension AppModelTests {
         row["id"] = "new-owner"
         row["title"] = "新账户的提醒"
         let reminder = try JSONDecoder().decode(Reminder.self, from: JSONSerialization.data(withJSONObject: row))
-        let fresh = Sample.json(Planner(schedules: [], reminders: [reminder], notifications: []))
+        let fresh = Sample.json(Planner(revision: Sample.planner.revision, schedules: [], reminders: [reminder], notifications: []))
         let session = Self.sessionJSON.replacingOccurrences(of: "\"u1\"", with: "\"u2\"")
             .replacingOccurrences(of: "\"d1\"", with: "\"d2\"")
         await ModelURLProtocol.server.configure { path, _ in

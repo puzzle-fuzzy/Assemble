@@ -4,8 +4,8 @@
   "mediaLibraryScope": "Media library scope",
   "sharedMediaLibrary": "Shared library",
   "privateMediaLibrary": "My library",
-  "signInForPrivateLibrary": "Sign in to manage your library",
-  "privateLibraryDescription": "Your watchlist, watching and completed records are visible only to you.",
+  "signInForPrivateLibrary": "Sign in to manage the shared library",
+  "privateLibraryDescription": "All accounts share one library and can add titles and update the shared watch status.",
   "browserSignInTimedOutPleaseTryAgain": "Browser sign-in timed out. Please try again.",
   "actionNotifications": "Action notifications",
   "signInToAssemble": "Sign in to Assemble",
@@ -59,7 +59,7 @@
   "retry": "Retry",
   "transferProgressFor": "Transfer progress for {{value0}}",
   "uploaded": "{{value0}} uploaded",
-  "usedSpaceTotalCapacity": "Used space / Total capacity",
+  "usedSpaceTotalCapacity": "Used space and actual server free space",
   "loadingCloudDriveEllipsis": "Loading cloud drive…",
   "searchCloudDrive": "Search cloud drive",
   "preparing": "Preparing",
@@ -143,5 +143,7 @@
   "pauseUploadFor": "Pause transfer of {{name}}",
   "resumeUploadFor": "Resume transfer of {{name}}",
   "cancelUploadFor": "Cancel transfer of {{name}}",
-  "relocateTransferFor": "Locate original file {{name}}"
+  "relocateTransferFor": "Locate original file {{name}}",
+  "usedSpace": "Used",
+  "serverAvailableSpace": "Server available"
 }

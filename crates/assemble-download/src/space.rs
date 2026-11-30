@@ -10,13 +10,18 @@ use std::path::Path;
 use crate::{DownloadError, MIN_FREE_BYTES, Result};
 
 /// 这块磁盘放得下 `wanted` 字节吗：写完之后还得给系统留着一口气。
-pub(crate) fn enough(free: u64, wanted: u64) -> bool {
+#[cfg(test)]
+fn enough(free: u64, wanted: u64) -> bool {
     free.saturating_sub(wanted) >= MIN_FREE_BYTES
 }
 
 /// 开始之前问一句：`path` 所在的磁盘放得下 `wanted` 字节吗。
 /// 要写多少还不知道时给 0，只看那一口气还在不在。
 pub(crate) fn ensure_room(path: &Path, wanted: u64) -> Result<()> {
+    ensure_room_with_reserve(path, wanted, MIN_FREE_BYTES)
+}
+
+pub(crate) fn ensure_room_with_reserve(path: &Path, wanted: u64, reserve: u64) -> Result<()> {
     // 文件可能还没建：问它所在的目录；目录本身可能是挂载点，不能改查上一级。
     let directory = if path.is_dir() {
         path
@@ -30,7 +35,7 @@ pub(crate) fn ensure_room(path: &Path, wanted: u64) -> Result<()> {
         return Err(DownloadError::Storage);
     }
     let free = fs4::available_space(directory).map_err(|_| DownloadError::Storage)?;
-    if enough(free, wanted) {
+    if free >= wanted && free - wanted >= reserve {
         Ok(())
     } else {
         Err(DownloadError::NoSpace)

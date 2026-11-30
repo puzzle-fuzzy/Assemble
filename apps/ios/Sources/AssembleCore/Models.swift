@@ -134,14 +134,49 @@ public struct PlannerNotification: Codable, Hashable, Sendable, Identifiable {
     public let raisedAt: WireTime
 }
 
+/// 账户安排的查询修订号：线上只接受 canonical 非负 i64 字符串，不经浮点数。
+public struct PlannerRevision: Codable, Hashable, Sendable {
+    public let value: Int64
+
+    public static let zero = PlannerRevision(validatedValue: 0)
+
+    private init(validatedValue: Int64) {
+        value = validatedValue
+    }
+
+    public init?(value: Int64) {
+        guard value >= 0 else { return nil }
+        self.init(validatedValue: value)
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let text = try container.decode(String.self)
+        guard text.utf8.count <= 19, let value = Int64(text), value >= 0, String(value) == text else {
+            throw DecodingError.dataCorruptedError(
+                in: container, debugDescription: "the planner revision is not a canonical nonnegative i64 string"
+            )
+        }
+        self.init(validatedValue: value)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(String(value))
+    }
+}
+
 /// `GET /v1/planner`：一个账户的日程、提醒与还没读的通知。
 public struct Planner: Codable, Hashable, Sendable {
+    /// 通知已读不推进它；不能把它当作整个名单的通知排序水位。
+    public let revision: PlannerRevision
     public let schedules: [Schedule]
     public let reminders: [Reminder]
     /// 还没读的通知，新的在前。
     public let notifications: [PlannerNotification]
 
-    public init(schedules: [Schedule], reminders: [Reminder], notifications: [PlannerNotification]) {
+    public init(revision: PlannerRevision, schedules: [Schedule], reminders: [Reminder], notifications: [PlannerNotification]) {
+        self.revision = revision
         self.schedules = schedules
         self.reminders = reminders
         self.notifications = notifications

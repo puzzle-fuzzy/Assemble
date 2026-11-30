@@ -1,6 +1,5 @@
 import {
   browserImageLoader,
-  createBrowserMediaClient,
   createBrowserMediaCollectionsClient,
   createPublicMediaClient,
   getMediaSession,
@@ -21,7 +20,6 @@ import {
 import {
   EmptyContentView,
   LoadingContent,
-  PublicProfileLink,
   SiteLink,
 } from "./components/common";
 import { ReaderBoundary } from "./components/reader-boundary";
@@ -169,9 +167,6 @@ export function App() {
   const route = useMemo(() => readRoute(location), [location]);
   const { state, refresh } = useSession();
   const account = state.phase === "ready" ? state.session.account : null;
-  const privateRoute =
-    (route.kind === "wall" || route.kind === "entry") &&
-    route.scope === "private";
   const collectionsRoute =
     route.kind === "collections" || route.kind === "collection";
   const baseTitle =
@@ -213,37 +208,21 @@ export function App() {
                   </AlertDescription>
                 </Alert>
               )}
-              {privateRoute && !account ? (
-                <EmptyContentView
-                  title={t("privateAccess")}
-                  description={t("privateHelp")}
-                >
-                  <Button asChild>
-                    <a href={loginPath}>{t("signIn")}</a>
-                  </Button>
-                  {state.failed && (
-                    <Button variant="outline" onClick={refresh}>
-                      {t("retry")}
-                    </Button>
-                  )}
-                </EmptyContentView>
-              ) : (
-                <ReaderBoundary
-                  key={`${account?.id ?? "anonymous"}:${location.split("?")[0]}`}
-                  retry={() => window.location.reload()}
-                >
-                  <Suspense fallback={<LoadingContent />}>
-                    <SiteContent
-                      route={route}
-                      signedIn={account !== null}
-                      confirmedAnonymous={
-                        !state.failed && state.session.account === null
-                      }
-                      sessionSignal={state.signal}
-                    />
-                  </Suspense>
-                </ReaderBoundary>
-              )}
+              <ReaderBoundary
+                key={`${account?.id ?? "anonymous"}:${location.split("?")[0]}`}
+                retry={() => window.location.reload()}
+              >
+                <Suspense fallback={<LoadingContent />}>
+                  <SiteContent
+                    route={route}
+                    signedIn={account !== null}
+                    confirmedAnonymous={
+                      !state.failed && state.session.account === null
+                    }
+                    sessionSignal={state.signal}
+                  />
+                </Suspense>
+              </ReaderBoundary>
             </div>
           </>
         )}
@@ -263,20 +242,6 @@ export function App() {
             >
               {t("publicLibrary")}
             </SiteLink>
-            <SiteLink
-              href="/movies/private"
-              aria-current={privateRoute ? "page" : undefined}
-            >
-              {t("private")}
-            </SiteLink>
-            {account ? (
-              <PublicProfileLink
-                accountId={account.id}
-                active={
-                  route.kind === "wall" && route.query.ownerId === account.id
-                }
-              />
-            ) : null}
             <SiteLink
               href="/movies/collections"
               aria-current={collectionsRoute ? "page" : undefined}
@@ -327,14 +292,13 @@ function SiteContent({
       ),
     [confirmedAnonymous],
   );
-  const privateClient = useMemo(() => createBrowserMediaClient("private"), []);
   const collections = useMemo(() => createBrowserMediaCollectionsClient(), []);
   const props = { imageLoader: browserImageLoader };
   switch (route.kind) {
     case "wall":
       return (
         <LibraryWall
-          client={route.scope === "private" ? privateClient : shared}
+          client={shared}
           query={route.query}
           pages={route.pages}
           sessionSignal={sessionSignal}
@@ -344,7 +308,7 @@ function SiteContent({
     case "entry":
       return (
         <EntryReader
-          client={route.scope === "private" ? privateClient : shared}
+          client={shared}
           id={route.id}
           signedIn={signedIn}
           sessionSignal={sessionSignal}

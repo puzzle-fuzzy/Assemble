@@ -28,7 +28,7 @@ struct NotificationPlanTests {
     }
 
     static func planner(schedules: [Schedule] = [], reminders: [Reminder] = [], notifications: [PlannerNotification] = []) -> Planner {
-        Planner(schedules: schedules, reminders: reminders, notifications: notifications)
+        Planner(revision: .zero, schedules: schedules, reminders: reminders, notifications: notifications)
     }
 
     let minute: Int64 = 60_000

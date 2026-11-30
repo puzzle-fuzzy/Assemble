@@ -322,7 +322,7 @@ async fn list_for(state: &Shared, account: &str, query: &wire::Query) -> Result<
         page: query.page,
         page_size: query.page_size,
         used_bytes,
-        limit_bytes: state.config.drive_quota_bytes,
+        limit_bytes: used_bytes.saturating_add(crate::capacity::available(state).await?),
     })
 }
 async fn record_audit(state: &Shared, identity: &Identity, action: &str, id: &str) {
@@ -363,25 +363,6 @@ async fn create(
         return Ok(Json(folder(&mut tx, &identity.account_id, &id).await?));
     }
     let all = folders(&mut tx, &identity.account_id).await?;
-    let total_folders: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM drive_folders WHERE account_id=?")
-            .bind(&identity.account_id)
-            .fetch_one(&mut *tx)
-            .await?;
-    if total_folders
-        >= i64::try_from(wire::MAX_FOLDERS)
-            .map_err(|_| ApiError::internal("invalid folder limit"))?
-    {
-        return Err(conflict("DRIVE_FOLDER_LIMIT"));
-    }
-    let receipts: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM drive_folder_requests WHERE account_id=?")
-            .bind(&identity.account_id)
-            .fetch_one(&mut *tx)
-            .await?;
-    if receipts >= wire::MAX_CREATE_REQUESTS {
-        return Err(conflict("DRIVE_REQUEST_LIMIT"));
-    }
     let nodes = topology(&all);
     if wire::ancestors(&nodes, parent)
         .map_err(topology_error)?

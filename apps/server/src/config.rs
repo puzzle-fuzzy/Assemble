@@ -16,9 +16,9 @@ pub const DATA_DIR: &str = "ASSEMBLE_DATA_DIR";
 pub const PUBLIC_ORIGIN: &str = "ASSEMBLE_PUBLIC_ORIGIN";
 /// 监听地址。默认只监听本机，由反向代理转发进来。
 pub const ADDR: &str = "ASSEMBLE_ADDR";
-/// 每个账户的云盘上限（字节）。
+/// 旧部署变量名，兼容忽略；不再按账户限制容量。
 pub const DRIVE_QUOTA_BYTES: &str = "ASSEMBLE_DRIVE_QUOTA_BYTES";
-/// 全站的内容总量上限（字节）：云盘与还没送达的发送一起算。
+/// 旧部署变量名，兼容忽略；全站容量来自真实磁盘。
 pub const STORAGE_BUDGET_BYTES: &str = "ASSEMBLE_STORAGE_BUDGET_BYTES";
 pub const STORAGE_WARN_PERCENT: &str = "ASSEMBLE_STORAGE_WARN_PERCENT";
 /// 反向代理写进来源地址的那个请求头（例如 `X-Real-IP`）。配置之后，按来源设的限额才生效。
@@ -36,8 +36,8 @@ pub const ADMIN_ASSETS_DIR: &str = "ASSEMBLE_ADMIN_ASSETS_DIR";
 pub const MEDIA_WEB_ASSETS_DIR: &str = "ASSEMBLE_MEDIA_WEB_ASSETS_DIR";
 pub const RELEASES_WEB_ASSETS_DIR: &str = "ASSEMBLE_RELEASES_WEB_ASSETS_DIR";
 pub const DEFAULT_ADDR: &str = "127.0.0.1:8787";
-pub const DEFAULT_DRIVE_QUOTA_BYTES: u64 = 2 * 1024 * 1024 * 1024;
-pub const DEFAULT_STORAGE_BUDGET_BYTES: u64 = 10 * 1024 * 1024 * 1024;
+pub const DEFAULT_DRIVE_QUOTA_BYTES: u64 = 0;
+pub const DEFAULT_STORAGE_BUDGET_BYTES: u64 = 0;
 pub const DEFAULT_SEND_TTL: Duration = Duration::from_hours(24);
 pub const DEFAULT_SEND_HISTORY: Duration = Duration::from_hours(24 * 30);
 pub const DEFAULT_WEB_SESSION_TTL: Duration = Duration::from_hours(12);
@@ -55,6 +55,8 @@ pub struct Config {
     pub drive_quota_bytes: u64,
     pub storage_budget_bytes: u64,
     pub storage_warn_percent: u8,
+    #[cfg(test)]
+    pub(crate) disk_available_for_test: Option<u64>,
     pub send_ttl: Duration,
     pub send_history: Duration,
     pub web_session_ttl: Duration,
@@ -162,18 +164,9 @@ impl Config {
         .ok_or(ConfigError::Missing {
             variable: PUBLIC_ORIGIN,
         })?;
-        let drive_quota_bytes = optional(
-            DRIVE_QUOTA_BYTES,
-            get(DRIVE_QUOTA_BYTES),
-            whole(1, u64::MAX),
-        )?
-        .unwrap_or(DEFAULT_DRIVE_QUOTA_BYTES);
-        let storage_budget_bytes = optional(
-            STORAGE_BUDGET_BYTES,
-            get(STORAGE_BUDGET_BYTES),
-            whole(1, u64::MAX),
-        )?
-        .unwrap_or(DEFAULT_STORAGE_BUDGET_BYTES);
+        // 旧部署变量兼容保留，但不再解析为容量政策；准入只看物理磁盘。
+        let drive_quota_bytes = 0;
+        let storage_budget_bytes = 0;
         let send_ttl =
             optional(SEND_TTL_HOURS, get(SEND_TTL_HOURS), hours)?.unwrap_or(DEFAULT_SEND_TTL);
         let send_history = optional(SEND_HISTORY_DAYS, get(SEND_HISTORY_DAYS), |value| {
@@ -189,6 +182,8 @@ impl Config {
             public_origin,
             drive_quota_bytes,
             storage_budget_bytes,
+            #[cfg(test)]
+            disk_available_for_test: None,
             storage_warn_percent: optional(
                 STORAGE_WARN_PERCENT,
                 get(STORAGE_WARN_PERCENT),
@@ -234,6 +229,8 @@ impl Config {
             public_origin: ServerOrigin::development(),
             drive_quota_bytes: DEFAULT_DRIVE_QUOTA_BYTES,
             storage_budget_bytes: DEFAULT_STORAGE_BUDGET_BYTES,
+            #[cfg(test)]
+            disk_available_for_test: None,
             storage_warn_percent: 80,
             send_ttl: DEFAULT_SEND_TTL,
             send_history: DEFAULT_SEND_HISTORY,
@@ -361,7 +358,7 @@ mod tests {
         assert!(config.smtp.is_none());
         assert!(config.github.is_none());
         assert!(config.super_admin_email.is_none());
-        assert_eq!(DEFAULT_DRIVE_QUOTA_BYTES, 2 * 1024 * 1024 * 1024);
+        assert_eq!(DEFAULT_DRIVE_QUOTA_BYTES, 0);
 
         assert_eq!(
             Config::from_lookup(|_| None).unwrap_err(),
@@ -395,7 +392,7 @@ mod tests {
         ]))
         .unwrap();
         assert_eq!(config.addr.to_string(), "0.0.0.0:9000");
-        assert_eq!(config.drive_quota_bytes, 1000);
+        assert_eq!(config.drive_quota_bytes, 0);
         assert_eq!(config.storage_warn_percent, 85);
         assert_eq!(config.send_ttl, Duration::from_secs(6 * 60 * 60));
         assert_eq!(config.send_history, Duration::from_secs(7 * 24 * 60 * 60));
@@ -410,8 +407,6 @@ mod tests {
             (ADDR, "localhost:8787"),
             (PUBLIC_ORIGIN, "http://assemble.example"),
             (PUBLIC_ORIGIN, "https://user:pass@assemble.example"),
-            (DRIVE_QUOTA_BYTES, "2 GB"),
-            (DRIVE_QUOTA_BYTES, "0"),
             (STORAGE_WARN_PERCENT, "0"),
             (STORAGE_WARN_PERCENT, "101"),
             (STORAGE_WARN_PERCENT, "NaN"),

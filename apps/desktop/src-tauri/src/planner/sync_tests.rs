@@ -22,6 +22,7 @@ fn at(offset: i64) -> Timestamp {
 
 fn listing(title: &str) -> Planner {
     Planner {
+        revision: assemble_protocol::agenda::Revision::ZERO,
         navigation: Vec::new(),
         schedules: Vec::new(),
         reminders: Vec::new(),
@@ -259,6 +260,7 @@ async fn a_delayed_unversioned_event_cannot_resurrect_deleted_content_or_claim_s
     let state = shell();
     let session = state.planner_session().unwrap();
     let empty = Planner {
+        revision: assemble_protocol::agenda::Revision::ZERO,
         navigation: Vec::new(),
         schedules: Vec::new(),
         reminders: Vec::new(),

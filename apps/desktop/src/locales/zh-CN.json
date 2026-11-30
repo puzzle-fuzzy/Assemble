@@ -4,8 +4,8 @@
   "mediaLibraryScope": "影视片库范围",
   "sharedMediaLibrary": "共享片库",
   "privateMediaLibrary": "我的片库",
-  "signInForPrivateLibrary": "登录后管理私人片库",
-  "privateLibraryDescription": "你的想看、在看和已看记录只对本人可见。",
+  "signInForPrivateLibrary": "登录后维护共享片库",
+  "privateLibraryDescription": "所有账户共用片库，可添加影片并维护想看、在看和已看状态。",
   "browserSignInTimedOutPleaseTryAgain": "等待浏览器登录超时，请重试。",
   "actionNotifications": "操作提示",
   "signInToAssemble": "登录 Assemble",
@@ -59,7 +59,7 @@
   "retry": "重发",
   "transferProgressFor": "{{value0}}的传输进度",
   "uploaded": "{{value0}}上传完成",
-  "usedSpaceTotalCapacity": "已用空间 / 总容量",
+  "usedSpaceTotalCapacity": "已用空间与服务器实际可用空间",
   "loadingCloudDriveEllipsis": "正在读取云盘…",
   "searchCloudDrive": "搜索云盘",
   "preparing": "正在准备",
@@ -143,5 +143,7 @@
   "pauseUploadFor": "暂停传输 {{name}}",
   "resumeUploadFor": "继续传输 {{name}}",
   "cancelUploadFor": "取消传输 {{name}}",
-  "relocateTransferFor": "重新选择原文件 {{name}}"
+  "relocateTransferFor": "重新选择原文件 {{name}}",
+  "usedSpace": "已用",
+  "serverAvailableSpace": "服务器可用"
 }

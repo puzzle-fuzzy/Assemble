@@ -1,4 +1,4 @@
-//! 共享与私人片库的线上契约；可空字段显式序列化，避免隐私投影产生两种形状。
+//! 统一共享片库的线上契约；私人范围与发布字段只保留旧客户端输入兼容。
 
 use serde::{Deserialize, Serialize};
 
@@ -69,7 +69,7 @@ pub struct MediaCast {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MediaContent {
-    /// 私人记录默认不公开；共享记录保持既有公开行为。
+    /// 兼容旧输入；当前服务端所有影视写入均固定公开。
     #[serde(default)]
     pub published: bool,
     pub media_type: MediaType,

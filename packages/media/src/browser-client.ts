@@ -130,7 +130,8 @@ export function createBrowserMediaClient(
       : options?.readMode === "public"
         ? "/v1/media/public"
         : `/v1/media/${scope}`;
-  const write = scope === "shared" ? "/v1/admin/media" : read;
+  const write =
+    options?.readMode === "admin" ? "/v1/admin/media" : "/v1/media/shared";
   return {
     scope,
     capabilities: (signal) =>

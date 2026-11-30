@@ -268,9 +268,19 @@ function isNotificationView(value: unknown): value is NotificationView {
   );
 }
 
+export function isPlannerRevision(value: unknown): value is string {
+  const max = "9223372036854775807";
+  return (
+    typeof value === "string" &&
+    /^(?:0|[1-9]\d{0,18})/.exec(value)?.[0] === value &&
+    (value.length < max.length || value <= max)
+  );
+}
+
 function isPlannerView(value: unknown): value is PlannerView {
   return (
     isRecord(value) &&
+    isPlannerRevision(value.revision) &&
     (value.navigation === undefined ||
       (Array.isArray(value.navigation) &&
         value.navigation.every(

@@ -34,6 +34,7 @@ futures-core.workspace = true
 futures-util.workspace = true
 fs4.workspace = true
 getrandom.workspace = true
+hmac.workspace = true
 image.workspace = true
 email_address = "0.2.10"
 # 桌面端更新包的签名核对：和 Tauri 更新插件用的是同一个实现。
@@ -72,6 +73,7 @@ assemble-device.workspace = true
 futures-util.workspace = true
 reqwest = { workspace = true, features = ["cookies", "form"] }
 tempfile.workspace = true
+tokio = { workspace = true, features = ["io-std"] }
 
 [lints]
 workspace = true

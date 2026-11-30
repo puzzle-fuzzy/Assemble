@@ -834,7 +834,7 @@ describe("云盘", () => {
     const view = await renderApp(source, "云盘");
     await settle();
     const page = text(view.host);
-    expect(page).toContain("1.5 MB / 2.0 GB");
+    expect(page).toContain("已用: 1.5 MB · 服务器可用: 2.0 GB");
     expect(
       card(view.host, "云盘").querySelector('[role="progressbar"]'),
     ).toBeNull();
@@ -933,7 +933,7 @@ describe("云盘", () => {
     expect(page).toContain("等待上传");
     expect(page).toContain("正在上传到云盘 60%");
     expect(page).toContain("已存到云盘");
-    expect(page).toContain("没能存进云盘：云盘空间不够。");
+    expect(page).toContain("没能存进云盘：服务器实际磁盘空间不足。");
     expect(page).toContain("取回失败：云盘里已经没有这个文件了。");
     expect(page).toContain("已取回");
     const completed = view.host.querySelector<HTMLElement>(
@@ -960,7 +960,7 @@ describe("云盘", () => {
     const view = await renderApp(source, "云盘");
     await settle();
     expect(text(view.host)).toContain("云盘里还没有文件。");
-    expect(text(view.host)).toContain("0 B / 2.0 GB");
+    expect(text(view.host)).toContain("已用: 0 B · 服务器可用: 2.0 GB");
   });
 });
 

@@ -159,7 +159,7 @@ impl Catalog {
         let mut item = details.candidate;
         if let Some(source) = details.poster {
             let bytes = state.media.providers.image(&source).await?;
-            item.poster = Some(super::assets::store(&state.pool, "catalog", bytes, true).await?);
+            item.poster = Some(super::assets::store(state, "catalog", bytes, true).await?);
         }
         self.remember(key, PureCatalog::Candidate(item.clone()))
             .await?;
@@ -244,7 +244,7 @@ async fn store_source_image(
     source: &super::providers::SourceImage,
 ) -> Result<assemble_protocol::media::MediaImage, ApiError> {
     let bytes = state.media.providers.image(source).await?;
-    super::assets::store(&state.pool, "catalog", bytes, true).await
+    super::assets::store(state, "catalog", bytes, true).await
 }
 fn limited() -> ApiError {
     ApiError::new(

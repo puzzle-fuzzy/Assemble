@@ -1,6 +1,5 @@
 import { Alert, AlertDescription } from "@assemble/ui/alert";
 import { Button } from "@assemble/ui/button";
-import { Checkbox } from "@assemble/ui/checkbox";
 import { DatePicker } from "@assemble/ui/date-picker";
 import {
   Dialog,
@@ -41,7 +40,7 @@ import { MediaError } from "./feedback";
 
 export function entryContent(entry?: MediaEntry): MediaContent {
   return {
-    published: entry?.published ?? false,
+    published: true,
     mediaType: entry?.mediaType ?? "movie",
     title: entry?.title ?? "",
     originalTitle: entry?.originalTitle ?? "",
@@ -80,7 +79,6 @@ export function MediaEditor({
   onClose,
   onSaved,
   onAccessFailure,
-  viewerAccountId,
 }: {
   client: MediaClient;
   entry?: MediaEntry;
@@ -105,10 +103,6 @@ export function MediaEditor({
     setInvalid(false);
   };
   const conflict = mediaErrorCode(task.error) === "VERSION_CONFLICT";
-  const ownerCanPublish = base
-    ? Boolean(viewerAccountId && base.owner?.id === viewerAccountId)
-    : client.scope === "private";
-  const publicationLocked = !ownerCanPublish && !base?.published;
   const fields = [
     ["title", "text"],
     ["originalTitle", "text"],
@@ -138,9 +132,7 @@ export function MediaEditor({
           <DialogTitle>
             {t(base ? "entry.editTitle" : "entry.createTitle")}
           </DialogTitle>
-          <DialogDescription>
-            {t(`scope.${base?.scope ?? client.scope}Hint`)}
-          </DialogDescription>
+          <DialogDescription>{t("scope.sharedHint")}</DialogDescription>
         </DialogHeader>
         <form
           className="flex flex-col gap-5"
@@ -292,31 +284,6 @@ export function MediaEditor({
               />
               <FieldDescription>{t("entry.genresHint")}</FieldDescription>
             </Field>
-            {(base?.scope ?? client.scope) === "private" && (
-              <Field>
-                <Field orientation="horizontal">
-                  <Checkbox
-                    id={`${prefix}-published`}
-                    checked={content.published}
-                    disabled={task.pending || publicationLocked}
-                    onCheckedChange={(checked) =>
-                      !publicationLocked && set("published", checked === true)
-                    }
-                    aria-describedby={`${prefix}-published-hint`}
-                  />
-                  <FieldLabel htmlFor={`${prefix}-published`}>
-                    {t("publication.publish")}
-                  </FieldLabel>
-                </Field>
-                <FieldDescription id={`${prefix}-published-hint`}>
-                  {t(
-                    publicationLocked
-                      ? "publication.ownerOnly"
-                      : "publication.hint",
-                  )}
-                </FieldDescription>
-              </Field>
-            )}
             {areas.map((key) => (
               <Field key={key}>
                 <FieldLabel htmlFor={`${prefix}-${key}`}>

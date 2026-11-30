@@ -143,15 +143,6 @@ pub(super) async fn create(
         drop(tx);
         return get(pool, Some(principal), &id).await;
     }
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM media_collections")
-        .fetch_one(&mut *tx)
-        .await?;
-    if count >= 1000 {
-        return Err(ApiError::conflict(
-            "QUOTA_EXCEEDED",
-            "collection quota exceeded",
-        ));
-    }
     let id = super::id()?;
     let now = super::now();
     sqlx::query("INSERT INTO media_collections(id,version,title,description,created_at,updated_at) VALUES(?,1,?,?,?,?)").bind(&id).bind(&input.title).bind(&input.description).bind(now).bind(now).execute(&mut *tx).await?;

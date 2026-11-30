@@ -18,12 +18,19 @@ function size(value: number, unit: string, decimals = 0): string {
   });
 }
 
-/** 文件大小怎么显示。单文件不超过 100 MB，所以最大到 MB 就够了。 */
+/** 大文件按实际量级显示，文件容量不再固定限制为 100 MB。 */
 export function formatSize(bytes: number): string {
   const kilobytes = bytes / 1024;
   if (kilobytes < 1) return size(bytes, "B");
   if (kilobytes < 1024) return size(kilobytes, "KB", kilobytes < 10 ? 1 : 0);
-  return size(kilobytes / 1024, "MB", 1);
+  const units = ["MB", "GB", "TB", "PB"];
+  let value = kilobytes / 1024;
+  let index = 0;
+  while (value >= 1024 && index < units.length - 1) {
+    value /= 1024;
+    index += 1;
+  }
+  return size(value, units[index] ?? "PB", 1);
 }
 
 /** 空间怎么显示：云盘的容量以 GB 计。 */

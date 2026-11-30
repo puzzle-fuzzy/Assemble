@@ -1,9 +1,9 @@
 {
   "scope": {
     "shared": "Shared library",
-    "private": "My library",
-    "sharedHint": "Administrators maintain shared entries. Everyone can browse them.",
-    "privateHint": "Private by default. Publish individual entries to share them."
+    "private": "Shared library",
+    "sharedHint": "All accounts maintain the same titles and watch status. Library content is public.",
+    "privateHint": "All accounts maintain the same titles and watch status. Library content is public."
   },
   "type": {
     "all": "All types",
@@ -75,7 +75,7 @@
     "watchedAt": "Date watched",
     "review": "Review",
     "notes": "Notes",
-    "notesHint": "Notes are visible only to the owner and administrators, never on public pages.",
+    "notesHint": "Work notes are shared with signed-in accounts and omitted for anonymous visitors.",
     "magnet": "Magnet link",
     "copyMagnet": "Copy magnet link",
     "copied": "Copied",
@@ -165,7 +165,7 @@
     "MEDIA_JOB_CANCELLED": "The task was cancelled. You can import again.",
     "MEDIA_JOB_INTERRUPTED": "A server restart interrupted the task. Import again.",
     "CSRF_REJECTED": "Page verification expired. Reload the page and try again.",
-    "QUOTA_EXCEEDED": "Media image storage is full. Contact an administrator.",
+    "QUOTA_EXCEEDED": "The server disk does not have enough free space. Remove unused content and retry.",
     "INVALID_REQUEST": "Check your input and try again.",
     "INVALID_INPUT": "Check your input and try again.",
     "VERSION_CONFLICT": "This data changed. Reload it and try again.",
@@ -177,7 +177,8 @@
     "SOURCE_BLOCKED": "The catalog restricted access. Use another catalog or try again later.",
     "MEDIA_ALREADY_EXISTS": "This work is already in this library.",
     "INVALID_MEDIA_CONTENT": "Check the entry and try again.",
-    "generic": "The operation could not be completed. Please try again."
+    "generic": "The operation could not be completed. Please try again.",
+    "STORAGE_FULL": "The server disk does not have enough free space. Remove unused content and retry."
   },
   "collections": {
     "title": "Collections",
@@ -213,7 +214,7 @@
     "count": "{{count}} works"
   },
   "publication": {
-    "allLibraries": "All libraries",
+    "allLibraries": "Shared library",
     "userLibraries": "User libraries",
     "owner": "Owner",
     "visibility": "Visibility",
@@ -222,7 +223,7 @@
     "publish": "Publish this entry",
     "ownerOnly": "Only the owner can publish this entry.",
     "hint": "Publishes metadata, images and review. Notes stay private; magnets require sign-in. Uncheck and save to withdraw.",
-    "search": "Title, user name or account ID",
+    "search": "Title",
     "browseAll": "Browse all public entries"
   }
 }

@@ -1931,7 +1931,7 @@ pub async fn media_create(app: AppHandle, input: MediaCreate) -> Result<MediaEnt
         state
             .client
             .media_create(
-                MediaScope::Private,
+                MediaScope::Shared,
                 &input,
                 &RequestOptions::new(&call.cancel),
             )
@@ -1951,7 +1951,7 @@ pub async fn media_update(
         state
             .client
             .media_update(
-                MediaScope::Private,
+                MediaScope::Shared,
                 &id,
                 &input,
                 &RequestOptions::new(&call.cancel),
@@ -1968,7 +1968,7 @@ pub async fn media_remove(app: AppHandle, id: String, version: u64) -> Result<()
         state
             .client
             .media_remove(
-                MediaScope::Private,
+                MediaScope::Shared,
                 &id,
                 version,
                 &RequestOptions::new(&call.cancel),
@@ -2041,7 +2041,7 @@ pub async fn media_import(app: AppHandle, input: MediaImport) -> Result<MediaJob
         state
             .client
             .media_import(
-                MediaScope::Private,
+                MediaScope::Shared,
                 &input,
                 &RequestOptions::new(&call.cancel),
             )
@@ -2056,7 +2056,7 @@ pub async fn media_job(app: AppHandle, id: String) -> Result<MediaJob, CommandEr
         &state,
         state
             .client
-            .media_job(MediaScope::Private, &id, &RequestOptions::new(&call.cancel))
+            .media_job(MediaScope::Shared, &id, &RequestOptions::new(&call.cancel))
             .await,
     )
 }
@@ -2089,7 +2089,7 @@ pub async fn media_sync_gallery(
         state
             .client
             .media_sync_gallery(
-                MediaScope::Private,
+                MediaScope::Shared,
                 &id,
                 &input,
                 &RequestOptions::new(&call.cancel),
@@ -2110,7 +2110,7 @@ pub async fn media_select_poster(
         state
             .client
             .media_select_poster(
-                MediaScope::Private,
+                MediaScope::Shared,
                 &id,
                 &input,
                 &RequestOptions::new(&call.cancel),

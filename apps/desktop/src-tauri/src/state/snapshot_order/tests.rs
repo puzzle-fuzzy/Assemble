@@ -159,6 +159,7 @@ fn a_delayed_publisher_recaptures_logged_out_state_and_cannot_mutate_inbox_as_th
     std::thread::scope(|threads| {
         let old = threads.spawn(|| {
             state.set_planner(Some(Planner {
+                revision: assemble_protocol::agenda::Revision::ZERO,
                 navigation: Vec::new(),
                 schedules: Vec::new(),
                 reminders: Vec::new(),

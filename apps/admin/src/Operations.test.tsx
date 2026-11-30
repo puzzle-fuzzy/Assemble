@@ -41,7 +41,7 @@ const storage: AdminStorage = {
   contentBytes: 800,
   budgetBytes: 1000,
   databaseBytes: 4096,
-  diskAvailableBytes: 1024,
+  diskAvailableBytes: 200,
   warningPercent: 80,
   budgetWarning: true,
   diskWarning: true,
@@ -236,7 +236,7 @@ test("无法测量的存储值保持未知，不伪装为零字节", async () =>
       storage={{ ...storage, databaseBytes: null, diskAvailableBytes: null }}
     />,
   );
-  expect(host.textContent?.match(/Unavailable/g)).toHaveLength(6);
+  expect(host.textContent?.match(/Unavailable/g)).toHaveLength(7);
   expect(host.textContent).not.toContain("NaN");
   expect(
     [...host.querySelectorAll("dd")].map((value) => value.textContent),
