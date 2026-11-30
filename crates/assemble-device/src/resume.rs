@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 pub const CHUNK_BYTES: u64 = 1024 * 1024;
-const MAX_BYTES: u64 = 100_000_000;
+const MAX_BYTES: u64 = assemble_protocol::primitives::MAX_FILE_SIZE;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

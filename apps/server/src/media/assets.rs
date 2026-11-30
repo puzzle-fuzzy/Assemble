@@ -96,7 +96,7 @@ pub(super) fn prepare(bytes: Vec<u8>) -> Result<Prepared, ApiError> {
     })
 }
 pub async fn store(
-    pool: &SqlitePool,
+    state: &Shared,
     owner_key: &str,
     bytes: Vec<u8>,
     public_catalog: bool,
@@ -108,7 +108,7 @@ pub async fn store(
     let prepared = tokio::task::spawn_blocking(move || prepare(bytes))
         .await
         .map_err(|_| ApiError::internal("image worker failed"))??;
-    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
     let existing: Option<String> =
         sqlx::query_scalar("SELECT id FROM media_assets WHERE owner_key = ? AND sha256 = ?")
             .bind(owner_key)
@@ -118,20 +118,17 @@ pub async fn store(
     let asset_id = if let Some(id) = existing {
         id
     } else {
-        let used:i64=sqlx::query_scalar("SELECT coalesce(sum(v.size),0) FROM media_asset_variants v JOIN media_assets a ON a.id = v.asset_id WHERE a.owner_key = ?").bind(owner_key).fetch_one(&mut *tx).await?;
-        let total: i64 =
-            sqlx::query_scalar("SELECT coalesce(sum(size),0) FROM media_asset_variants")
-                .fetch_one(&mut *tx)
-                .await?;
-        let added: usize = prepared.variants.iter().map(|v| v.bytes.len()).sum();
-        if u64::try_from(used).map_err(|_| image_error())? + added as u64 > 512 * 1024 * 1024
-            || u64::try_from(total).map_err(|_| image_error())? + added as u64
-                > 2 * 1024 * 1024 * 1024
+        // 图片存在 SQLite BLOB 中；写入和 WAL 共存仍与其他任务共享物理空间承诺。
+        let added = prepared.variants.iter().try_fold(0_u64, |sum, variant| {
+            sum.checked_add(u64::try_from(variant.bytes.len()).map_err(|_| image_error())?)
+                .ok_or_else(image_error)
+        })?;
+        let wanted = crate::capacity::peak(state, added, 2).await?;
+        if !crate::capacity::measure(&mut tx, state, "")
+            .await?
+            .fits(wanted)
         {
-            return Err(ApiError::conflict(
-                "QUOTA_EXCEEDED",
-                "media image quota exceeded",
-            ));
+            return Err(crate::uploads::capacity::full());
         }
         let id = super::id()?;
         sqlx::query("INSERT INTO media_assets(id,owner_key,sha256,width,height,content_type,created_at) VALUES(?,?,?,?,?,?,?)").bind(&id).bind(owner_key).bind(&prepared.sha).bind(i64::from(prepared.width)).bind(i64::from(prepared.height)).bind(&prepared.mime).bind(super::now()).execute(&mut *tx).await?;

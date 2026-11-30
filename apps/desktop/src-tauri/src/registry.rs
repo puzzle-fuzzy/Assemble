@@ -689,7 +689,9 @@ impl Default for Registry {
 
 fn valid_recovery(record: &TransferRecord) -> bool {
     use assemble_protocol::primitives::is_sha256_hex;
-    if record.view.size > 100_000_000 || record.view.target != TransferTarget::Drive {
+    if record.view.size > assemble_protocol::primitives::MAX_FILE_SIZE
+        || record.view.target != TransferTarget::Drive
+    {
         return false;
     }
     match &record.origin {

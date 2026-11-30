@@ -14,6 +14,7 @@ pub mod admin_assets;
 pub mod audit;
 pub mod auth;
 pub mod blobs;
+mod capacity;
 pub mod config;
 pub mod db;
 pub mod desktop_login;
@@ -192,12 +193,10 @@ pub async fn config_report(config: &Config, pool: &SqlitePool) -> Result<String,
         value.map_or_else(|| "暂不可用".to_owned(), |bytes| format!("{bytes} 字节"))
     };
     Ok(format!(
-        "配置可用。\n  监听地址：{}\n  数据目录：{}\n  对外地址：{}\n  云盘上限：{} 字节\n  全站内容总量上限：{} 字节\n  账户数：{}（其中停用 {}）\n  网页注册：{registration}\n  SMTP：{smtp}\n  GitHub：{github}\n  请求来源：{source}\n  文件内容已用：{} 字节\n  数据库（含日志）：{}\n  磁盘可用：{}\n  存储预警线：{}%\n  存储预警：{}",
+        "配置可用。\n  监听地址：{}\n  数据目录：{}\n  对外地址：{}\n  容量策略：不设账户配额或人为总量上限，以实际磁盘为准\n  账户数：{}（其中停用 {}）\n  网页注册：{registration}\n  SMTP：{smtp}\n  GitHub：{github}\n  请求来源：{source}\n  文件内容已用：{} 字节\n  数据库（含日志）：{}\n  磁盘可用：{}\n  存储预警线：{}%\n  存储预警：{}",
         config.addr,
         config.data_dir.display(),
         config.public_origin,
-        config.drive_quota_bytes,
-        config.storage_budget_bytes,
         accounts,
         stopped,
         storage.content_bytes,
@@ -367,13 +366,7 @@ mod tests {
         assert!(report.contains("数据库（含日志）："), "{report}");
         assert!(report.contains("磁盘可用："), "{report}");
         assert!(report.contains("存储预警线：80%"), "{report}");
-        assert!(
-            report.contains(&format!(
-                "全站内容总量上限：{} 字节",
-                config::DEFAULT_STORAGE_BUDGET_BYTES
-            )),
-            "{report}"
-        );
+        assert!(report.contains("不设账户配额或人为总量上限"), "{report}");
         assert!(
             report.contains("请求来源：未配置，按来源的限额不生效"),
             "{report}"
@@ -382,7 +375,7 @@ mod tests {
         config.client_ip_header = Some(axum::http::HeaderName::from_static("x-real-ip"));
         config.storage_budget_bytes = 1234;
         let report = config_report(&config, &pool).await.unwrap();
-        assert!(report.contains("全站内容总量上限：1234 字节"), "{report}");
+        assert!(report.contains("不设账户配额或人为总量上限"), "{report}");
         assert!(
             report.contains("请求来源：按来源的限额读 x-real-ip 头"),
             "{report}"

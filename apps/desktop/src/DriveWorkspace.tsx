@@ -212,7 +212,12 @@ function DriveFilesAndTrash({
               initialParentId={initialParent.id}
               renderCapacity={(data) => (
                 <p className="text-sm text-muted-foreground">
-                  {formatSpace(data.usedBytes)} / {formatSpace(data.limitBytes)}
+                  {t("capacity", {
+                    used: formatSpace(data.usedBytes),
+                    available: formatSpace(
+                      Math.max(0, data.limitBytes - data.usedBytes),
+                    ),
+                  })}
                 </p>
               )}
               source={filesSource}

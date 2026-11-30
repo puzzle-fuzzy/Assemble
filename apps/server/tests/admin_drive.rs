@@ -138,10 +138,7 @@ async fn all_accounts_are_listed_with_stable_pages_and_only_verified_public_meta
     );
     assert!(storage.database_bytes.is_some_and(|bytes| bytes > 0));
     assert!(storage.disk_available_bytes.is_some_and(|bytes| bytes > 0));
-    assert_eq!(
-        storage.budget_bytes,
-        f.server.state.config.storage_budget_bytes
-    );
+    assert!(storage.budget_bytes > storage.content_bytes);
     f.server.stop().await;
 }
 

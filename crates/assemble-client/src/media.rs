@@ -24,18 +24,8 @@ fn segment(value: &str) -> Result<&str, ClientError> {
         Err(ClientError::InvalidRequest)
     }
 }
-fn scope(scope: MediaScope) -> &'static str {
-    match scope {
-        MediaScope::Shared => "shared",
-        MediaScope::Private => "private",
-    }
-}
-fn base(scope: MediaScope, write: bool) -> String {
-    if write && scope == MediaScope::Shared {
-        "/v1/admin/media".into()
-    } else {
-        format!("/v1/media/{}", self::scope(scope))
-    }
+fn base(_scope: MediaScope, _write: bool) -> String {
+    "/v1/media/shared".into()
 }
 fn payload(value: &impl Serialize) -> Result<serde_json::Value, ClientError> {
     serde_json::to_value(value).map_err(|_| ClientError::InvalidRequest)
@@ -458,17 +448,17 @@ mod tests {
     use axum::{Router, routing::get};
     use tokio_util::sync::CancellationToken;
     #[tokio::test]
-    async fn owner_filters_and_publication_content_cross_the_typed_client() {
+    async fn legacy_scopes_use_shared_routes_and_keep_typed_queries_and_versions() {
         let sample: serde_json::Value = serde_json::from_str(include_str!(
             "../../../packages/media/contract/snapshots.json"
         ))
         .unwrap();
-        let entry: MediaEntry = serde_json::from_value(sample["entries"][1].clone()).unwrap();
+        let entry: MediaEntry = serde_json::from_value(sample["entries"][0].clone()).unwrap();
         let listed = entry.clone();
         let updated = entry.clone();
         let app = Router::new()
             .route(
-                "/v1/media/private/entries",
+                "/v1/media/shared/entries",
                 get(
                     move |axum::extract::Query(query): axum::extract::Query<MediaQuery>| {
                         let entry = listed.clone();
@@ -493,7 +483,7 @@ mod tests {
                 ),
             )
             .route(
-                "/v1/media/private/entries/entry-private",
+                "/v1/media/shared/entries/entry-shared",
                 axum::routing::put(move |axum::Json(input): axum::Json<MediaUpdate>| {
                     let mut entry = updated.clone();
                     async move {

@@ -2,6 +2,7 @@ import { registerTranslations, useTranslation } from "@assemble/display";
 
 registerTranslations("driveTree", {
   "zh-CN": {
+    capacity: "已用 {{used}} · 服务器可用 {{available}}",
     root: "云盘",
     newFolder: "新建文件夹",
     folderName: "文件夹名称",
@@ -48,6 +49,7 @@ registerTranslations("driveTree", {
     updated: "操作已完成",
   },
   en: {
+    capacity: "Used {{used}} · Server available {{available}}",
     root: "Cloud drive",
     newFolder: "New folder",
     folderName: "Folder name",

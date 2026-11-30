@@ -117,7 +117,7 @@ describe("云盘上传进度", () => {
     );
     const view = await renderApp(source, "云盘");
     const page = card(view.host, "云盘");
-    expect(text(page)).toContain("没能存进云盘：云盘空间不够。");
+    expect(text(page)).toContain("没能存进云盘：服务器实际磁盘空间不足。");
     await click(button(page, "重发"));
     expect(source.calls).toEqual(["retryTransfer:upload-1"]);
     await act(async () =>
@@ -150,7 +150,7 @@ describe("云盘上传进度", () => {
     expect(page.querySelector('[role="status"]')?.textContent).toBe(
       "会议录像.mp4上传完成",
     );
-    expect(text(page)).toContain("60.0 MB / 2.0 GB");
+    expect(text(page)).toContain("已用: 60.0 MB · 服务器可用: 1.9 GB");
     expect(button(page, "取回")).toBeDefined();
     expect(document.activeElement).toBe(trigger ?? null);
   });

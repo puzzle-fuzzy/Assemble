@@ -7,6 +7,7 @@ publish.workspace = true
 description = "本机落盘的边界：接收目录、文件名收敛、同名加序号"
 
 [dependencies]
+assemble-protocol.workspace = true
 assemble-transfer.workspace = true
 getrandom.workspace = true
 serde.workspace = true
@@ -19,7 +20,6 @@ tokio-util.workspace = true
 winreg = "0.56"
 
 [dev-dependencies]
-assemble-protocol.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 

@@ -427,7 +427,8 @@ pub(crate) async fn refuse_upload(
 
     let mut stream = body.into_data_stream();
     let mut discarded = 0u64;
-    while discarded <= assemble_protocol::primitives::MAX_FILE_SIZE {
+    // 拒绝请求的排空工作量独立于合法文件容量，不能因大文件支持而无限吞正文。
+    while discarded <= 100_000_000 {
         let chunk = tokio::time::timeout(crate::blobs::UPLOAD_STALL, stream.next()).await;
         match chunk {
             Ok(Some(Ok(bytes))) => discarded += bytes.len() as u64,

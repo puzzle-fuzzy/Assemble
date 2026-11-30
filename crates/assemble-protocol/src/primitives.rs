@@ -7,8 +7,8 @@ use std::time::Duration;
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-/// 单个文件的大小上限（含）：100,000,000 字节。
-pub const MAX_FILE_SIZE: u64 = 100_000_000;
+/// 分片索引及跨端整数可准确表示的边界，不是产品容量配额。
+pub const MAX_FILE_SIZE: u64 = (u32::MAX as u64) * 2 * 1024 * 1024;
 
 /// 资源、设备与发送的标识：1 到 200 个 `A-Z a-z 0-9 _ . -` 字符。
 pub fn is_valid_id(value: &str) -> bool {

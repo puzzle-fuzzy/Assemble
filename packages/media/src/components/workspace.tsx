@@ -207,14 +207,7 @@ function WorkspaceContent({
       },
     );
   }, [client, query, revision, listTask.run, detailTask.cancel]);
-  const allowed =
-    canEdit &&
-    Boolean(
-      capabilities &&
-        (client.scope === "shared"
-          ? capabilities.canMaintainShared
-          : capabilities.canMaintainPrivate),
-    );
+  const allowed = canEdit && Boolean(capabilities?.canMaintainShared);
   function saved(entry: MediaEntry) {
     if (presentation === "management") setDetailsOpen(false);
     setSelected(entry);
@@ -385,56 +378,6 @@ function WorkspaceContent({
     },
     ...(presentation === "management"
       ? [
-          {
-            id: "owner",
-            label: t("publication.owner"),
-            header: (
-              <DataTableColumnFilter
-                label={t("publication.owner")}
-                value={query.scope ?? "all"}
-                options={[
-                  { value: "all", label: t("publication.allLibraries") },
-                  { value: "shared", label: t("scope.shared") },
-                  { value: "private", label: t("publication.userLibraries") },
-                ]}
-                onValueChange={(value) => {
-                  if (
-                    value === "all" ||
-                    value === "shared" ||
-                    value === "private"
-                  )
-                    setQuery((previous) => ({
-                      ...previous,
-                      page: 1,
-                      scope: value === "all" ? undefined : value,
-                    }));
-                }}
-              />
-            ),
-            cell: (entry: MediaEntry) => (
-              <div className="flex flex-col gap-1">
-                <span>{entry.owner?.displayName ?? t("scope.shared")}</span>
-                {entry.owner && (
-                  <span className="break-all text-xs text-muted-foreground">
-                    {entry.owner.id}
-                  </span>
-                )}
-              </div>
-            ),
-          },
-          {
-            id: "publication",
-            label: t("publication.visibility"),
-            cell: (entry: MediaEntry) => (
-              <Badge variant="outline">
-                {t(
-                  entry.scope === "shared" || entry.published
-                    ? "publication.public"
-                    : "publication.private",
-                )}
-              </Badge>
-            ),
-          },
           {
             id: "updatedAt",
             label: t("common.updatedAt"),

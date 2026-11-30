@@ -151,8 +151,8 @@
       "tmdb": false,
       "douban": true
     },
-    "canMaintainShared": false,
-    "canMaintainPrivate": true
+    "canMaintainShared": true,
+    "canMaintainPrivate": false
   },
   "job": {
     "id": "job1",
@@ -247,7 +247,10 @@
   },
   "actorCredits": {
     "actor": {
-      "identity": { "provider": "tmdb", "externalId": "7" },
+      "identity": {
+        "provider": "tmdb",
+        "externalId": "7"
+      },
       "name": "演员",
       "photo": null
     },

@@ -10,7 +10,7 @@
   "loading": "Loading notifications",
   "error": "Notifications are temporarily unavailable. Reconnecting automatically.",
   "readError": "The read status could not be saved. Please retry.",
-  "storageBudget": "File storage has reached the warning threshold",
+  "storageBudget": "Disk usage reached the warning threshold",
   "storageFull": "The server file storage budget is full",
   "storageBudgetBody": "{{used}} / {{budget}} · Warning at {{percent}}%",
   "storageDisk": "Server disk space is low",

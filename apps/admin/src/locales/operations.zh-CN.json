@@ -32,9 +32,10 @@
     "unavailable": "暂不可用",
     "usage": "{{used}} / {{budget}}",
     "warningTitle": "存储空间需要关注",
-    "budgetWarning": "文件内容与上传预留已达到预警线（{{percent}}%）。",
+    "budgetWarning": "实际磁盘使用量已达到预警线（{{percent}}%）。",
     "diskWarning": "磁盘可用空间低于 2 GiB。",
     "uploadReserved": "传输缓存预留",
-    "uploadTemp": "上传暂存"
+    "uploadTemp": "上传暂存",
+    "diskUsage": "磁盘使用"
   }
 }

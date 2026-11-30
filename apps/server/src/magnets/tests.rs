@@ -641,13 +641,22 @@ async fn cancellation_fences_a_late_start_without_reserving_or_opening_bt() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn concurrent_starts_share_the_budget_and_cancel_releases_the_reservation() {
+async fn concurrent_starts_share_real_disk_commitments_and_cancel_releases_them() {
     let seed_dir = tempfile::tempdir().unwrap();
     let data = tempfile::tempdir().unwrap();
-    let (seed, torrent, payload, _) = seed(seed_dir.path()).await;
+    let (seed, torrent, _payload, _) = seed(seed_dir.path()).await;
     let mut config = crate::config::Config::development(data.path());
     config.addr = "127.0.0.1:0".parse().unwrap();
-    config.storage_budget_bytes = payload.len() as u64 * 2;
+    config.storage_budget_bytes = 1;
+    config.drive_quota_bytes = 1;
+    config.disk_available_for_test = Some(
+        assemble_download::hosted::Account::physical_reservation(
+            &torrent,
+            &[0],
+            fs4::allocation_granularity(data.path()).unwrap(),
+        )
+        .unwrap(),
+    );
     let pool = crate::db::open(data.path()).await.unwrap();
     let mut server = TestServer::start(config, pool).await.unwrap();
     let (alice, _, _) = user(&server, "alice").await;

@@ -40,15 +40,7 @@ function DriveCapacity({ storage }: { storage: AdminStorage }) {
   const language = i18n.resolvedLanguage || i18n.language;
   const format = (value: number | null) =>
     value === null ? t("drive.unavailable") : storageBytes(value, language);
-  const budgetRemaining = Math.max(
-    0,
-    storage.budgetBytes - storage.contentBytes,
-  );
-  // 只解释已报告的容量，不代替 Rust 的全站预算或单账户配额核验。
-  const available =
-    storage.diskAvailableBytes === null
-      ? null
-      : Math.min(budgetRemaining, storage.diskAvailableBytes);
+  const available = storage.diskAvailableBytes;
   return (
     <section aria-label={t("drive.capacity")} className="flex flex-col gap-3">
       <StorageWarnings storage={storage} />
@@ -61,7 +53,7 @@ function DriveCapacity({ storage }: { storage: AdminStorage }) {
           },
           {
             label: t("drive.contentUsage"),
-            value: `${format(storage.contentBytes)} / ${format(storage.budgetBytes)}`,
+            value: format(storage.contentBytes),
           },
           { label: t("drive.database"), value: format(storage.databaseBytes) },
           {

@@ -626,3 +626,32 @@ async fn public_tracker_connection_diagnostics() {
     }
     pool.shutdown().await;
 }
+
+#[tokio::test]
+async fn hosted_reservations_round_each_selected_file_and_include_publication() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(root.path().join("tiny.bin"), [1]).unwrap();
+    std::fs::write(root.path().join("next-block.bin"), vec![2; 4097]).unwrap();
+    std::fs::write(root.path().join("empty.bin"), []).unwrap();
+    let metadata = create_torrent(
+        root.path(),
+        CreateTorrentOptions::default(),
+        &librqbit::spawn_utils::BlockingSpawner::new(1),
+    )
+    .await
+    .unwrap()
+    .as_bytes()
+    .unwrap();
+    let (_, files, _) = engine::describe(&metadata).unwrap();
+    let ids: Vec<_> = files.iter().map(|file| file.id).collect();
+    assert_eq!(
+        hosted::Account::physical_reservation(&metadata, &ids, 4096).unwrap(),
+        2 * (4096 + 8192)
+    );
+    let tiny = files.iter().find(|file| file.size == 1).unwrap();
+    assert_eq!(
+        hosted::Account::physical_reservation(&metadata, &[tiny.id], 4096).unwrap(),
+        8192
+    );
+    assert!(hosted::Account::physical_reservation(&metadata, &ids, 0).is_err());
+}

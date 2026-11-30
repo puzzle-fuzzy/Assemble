@@ -204,14 +204,7 @@ test("云盘显示全站文件与真实容量，搜索分页、详情弹窗和�
     [...host.querySelectorAll('section[aria-label="服务器存储空间"] dd')].map(
       (value) => value.textContent,
     ),
-  ).toEqual([
-    "64 GiB",
-    "64 GiB",
-    "256 GiB / 1 TiB",
-    "2 GiB",
-    "暂不可用",
-    "暂不可用",
-  ]);
+  ).toEqual(["64 GiB", "64 GiB", "256 GiB", "2 GiB", "暂不可用", "暂不可用"]);
   expect(host.querySelector("time")?.getAttribute("datetime")).toBe(
     files[0].createdAt,
   );
@@ -404,12 +397,12 @@ test.each([401, 403])("预览权限失效立即收起账户数据：%s", async (
 });
 
 test.each([
-  { disk: 900 * GiB, content: 256 * GiB, expected: "768 GiB" },
+  { disk: 900 * GiB, content: 256 * GiB, expected: "900 GiB" },
   { disk: 0, content: 256 * GiB, expected: "0 B" },
-  { disk: 900 * GiB, content: 2048 * GiB, expected: "0 B" },
+  { disk: 900 * GiB, content: 2048 * GiB, expected: "900 GiB" },
   { disk: null, content: 256 * GiB, expected: "暂不可用" },
 ])(
-  "空间取预算和磁盘的较小值，不把未知容量伪装为零：%j",
+  "空间只按实际磁盘剩余展示，不再套用人为预算或账户用量：%j",
   async ({ disk, content, expected }) => {
     handle = (path) =>
       path === "/v1/admin/storage"

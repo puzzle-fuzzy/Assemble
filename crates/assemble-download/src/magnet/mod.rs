@@ -313,7 +313,7 @@ impl MagnetManager {
             .await
             .map_err(|_| DownloadError::Storage)?;
         let folder = files::directory(&folder).await?;
-        crate::space::ensure_room(&folder, size.saturating_mul(2))?;
+        self.ensure_room(&folder, size.saturating_mul(2))?;
         let id = random_id()?;
         let store = self
             .store
@@ -541,6 +541,13 @@ impl MagnetManager {
         }
         self.emit();
     }
+    fn ensure_room(&self, folder: &std::path::Path, wanted: u64) -> Result<()> {
+        let reserve = match self.options.space_policy {
+            engine::SpacePolicy::Hosted => 0,
+            engine::SpacePolicy::Local => crate::MIN_FREE_BYTES,
+        };
+        crate::space::ensure_room_with_reserve(folder, wanted, reserve)
+    }
     async fn run(
         &self,
         id: &str,
@@ -556,7 +563,7 @@ impl MagnetManager {
         tokio::fs::create_dir_all(&data)
             .await
             .map_err(|_| DownloadError::Storage)?;
-        crate::space::ensure_room(
+        self.ensure_room(
             &record.folder,
             record
                 .view
@@ -655,7 +662,7 @@ impl MagnetManager {
             self.update(id,phase,bytes,speed);
             if stats.finished {break;}
             if last_persist.elapsed()>=Duration::from_secs(2) {self.persist(&self.lock())?;last_persist=Instant::now();}
-            if last_persist.elapsed()>=Duration::from_secs(1) {crate::space::ensure_room(&record.folder,0)?;}
+            if last_persist.elapsed()>=Duration::from_secs(1) {self.ensure_room(&record.folder,0)?;}
             tokio::select! {()=cancel.cancelled()=>return Err(DownloadError::Cancelled),()=tokio::time::sleep(Duration::from_millis(250))=>{}}
         }
         Ok(())

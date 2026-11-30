@@ -583,7 +583,11 @@ fn refusal(error: &ClientError) -> Option<TransferFailure> {
         ClientError::Http {
             remote_code,
             status: 413,
-        } if remote_code.as_deref() == Some(codes::QUOTA_EXCEEDED) => {
+        } if matches!(
+            remote_code.as_deref(),
+            Some(codes::QUOTA_EXCEEDED | "STORAGE_FULL")
+        ) =>
+        {
             Some(TransferFailure::QuotaExceeded)
         }
         ClientError::TooLarge | ClientError::Http { status: 413, .. } => {

@@ -8,6 +8,10 @@ const FIXED = new Map(
 );
 
 const FILE_PATTERNS = [
+  {
+    suffix: "」大小超出协议可表示范围，发不出去。",
+    key: "notice.fileTooLarge",
+  },
   { suffix: "」超过 100 MB，发不出去。", key: "notice.fileTooLarge" },
   {
     suffix: "」读不出来，可能已被移走或没有权限。",

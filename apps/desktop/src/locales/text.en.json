@@ -104,7 +104,7 @@
         "sent": "The other device just went offline"
       },
       "tooLarge": {
-        "sent": "The file exceeds 100 MB"
+        "sent": "The file exceeds the protocol size range"
       },
       "fileUnreadable": {
         "sent": "The file cannot be read; it may have been moved or changed"
@@ -113,7 +113,7 @@
         "sent": "The server rejected this transfer; select the file again"
       },
       "quotaExceeded": {
-        "sent": "There is not enough cloud storage"
+        "sent": "The server disk has insufficient free space"
       },
       "vanished": {
         "received": "This file is no longer in the cloud drive"
@@ -146,14 +146,14 @@
     "INVALID_RESPONSE": "The server returned an invalid response. Try again later.",
     "INVALID_RECEIVE_FOLDER": "Received files cannot be saved to this folder. Choose another folder.",
     "NOT_SAVED": "This file has not been saved to this computer yet.",
-    "FILE_TOO_LARGE": "A file exceeds 100 MB and cannot be sent.",
+    "FILE_TOO_LARGE": "A file exceeds the protocol size range and cannot be sent.",
     "FILE_UNREADABLE": "A file cannot be read. It may have been moved, or you may not have permission.",
     "PANEL_UNAVAILABLE": "The send panel could not be opened. Try again.",
     "DEVICE_OFFLINE": "The other device just went offline. The file cannot be sent.",
     "NO_DRAFT": "There are no files ready to send. Select them again.",
     "NOT_RETRYABLE": "This transfer cannot be retried. Select the file again.",
     "ONLY_FOLDERS": "Only files can be sent, not folders.",
-    "QUOTA_EXCEEDED": "There is not enough cloud storage. Delete some files and try again.",
+    "QUOTA_EXCEEDED": "The server disk has insufficient free space. Delete some files and try again.",
     "FILE_GONE": "This file is no longer in the cloud drive.",
     "VERSION_CONFLICT": "This item changed on another device. The latest version is now shown; review it again.",
     "INVALID_STATE": "This item cannot be changed in its current state. The latest version is now shown; review it again.",
@@ -188,7 +188,7 @@
       "recoveryRead": "Transfer recovery records could not be read. Keep the original records and restart the app.",
       "recoveryWrite": "Transfer recovery records could not be saved. Check local storage and restart the app."
     },
-    "fileTooLarge": "“{{name}}” exceeds 100 MB and cannot be sent.",
+    "fileTooLarge": "“{{name}}” exceeds the protocol size range and cannot be sent.",
     "fileUnreadable": "“{{name}}” cannot be read. It may have been moved, or you may not have permission.",
     "unknownInfo": "There is a new notification. Check the current status.",
     "unknownError": "The action could not be completed. Try again later."

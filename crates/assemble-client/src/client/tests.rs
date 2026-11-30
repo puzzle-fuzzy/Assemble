@@ -871,22 +871,13 @@ async fn files_that_cannot_be_sent_are_refused_before_any_request() {
     let dir = tempfile::tempdir().unwrap();
     let cancel = CancellationToken::new();
 
-    // 超过上限：先看大小，不读内容。用一个稀疏文件，不占磁盘。
-    let huge = dir.path().join("huge.bin");
-    let file = std::fs::File::create(&huge).unwrap();
-    file.set_len(MAX_FILE_SIZE + 1).unwrap();
-    drop(file);
-    assert_eq!(
-        OutgoingFile::open(&huge, &cancel).await.unwrap_err(),
-        ClientError::TooLarge
-    );
-    // 恰好等于上限的文件可以发。
+    // 不再有 100 MB 产品限制；用可移植的稀疏文件验证，不制造 PB 级文件。
     let edge = dir.path().join("edge.bin");
     let file = std::fs::File::create(&edge).unwrap();
-    file.set_len(MAX_FILE_SIZE).unwrap();
+    file.set_len(100_000_001).unwrap();
     drop(file);
     let edge = OutgoingFile::open(&edge, &cancel).await.unwrap();
-    assert_eq!(edge.size, MAX_FILE_SIZE);
+    assert_eq!(edge.size, 100_000_001);
 
     // 目录、不存在的路径、读不出来的路径。
     for missing in [dir.path().to_path_buf(), dir.path().join("nope.bin")] {

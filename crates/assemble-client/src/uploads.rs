@@ -84,7 +84,8 @@ impl Client {
             Ok(answer) => {
                 let caps: wire::Capabilities = response(answer, options).await?;
                 if caps.part_bytes != wire::PART_BYTES
-                    || caps.max_file_bytes != assemble_protocol::primitives::MAX_FILE_SIZE
+                    || caps.max_file_bytes == 0
+                    || caps.max_file_bytes > assemble_protocol::primitives::MAX_FILE_SIZE
                 {
                     return Err(ClientError::InvalidResponse);
                 }

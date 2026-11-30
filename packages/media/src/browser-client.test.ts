@@ -105,7 +105,7 @@ describe("浏览器影视传输边界", () => {
       fetch: source.fetcher,
       csrfToken: () => "csrf-test",
     }).create(content, "request-1");
-    expect(source.calls[0].path).toBe("/v1/admin/media/entries");
+    expect(source.calls[0].path).toBe("/v1/media/shared/entries");
     expect(source.calls[0].init?.headers).toMatchObject({
       "X-CSRF-Token": "csrf-test",
     });

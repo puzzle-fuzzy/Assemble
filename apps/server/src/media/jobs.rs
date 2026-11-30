@@ -57,7 +57,7 @@ impl Runtime {
     }
     pub async fn recover(self: &Arc<Self>, state: &Shared) -> Result<(), ApiError> {
         let rows:Vec<(String,String,String,String,String,String,String)>=sqlx::query_as("SELECT id,actor_id,owner_key,credential_kind,credential_id,data,input FROM media_jobs WHERE json_extract(data,'$.status') IN ('queued','running')").fetch_all(&state.pool).await?;
-        for (_id, account_id, owner_key, credential_kind, credential_id, data, input) in rows {
+        for (_id, account_id, _owner_key, credential_kind, credential_id, data, input) in rows {
             let mut job: MediaJob = super::decode(&data)?;
             if job.status == MediaJobStatus::Running {
                 job.status = MediaJobStatus::Interrupted;
@@ -65,10 +65,10 @@ impl Runtime {
                 job.stage = None;
                 write_job(&state.pool, &job).await?;
             } else {
-                let admin = owner_key == "shared" || owner_key != account_id;
+                let admin = credential_kind == "web" && sqlx::query_scalar::<_, bool>("SELECT is_super_admin=1 AND email_verified_at IS NOT NULL FROM accounts WHERE id=?")
+                    .bind(&account_id).fetch_one(&state.pool).await?;
                 let principal = Principal {
-                    target_owner: (owner_key != "shared" && owner_key != account_id)
-                        .then(|| owner_key.clone()),
+                    target_owner: None,
                     account_id,
                     credential_kind,
                     credential_id,
@@ -141,19 +141,19 @@ async fn progress(
 }
 pub(super) async fn get(
     pool: &SqlitePool,
-    scope: MediaScope,
-    principal: &Principal,
+    _scope: MediaScope,
+    _principal: &Principal,
     id: &str,
 ) -> Result<MediaJob, ApiError> {
     store::check_id(id)?;
     let data: Option<String> =
         sqlx::query_scalar("SELECT data FROM media_jobs WHERE id = ? AND owner_key = ?")
             .bind(id)
-            .bind(auth::owner_key(scope, principal))
+            .bind("shared")
             .fetch_optional(pool)
             .await?;
     let job: MediaJob = super::decode(&data.ok_or_else(ApiError::not_found)?)?;
-    if job.scope != scope {
+    if job.scope != MediaScope::Shared {
         return Err(ApiError::not_found());
     }
     Ok(job)
@@ -165,6 +165,9 @@ pub(super) async fn queue(
     request_id: &str,
     input: Input,
 ) -> Result<MediaJob, ApiError> {
+    let scope = match scope {
+        MediaScope::Shared | MediaScope::Private => MediaScope::Shared,
+    };
     providers::validate_identity(input.identity())?;
     let operation = format!("job:{}", super::spelling(&scope));
     let fingerprint = store::fingerprint(&input)?;
@@ -281,7 +284,7 @@ async fn run_import(
     let mut completed = 0;
     if let Some(source) = details.poster {
         let bytes = state.media.providers.image(&source).await?;
-        entry.poster = Some(assets::store(&state.pool, &owner, bytes, false).await?);
+        entry.poster = Some(assets::store(state, &owner, bytes, false).await?);
         completed += 1;
         let total = job.total_items;
         progress(
@@ -297,7 +300,7 @@ async fn run_import(
         let mut cast = source.cast;
         if let Some(photo) = source.photo {
             let bytes = state.media.providers.image(&photo).await?;
-            cast.photo = Some(assets::store(&state.pool, &owner, bytes, false).await?);
+            cast.photo = Some(assets::store(state, &owner, bytes, false).await?);
             completed += 1;
             let total = job.total_items;
             progress(
@@ -314,7 +317,7 @@ async fn run_import(
     progress(&state.pool, &mut job, MediaJobStage::Saving, None, None).await?;
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
     auth::revalidate(&mut tx, principal, job.scope).await?;
-    let existing:Option<String>=sqlx::query_scalar("SELECT entry_id FROM media_identities WHERE scope_key = ? AND provider = ? AND media_type = ? AND external_id = ?").bind(&owner).bind(super::spelling(&identity.provider)).bind(super::spelling(&identity.media_type)).bind(&identity.external_id).fetch_optional(&mut *tx).await?;
+    let existing:Option<String>=sqlx::query_scalar("SELECT entry_id FROM media_identities WHERE scope_key = ? AND provider = ? AND media_type = ? AND external_id = ? ORDER BY entry_id LIMIT 1").bind(&owner).bind(super::spelling(&identity.provider)).bind(super::spelling(&identity.media_type)).bind(&identity.external_id).fetch_optional(&mut *tx).await?;
     if let Some(existing) = existing {
         job.entry_id = Some(existing);
     } else {
@@ -355,7 +358,7 @@ async fn run_gallery(
     let mut images = Vec::new();
     for source in sources {
         let bytes = state.media.providers.image(&source).await?;
-        images.push(assets::store(&state.pool, &owner, bytes, false).await?);
+        images.push(assets::store(state, &owner, bytes, false).await?);
         progress(
             &state.pool,
             &mut job,

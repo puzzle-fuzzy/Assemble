@@ -1457,7 +1457,7 @@ function DriveCard({
           title={uiText("usedSpaceTotalCapacity")}
         >
           {drive
-            ? `${formatSpace(drive.usedBytes)} / ${formatSpace(drive.limitBytes)}`
+            ? `${uiText("usedSpace")}: ${formatSpace(drive.usedBytes)} · ${uiText("serverAvailableSpace")}: ${formatSpace(Math.max(0, drive.limitBytes - drive.usedBytes))}`
             : uiText("loadingCloudDriveEllipsis")}
         </CardDescription>
         <CardAction className="flex min-w-0 flex-1 items-center gap-2 self-center sm:max-w-xs">

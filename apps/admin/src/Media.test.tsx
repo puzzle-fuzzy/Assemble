@@ -344,117 +344,17 @@ describe("影视业务界面与权限", () => {
     expect(disabled?.getAttribute("aria-disabled")).toBe("true");
   });
 
-  test("管理端不可代公开，已公开记录可撤下或在保存前恢复原选择", async () => {
-    const owned: MediaEntry = {
-      ...entry,
-      scope: "private",
-      owner: { id: "owner-1", displayName: "他人", avatarUrl: null },
-      published: false,
-    };
-    handle = (path) =>
-      path.startsWith("/v1/admin/media/entries?")
-        ? json(list([owned]))
-        : path === `/v1/admin/media/entries/${owned.id}`
-          ? json({ item: owned })
-          : response(path);
+  test("共享片库移除归属、可见性列与发布开关，管理编辑仍需明确保存", async () => {
     const host = await render(<App />);
     await navigate(host, "media");
-    await click(button(host, `查看 ${owned.title} 的详情`));
+    expect(host.textContent).not.toContain("用户片库");
+    await click(button(host, `查看 ${entry.title} 的详情`));
     await click(button(document.body, "编辑"));
-    let checkbox = document.body.querySelector<HTMLButtonElement>(
-      '[role="checkbox"][id$="-published"]',
-    );
-    if (!checkbox) throw new Error("missing publication choice");
-    expect(checkbox.disabled).toBe(true);
-    expect(checkbox.getAttribute("aria-checked")).toBe("false");
-    expect(document.body.textContent).toContain("只有所有者本人能公开这条记录");
-    await act(async () => setLanguage("en"));
+    expect(document.body.querySelector('[id$="-published"]')).toBeNull();
     expect(document.body.textContent).toContain(
-      "Only the owner can publish this entry.",
+      "所有账户共同维护影片和观看状态",
     );
-    await act(async () => setLanguage("zh-CN"));
-    await cleanup();
-    requests.length = 0;
-    const client = createBrowserMediaClient("shared", {
-      readMode: "admin",
-      csrfToken: () => "media-csrf-test",
-    });
-    handle = (_path, init) =>
-      json({
-        item: {
-          ...owned,
-          published: JSON.parse(String(init?.body)).content.published,
-          version: owned.version + 1,
-        },
-      });
-    const saved = mock((value: MediaEntry) => value);
-    await render(
-      <MediaEditor
-        client={client}
-        entry={{ ...owned, published: true }}
-        viewerAccountId={session.account.id}
-        onClose={() => {}}
-        onSaved={saved}
-      />,
-    );
-    checkbox = document.body.querySelector<HTMLButtonElement>(
-      '[role="checkbox"][id$="-published"]',
-    );
-    if (!checkbox) throw new Error("missing publication choice");
-    expect(checkbox.disabled).toBe(false);
-    await click(checkbox);
-    expect(checkbox.getAttribute("aria-checked")).toBe("false");
-    expect(checkbox.disabled).toBe(false);
-    await click(checkbox);
-    expect(checkbox.getAttribute("aria-checked")).toBe("true");
-    await click(button(document.body, "保存"));
-    expect(JSON.parse(String(requests.at(-1)?.init?.body))).toMatchObject({
-      content: { published: true },
-    });
-    await cleanup();
-    await render(
-      <MediaEditor
-        client={client}
-        entry={{ ...owned, published: true }}
-        viewerAccountId={session.account.id}
-        onClose={() => {}}
-        onSaved={saved}
-      />,
-    );
-    checkbox = document.body.querySelector<HTMLButtonElement>(
-      '[role="checkbox"][id$="-published"]',
-    );
-    if (!checkbox) throw new Error("missing publication choice");
-    await click(checkbox);
-    await click(button(document.body, "保存"));
-    expect(JSON.parse(String(requests.at(-1)?.init?.body))).toMatchObject({
-      content: { published: false },
-    });
-    await cleanup();
-    await render(
-      <MediaEditor
-        client={client}
-        entry={{
-          ...owned,
-          owner: {
-            id: session.account.id,
-            displayName: "管理员本人",
-            avatarUrl: null,
-          },
-        }}
-        viewerAccountId={session.account.id}
-        onClose={() => {}}
-        onSaved={saved}
-      />,
-    );
-    checkbox = document.body.querySelector<HTMLButtonElement>(
-      '[role="checkbox"][id$="-published"]',
-    );
-    if (!checkbox) throw new Error("missing own publication choice");
-    expect(checkbox.disabled).toBe(false);
-    await click(checkbox);
-    expect(checkbox.getAttribute("aria-checked")).toBe("true");
-    expect(host).toBeTruthy();
+    expect(requests.some(({ init }) => init?.method === "PUT")).toBe(false);
   });
 
   test("管理详情复用封面预览和轮播，关闭原图保留详情、筛选与维护操作", async () => {
@@ -602,75 +502,38 @@ describe("影视业务界面与权限", () => {
     expect(document.body.textContent).not.toContain(entry.notes);
   });
 
-  test("私人记录默认不公开，发布和撤销都必须明确保存，内容携带当前版本", async () => {
-    const owned: MediaEntry = {
-      ...entry,
-      scope: "private",
-      owner: { id: "owner-1", displayName: "本人", avatarUrl: null },
-      published: false,
-    };
-    const client = createBrowserMediaClient("private", {
+  test("新建和编辑始终提交共享公开内容及当前版本，没有撤销公开入口", async () => {
+    const client = createBrowserMediaClient("shared", {
       csrfToken: () => "media-csrf-test",
     });
-    handle = (path, init) =>
-      path === `/v1/media/private/entries/${owned.id}` && init?.method === "PUT"
-        ? json({
-            item: {
-              ...owned,
-              ...JSON.parse(String(init.body)).content,
-              version: owned.version + 1,
-            },
-          })
-        : response(path);
+    handle = (_path, init) =>
+      json({
+        item: {
+          ...entry,
+          ...JSON.parse(String(init?.body)).content,
+          version: entry.version + 1,
+        },
+      });
     const saved = mock((value: MediaEntry) => value);
-    let host = await render(
+    await render(
       <MediaEditor
         client={client}
-        entry={owned}
-        viewerAccountId="owner-1"
+        entry={entry}
         onClose={() => {}}
         onSaved={saved}
       />,
     );
-    let checkbox = document.body.querySelector<HTMLButtonElement>(
-      '[role="checkbox"][id$="-published"]',
-    );
-    if (!checkbox) throw new Error("missing publication choice");
-    expect(checkbox.getAttribute("aria-checked")).toBe("false");
-    await click(checkbox);
-    expect(requests.filter((item) => item.init?.method === "PUT")).toHaveLength(
-      0,
-    );
+    expect(document.body.querySelector('[id$="-published"]')).toBeNull();
+    await chooseSelect(document.body, "观看状态", "已看");
     await click(button(document.body, "保存"));
+    expect(requests.at(-1)?.path).toBe(`/v1/media/shared/entries/${entry.id}`);
     expect(JSON.parse(String(requests.at(-1)?.init?.body))).toMatchObject({
-      version: owned.version,
-      content: { published: true },
+      version: entry.version,
+      content: { published: true, status: "completed" },
     });
     expect(saved.mock.calls[0]?.[0].published).toBe(true);
-    await cleanup();
-    requests.length = 0;
-    host = await render(
-      <MediaEditor
-        client={client}
-        entry={{ ...owned, published: true, version: owned.version + 1 }}
-        viewerAccountId="owner-1"
-        onClose={() => {}}
-        onSaved={saved}
-      />,
-    );
-    checkbox = document.body.querySelector<HTMLButtonElement>(
-      '[role="checkbox"][id$="-published"]',
-    );
-    if (!checkbox) throw new Error("missing publication choice");
-    expect(checkbox.getAttribute("aria-checked")).toBe("true");
-    await click(checkbox);
-    await click(button(document.body, "保存"));
-    expect(JSON.parse(String(requests.at(-1)?.init?.body))).toMatchObject({
-      version: owned.version + 1,
-      content: { published: false },
-    });
-    expect(host).toBeTruthy();
   });
+
   test("管理影视详情保留查询和列表，关闭弹窗后焦点回到原行", async () => {
     const host = await render(<App />);
     await navigate(host, "media");

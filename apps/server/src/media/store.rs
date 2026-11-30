@@ -1,8 +1,8 @@
 use super::auth::{Principal, revalidate};
 use crate::error::ApiError;
 use assemble_protocol::media::{
-    MediaAccount, MediaContent, MediaCounts, MediaCreate, MediaEntry, MediaList, MediaQuery,
-    MediaScope, MediaSort, MediaStatus, MediaUpdate,
+    MediaContent, MediaCounts, MediaCreate, MediaEntry, MediaList, MediaQuery, MediaScope,
+    MediaSort, MediaUpdate,
 };
 use sqlx::{QueryBuilder, Sqlite, SqliteExecutor, SqlitePool, Transaction};
 use std::collections::BTreeSet;
@@ -98,33 +98,18 @@ pub(super) fn project(mut entry: MediaEntry, principal: Option<&Principal>) -> M
     if principal.is_none() {
         entry.content.magnet_uri = None;
     }
-    if !principal.is_some_and(|p| {
-        p.admin
-            || entry
-                .owner
-                .as_ref()
-                .is_some_and(|owner| owner.id == p.account_id)
-    }) {
+    if principal.is_none() {
         entry.content.notes = None;
     }
     entry
 }
 pub(super) async fn load<'e>(
     executor: impl SqliteExecutor<'e>,
-    scope: MediaScope,
-    account: Option<&str>,
+    _scope: MediaScope,
+    _account: Option<&str>,
     id: &str,
 ) -> Result<MediaEntry, ApiError> {
-    check_id(id)?;
-    let data: Option<String> = sqlx::query_scalar(
-        "SELECT data FROM media_entries WHERE id = ? AND scope = ? AND owner_id IS ?",
-    )
-    .bind(id)
-    .bind(super::spelling(&scope))
-    .bind(account)
-    .fetch_optional(executor)
-    .await?;
-    super::decode(&data.ok_or_else(ApiError::not_found)?)
+    load_any(executor, id).await
 }
 pub(super) async fn load_any<'e>(
     executor: impl SqliteExecutor<'e>,
@@ -149,20 +134,15 @@ pub(super) async fn public_entry(
     if !is_public(&entry) {
         return Err(ApiError::not_found());
     }
-    let mut entry = project(entry, principal);
-    entry.content.notes = None;
-    Ok(entry)
+    Ok(project(entry, principal))
 }
 pub(super) async fn list(
     pool: &SqlitePool,
-    scope: MediaScope,
+    _scope: MediaScope,
     principal: Option<&Principal>,
     query: &MediaQuery,
 ) -> Result<MediaList, ApiError> {
-    let account = owner(scope, principal)?;
-    let data: Vec<String> = sqlx::query_scalar("SELECT data FROM media_entries WHERE scope = ? AND owner_id IS ? ORDER BY updated_at DESC LIMIT 10001")
-        .bind(super::spelling(&scope)).bind(account).fetch_all(pool).await?;
-    listing(&data, principal, query, false)
+    list_visible(pool, principal, query, true).await
 }
 pub(super) async fn list_visible(
     pool: &SqlitePool,
@@ -174,7 +154,7 @@ pub(super) async fn list_visible(
         check_id(owner)?;
     }
     let (page, page_size) = query_bounds(query)?;
-    // 全站跨多个所有者，不能再沿用单库 10001 条的截断；计数和分页都交给数据库。
+    // 共享片库不设记录数配额；计数和分页交给数据库，不截断候选条目。
     let mut tx = pool.begin().await?;
     let mut count_query =
         QueryBuilder::<Sqlite>::new("SELECT json_extract(data,'$.status'),COUNT(*)");
@@ -216,10 +196,7 @@ pub(super) async fn list_visible(
     let items = data
         .iter()
         .map(|data| {
-            let mut entry = project(super::decode(data)?, principal);
-            if !administrative {
-                entry.content.notes = None;
-            }
+            let entry = project(super::decode(data)?, principal);
             Ok(entry)
         })
         .collect::<Result<_, ApiError>>()?;
@@ -240,12 +217,6 @@ fn visible_where(
     sql.push(" FROM media_entries WHERE (")
         .push_bind(administrative)
         .push(" OR scope='shared' OR json_extract(data,'$.published')=1)");
-    if let Some(owner) = &query.owner_id {
-        sql.push(" AND owner_id=").push_bind(owner);
-    }
-    if let Some(scope) = query.scope {
-        sql.push(" AND scope=").push_bind(super::spelling(&scope));
-    }
     if !filtered {
         return;
     }
@@ -301,78 +272,6 @@ fn query_bounds(query: &MediaQuery) -> Result<(u32, u32), ApiError> {
     }
     Ok((page, page_size))
 }
-fn listing(
-    data: &[String],
-    principal: Option<&Principal>,
-    query: &MediaQuery,
-    public: bool,
-) -> Result<MediaList, ApiError> {
-    let (page, page_size) = query_bounds(query)?;
-    let entries: Vec<MediaEntry> = data
-        .iter()
-        .map(|s| super::decode(s))
-        .collect::<Result<_, _>>()?;
-    let mut counts = MediaCounts::default();
-    for entry in &entries {
-        counts.all += 1;
-        match entry.content.status {
-            MediaStatus::Planned => counts.planned += 1,
-            MediaStatus::Watching => counts.watching += 1,
-            MediaStatus::Completed => counts.completed += 1,
-        }
-    }
-    let term = query.q.as_ref().map(|s| s.trim().to_lowercase());
-    let mut filtered: Vec<_> = entries
-        .into_iter()
-        .filter(|e| {
-            query.media_type.is_none_or(|v| e.content.media_type == v)
-                && query.status.is_none_or(|v| e.content.status == v)
-                && query.year.is_none_or(|v| e.content.year == Some(v))
-                && query
-                    .genre
-                    .as_ref()
-                    .is_none_or(|v| e.content.genres.contains(v))
-                && term.as_ref().is_none_or(|q| {
-                    e.content.title.to_lowercase().contains(q)
-                        || e.content.original_title.to_lowercase().contains(q)
-                        || (!public
-                            && e.owner.as_ref().is_some_and(|owner| {
-                                owner.display_name.to_lowercase().contains(q)
-                                    || owner.id.to_lowercase().contains(q)
-                            }))
-                })
-        })
-        .collect();
-    filtered.sort_by(|a, b| {
-        match query.sort.unwrap_or(MediaSort::Updated) {
-            MediaSort::Updated => b.updated_at.cmp(&a.updated_at),
-            MediaSort::Title => a.content.title.cmp(&b.content.title),
-            MediaSort::Year => b.content.year.cmp(&a.content.year),
-            MediaSort::Watched => b.content.watched_at.cmp(&a.content.watched_at),
-        }
-        .then_with(|| a.id.cmp(&b.id))
-    });
-    let total = filtered.len() as u64;
-    let items = filtered
-        .into_iter()
-        .skip(((page - 1) * page_size) as usize)
-        .take(page_size as usize)
-        .map(|e| {
-            let mut entry = project(e, principal);
-            if public {
-                entry.content.notes = None;
-            }
-            entry
-        })
-        .collect();
-    Ok(MediaList {
-        items,
-        total,
-        page,
-        page_size,
-        counts,
-    })
-}
 pub(super) async fn replay(
     tx: &mut Transaction<'_, Sqlite>,
     principal: &Principal,
@@ -410,31 +309,9 @@ pub(super) async fn insert(
     principal: &Principal,
     entry: &mut MediaEntry,
 ) -> Result<(), ApiError> {
-    if entry.scope == MediaScope::Private {
-        let account = owner(entry.scope, Some(principal))?.ok_or_else(ApiError::unauthorized)?;
-        let (display_name, avatar_url): (String, Option<String>) =
-            sqlx::query_as("SELECT display_name, avatar_url FROM accounts WHERE id = ?")
-                .bind(account)
-                .fetch_one(&mut **tx)
-                .await?;
-        entry.owner = Some(MediaAccount {
-            id: account.to_owned(),
-            display_name,
-            avatar_url,
-        });
-    }
-    let count: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM media_entries WHERE scope = ? AND owner_id IS ?")
-            .bind(super::spelling(&entry.scope))
-            .bind(owner(entry.scope, Some(principal))?)
-            .fetch_one(&mut **tx)
-            .await?;
-    if count >= 10_000 {
-        return Err(ApiError::conflict(
-            "QUOTA_EXCEEDED",
-            "media entry quota exceeded",
-        ));
-    }
+    entry.scope = MediaScope::Shared;
+    entry.owner = None;
+    entry.content.published = true;
     sqlx::query("INSERT INTO media_entries(id,scope,owner_id,version,data,created_at,updated_at) VALUES(?,?,?,?,?,?,?)")
         .bind(&entry.id).bind(super::spelling(&entry.scope)).bind(owner(entry.scope,Some(principal))?).bind(1_i64).bind(super::encode(entry)?).bind(super::now()).bind(super::now()).execute(&mut **tx).await?;
     let key = super::auth::owner_key(entry.scope, principal);
@@ -445,12 +322,11 @@ pub(super) async fn insert(
     Ok(())
 }
 pub(super) fn new_entry(
-    scope: MediaScope,
+    _scope: MediaScope,
     mut content: MediaContent,
 ) -> Result<MediaEntry, ApiError> {
-    if scope == MediaScope::Shared {
-        content.published = true;
-    }
+    let scope = MediaScope::Shared;
+    content.published = true;
     let at = super::timestamp(super::now());
     Ok(MediaEntry {
         id: super::id()?,
@@ -472,6 +348,9 @@ pub(super) async fn create(
     principal: &Principal,
     input: MediaCreate,
 ) -> Result<MediaEntry, ApiError> {
+    let scope = match scope {
+        MediaScope::Shared | MediaScope::Private => MediaScope::Shared,
+    };
     validate_content(&input.content)?;
     let operation = format!("create:{}", super::spelling(&scope));
     let hash = fingerprint(&input.content)?;
@@ -527,23 +406,15 @@ pub(super) async fn update(
     id: &str,
     input: MediaUpdate,
 ) -> Result<MediaEntry, ApiError> {
+    let scope = match scope {
+        MediaScope::Shared | MediaScope::Private => MediaScope::Shared,
+    };
     validate_content(&input.content)?;
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     revalidate(&mut tx, principal, scope).await?;
     let mut entry = load(&mut *tx, scope, owner(scope, Some(principal))?, id).await?;
     if entry.version != input.version {
         return Err(crate::planner::version_conflict());
-    }
-    if entry.scope == MediaScope::Private
-        && !entry.content.published
-        && input.content.published
-        && entry
-            .owner
-            .as_ref()
-            .is_none_or(|owner| owner.id != principal.account_id)
-    {
-        // 管理员可治理或撤下内容，但不能代替所有者作出首次/再次公开的选择。
-        return Err(super::auth::forbidden());
     }
     entry.content = input.content;
     if scope == MediaScope::Shared {

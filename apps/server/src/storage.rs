@@ -60,7 +60,7 @@ pub async fn report(config: &Config, pool: &SqlitePool) -> Result<AdminStorage, 
         })
         .collect::<Result<_, sqlx::Error>>()?;
     let directory = config.data_dir.clone();
-    let (database_bytes, disk_available_bytes, upload_temp_bytes) =
+    let (database_bytes, disk_available_bytes, upload_temp_bytes, disk_total_bytes) =
         tokio::task::spawn_blocking(move || {
             (
                 database_size(&directory).ok(),
@@ -69,21 +69,27 @@ pub async fn report(config: &Config, pool: &SqlitePool) -> Result<AdminStorage, 
                     .then(|| fs4::available_space(&directory).ok())
                     .flatten(),
                 upload_temp_size(&directory.join("uploads")).ok(),
+                fs4::total_space(&directory).ok(),
             )
         })
         .await
         .map_err(|error| sqlx::Error::Io(std::io::Error::other(error)))?;
     let content_bytes = bytes(content)?;
     let reserved_bytes = bytes(reserved)?;
-    let budget_warning = u128::from(content_bytes.saturating_add(reserved_bytes)) * 100
-        >= u128::from(config.storage_budget_bytes) * u128::from(config.storage_warn_percent);
+    let budget_warning = match (disk_total_bytes, disk_available_bytes) {
+        (Some(total), Some(free)) if total > 0 => {
+            u128::from(total.saturating_sub(free)) * 100
+                >= u128::from(total) * u128::from(config.storage_warn_percent)
+        }
+        _ => false,
+    };
     Ok(AdminStorage {
         upload_reserved_bytes: Some(reserved_bytes),
         upload_temp_bytes,
         trash_bytes: bytes(trash)?,
         reclaimable_bytes: Some(bytes(reclaimable)?),
         content_bytes,
-        budget_bytes: config.storage_budget_bytes,
+        budget_bytes: disk_total_bytes.unwrap_or(0),
         database_bytes,
         disk_available_bytes,
         warning_percent: config.storage_warn_percent,
@@ -186,7 +192,7 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn totals_match_the_budget_and_accounts_count_each_digest_once() {
+    async fn physical_capacity_ignores_legacy_budgets_and_accounts_count_each_digest_once() {
         let directory = tempfile::tempdir().unwrap();
         let pool = crate::db::open(directory.path()).await.unwrap();
         for id in ["a", "b"] {
@@ -226,7 +232,19 @@ mod tests {
             report.content_bytes, 600,
             "unreferenced rows still count until swept"
         );
-        assert!(!report.budget_warning);
+        assert_eq!(
+            report.budget_bytes,
+            fs4::total_space(directory.path()).unwrap()
+        );
+        assert_eq!(
+            report.budget_warning,
+            u128::from(
+                report
+                    .budget_bytes
+                    .saturating_sub(report.disk_available_bytes.unwrap())
+            ) * 100
+                >= u128::from(report.budget_bytes) * 80
+        );
         assert_eq!(
             report
                 .top_accounts
@@ -247,11 +265,11 @@ mod tests {
         );
         config.storage_budget_bytes = 750;
         let warning = super::report(&config, &pool).await.unwrap();
-        assert!(
-            warning.budget_warning,
-            "exactly eighty percent is a warning"
+        assert_eq!(
+            warning.budget_bytes, report.budget_bytes,
+            "legacy configured budgets do not replace physical capacity"
         );
-        config.storage_warn_percent = 81;
+        config.storage_warn_percent = 100;
         assert!(!super::report(&config, &pool).await.unwrap().budget_warning);
         sqlx::query("UPDATE accounts SET suspended_at = 1 WHERE id = 'b'")
             .execute(&pool)

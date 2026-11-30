@@ -143,7 +143,7 @@
     "capacity": "Server storage",
     "available": "Available file storage",
     "diskAvailable": "Server disk available",
-    "contentUsage": "File content / budget (deduplicated)",
+    "contentUsage": "File content (deduplicated)",
     "database": "Database (including images and logs)",
     "unavailable": "Unavailable",
     "filesRegion": "Cloud files from all accounts",

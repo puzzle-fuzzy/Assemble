@@ -35,7 +35,9 @@ impl StartError {
     /// 给用户看的一句话。
     fn notice(&self) -> Notice {
         match self {
-            Self::TooLarge(name) => Notice::error(format!("「{name}」超过 100 MB，发不出去。")),
+            Self::TooLarge(name) => {
+                Notice::error(format!("「{name}」大小超出协议可表示范围，发不出去。"))
+            }
             Self::Unreadable(name) => {
                 Notice::error(format!("「{name}」读不出来，可能已被移走或没有权限。"))
             }

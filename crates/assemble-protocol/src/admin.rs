@@ -40,14 +40,15 @@ pub struct AdminStorage {
     /// 实际暂存文件占用，包含尚待重试清理的内容；无法测量时为 null。
     #[serde(default)]
     pub upload_temp_bytes: Option<u64>,
-    /// 回收文件的逻辑字节；仍计入原账户配额。
+    /// 回收文件的逻辑字节，实际清理之前仍占磁盘。
     #[serde(default)]
     pub trash_bytes: u64,
     /// 按摘要去重且没有其他引用的可回收物理量。
     #[serde(default)]
     pub reclaimable_bytes: Option<u64>,
-    /// 与全站预算相同：按摘要去重后的内容总量，包含等待清理的无引用内容。
+    /// 按摘要去重后的文件内容总量，包含等待清理的无引用内容。
     pub content_bytes: u64,
+    /// 保留线上字段名，含义改为实际文件系统总容量；未知时为 0。
     pub budget_bytes: u64,
     /// SQLite 主文件、WAL 和共享内存文件；无法测量时不编造零值。
     pub database_bytes: Option<u64>,

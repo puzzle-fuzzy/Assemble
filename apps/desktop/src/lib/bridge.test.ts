@@ -927,11 +927,10 @@ describe("影视具名桥接", () => {
       });
     }
   });
-  test("共享维护不会发命令，坏状态和非图片数据在交界拦截", async () => {
-    expect(() =>
-      mediaBridge.client("shared").create(content, "request-1"),
-    ).toThrow("shared media is maintained");
-    expect(calls).toHaveLength(0);
+  test("共享维护使用具名命令，坏状态和非图片数据在交界拦截", async () => {
+    respondWith = mediaSamples.entries[0];
+    await mediaBridge.client("shared").create(content, "request-shared");
+    expect(calls.at(-1)?.command).toBe("media_create");
     respondWith = { items: [] };
     await expect(mediaBridge.client("private").list()).rejects.toMatchObject({
       code: "INVALID_STATE",

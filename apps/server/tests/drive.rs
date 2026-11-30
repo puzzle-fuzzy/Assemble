@@ -154,10 +154,7 @@ async fn a_file_is_stored_listed_and_downloaded_in_whole_or_in_part() {
     let listing = pc.drive(&pc.options()).await.unwrap();
     assert_eq!(listing.items, vec![stored.clone()]);
     assert_eq!(listing.used_bytes, bytes.len() as u64);
-    assert_eq!(
-        listing.limit_bytes,
-        fixture.server.state.config.drive_quota_bytes
-    );
+    assert!(listing.limit_bytes > listing.used_bytes);
 
     // 取内容：一字不差，并且是当作下载交出去的。
     let download = pc
@@ -385,10 +382,9 @@ async fn a_file_kept_in_the_drive_and_sent_to_a_device_shares_one_copy() {
     assert_eq!(refcount(&fixture.server, &file.sha256).await, None);
 }
 
-/// 全站的内容总量有上限：每个账户各有各的配额，磁盘却是所有账户共用的一块。
-/// 注册是公开的，只按账户设限，攒起来仍能把服务器写满。
+/// 旧配置的账户和全站字节预算不再阻止可由真实磁盘容纳的工作。
 #[tokio::test]
-async fn the_storage_budget_is_shared_by_every_account_and_by_sends() {
+async fn old_byte_budgets_do_not_limit_either_accounts_or_device_sends() {
     let dir = tempfile::tempdir().unwrap();
     let pool = assemble_server::db::open(dir.path()).await.unwrap();
     let config = assemble_server::Config::development(dir.path());
@@ -426,29 +422,24 @@ async fn the_storage_budget_is_shared_by_every_account_and_by_sends() {
     let mac = register(&fixture, 'b', "MacBook", Platform::Macos).await;
     let blake = device_of_another_account(&fixture.server, "blake").await;
 
-    // alex 把自己的配额放满。
+    // alex 的文件达到旧配置值，后续上传仍由实际磁盘决定。
     let big = outgoing(&fixture.dir, "big.bin", &payload(1_000)).await;
     let kept = alex
         .drive_upload("big.bin", &big, TransferOptions::new(&alex.cancel), None)
         .await
         .unwrap();
 
-    // blake 的云盘是空的，可全站只剩 500 了：600 字节放不下，什么都没留下。
     let other = outgoing(&fixture.dir, "other.bin", &payload(600)).await;
-    assert_eq!(
-        blake
-            .drive_upload(
-                "other.bin",
-                &other,
-                TransferOptions::new(&blake.cancel),
-                None
-            )
-            .await
-            .unwrap_err(),
-        http(413, "QUOTA_EXCEEDED")
-    );
-    assert_eq!(refcount(&fixture.server, &other.sha256).await, None);
-    assert!(!fixture.server.state.blobs.path_for(&other.sha256).exists());
+    blake
+        .drive_upload(
+            "other.bin",
+            &other,
+            TransferOptions::new(&blake.cancel),
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(refcount(&fixture.server, &other.sha256).await, Some(1));
 
     // 同一份内容已经在库里，不多占地方：重传进自己的云盘照样可以。
     let copy = outgoing(&fixture.dir, "copy.bin", &payload(1_000)).await;
@@ -459,28 +450,24 @@ async fn the_storage_budget_is_shared_by_every_account_and_by_sends() {
         .unwrap();
     assert_eq!(refcount(&fixture.server, &big.sha256).await, Some(2));
 
-    // 发给设备的内容也算在这道闸里：收之前就拒绝，不留暂存文件。
+    // 设备发送也忽略旧字节预算，正常接收并登记内容引用。
     let mut mac_events = mac.open_events();
     wait_devices(&mut mac_events, |devices| {
         online_of(devices, "MacBook").is_some_and(|device| device.online)
     })
     .await;
     let more = outgoing(&fixture.dir, "more.bin", &payload(600)).await;
-    assert_eq!(
-        alex.send_to_device(
-            &mac.device.id,
-            &more,
-            TransferOptions::new(&alex.cancel),
-            None
-        )
-        .await
-        .unwrap_err(),
-        http(413, "QUOTA_EXCEEDED")
-    );
-    assert_eq!(refcount(&fixture.server, &more.sha256).await, None);
-    assert!(!fixture.server.state.blobs.path_for(&more.sha256).exists());
+    alex.send_to_device(
+        &mac.device.id,
+        &more,
+        TransferOptions::new(&alex.cancel),
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(refcount(&fixture.server, &more.sha256).await, Some(2));
 
-    // 两个人都删掉之后才腾得出地方：那时 600 字节就放得下了。
+    // 最后一个引用删除才释放实体内容，后续重复内容继续复用。
     permanently_remove(&fixture, &alex, &kept.id).await;
     permanently_remove(&fixture, &blake, &copied.id).await;
     assert_eq!(refcount(&fixture.server, &big.sha256).await, None);
@@ -513,66 +500,24 @@ async fn fetched(pc: &Registered, id: &str) -> Vec<u8> {
 // ---- 空间 ----
 
 #[tokio::test]
-async fn the_quota_is_checked_before_the_body_is_read() {
-    let (fixture, pc) = cramped(1_500).await;
+async fn legacy_account_quotas_do_not_reject_files_or_duplicate_references() {
+    let (fixture, pc) = cramped(1500).await;
     let dir = tempfile::tempdir().unwrap();
-    let thousand = outgoing(&dir, "a.bin", &payload(1_000)).await;
-    let four_hundred = outgoing(&dir, "b.bin", &payload(400)).await;
-    let hundred = outgoing(&dir, "c.bin", &payload(101)).await;
-
+    let file = outgoing(&dir, "a.bin", &payload(1000)).await;
     let first = pc
-        .drive_upload("a.bin", &thousand, TransferOptions::new(&pc.cancel), None)
+        .drive_upload("a.bin", &file, TransferOptions::new(&pc.cancel), None)
         .await
         .unwrap();
-
-    // 再放一个同样大的放不下：正文还没开始读就拒绝了。
-    let error = pc
-        .drive_upload(
-            "a-again.bin",
-            &thousand,
-            TransferOptions::new(&pc.cancel),
-            None,
-        )
+    pc.drive_upload("copy.bin", &file, TransferOptions::new(&pc.cancel), None)
         .await
-        .unwrap_err();
-    assert_eq!(error, http(413, "QUOTA_EXCEEDED"));
-
-    // 放得下的还能放；超出一个字节也是放不下。
-    pc.drive_upload(
-        "b.bin",
-        &four_hundred,
-        TransferOptions::new(&pc.cancel),
-        None,
-    )
-    .await
-    .unwrap();
-    let error = pc
-        .drive_upload("c.bin", &hundred, TransferOptions::new(&pc.cancel), None)
-        .await
-        .unwrap_err();
-    assert_eq!(error, http(413, "QUOTA_EXCEEDED"));
-
-    // 被拒绝的那两次什么都没留下：列表里只有放得下的两个，磁盘上也只有它们的内容。
+        .unwrap();
     let listing = pc.drive(&pc.options()).await.unwrap();
-    assert_eq!(listing.used_bytes, 1_400);
-    assert_eq!(listing.limit_bytes, 1_500);
-    let mut names: Vec<String> = listing.items.iter().map(|item| item.name.clone()).collect();
-    names.sort();
-    assert_eq!(names, ["a.bin", "b.bin"]);
-    assert_eq!(refcount(&fixture.server, &thousand.sha256).await, Some(1));
-    assert_eq!(
-        refcount(&fixture.server, &four_hundred.sha256).await,
-        Some(1)
-    );
-    assert_eq!(refcount(&fixture.server, &hundred.sha256).await, None);
-
-    // 腾出地方之后就放得下了。
+    assert_eq!(listing.used_bytes, 2000);
+    assert!(listing.limit_bytes > 2000);
+    assert_eq!(refcount(&fixture.server, &file.sha256).await, Some(2));
     permanently_remove(&fixture, &pc, &first.id).await;
-    pc.drive_upload("c.bin", &hundred, TransferOptions::new(&pc.cancel), None)
-        .await
-        .unwrap();
-    assert_eq!(pc.drive(&pc.options()).await.unwrap().used_bytes, 501);
-    assert_eq!(refcount(&fixture.server, &thousand.sha256).await, None);
+    assert_eq!(pc.drive(&pc.options()).await.unwrap().used_bytes, 1000);
+    assert_eq!(refcount(&fixture.server, &file.sha256).await, Some(1));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -580,6 +525,8 @@ async fn a_large_upload_that_would_not_fit_is_refused_and_leaves_nothing_behind(
     // 整个云盘只有 1 KB：一个 3 MB 的文件无论如何都放不下。发送方要听到的是"空间不够"，
     // 而不是"连不上服务"。与发送那边一样，文件得够大、两边得真的同时运行才复现得出来。
     let (fixture, pc) = cramped(1_000).await;
+    sqlx::query("INSERT INTO upload_reservations(id,account_id,logical_bytes,bytes,expires_at) SELECT 'physical-space',id,0,?,? FROM accounts WHERE username='alex'")
+        .bind(i64::MAX).bind(i64::MAX).execute(&fixture.server.state.pool).await.unwrap();
     let dir = tempfile::tempdir().unwrap();
     let big = outgoing(&dir, "big.bin", &payload(3_000_000)).await;
 
@@ -587,7 +534,7 @@ async fn a_large_upload_that_would_not_fit_is_refused_and_leaves_nothing_behind(
         .drive_upload("big.bin", &big, TransferOptions::new(&pc.cancel), None)
         .await
         .unwrap_err();
-    assert_eq!(error, http(413, "QUOTA_EXCEEDED"));
+    assert_eq!(error, http(413, "STORAGE_FULL"));
     let listing = pc.drive(&pc.options()).await.unwrap();
     assert_eq!(listing.items, Vec::new());
     assert_eq!(listing.used_bytes, 0);

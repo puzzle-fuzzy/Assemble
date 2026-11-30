@@ -523,3 +523,39 @@ async fn concurrent_moves_allow_one_version_and_metadata_does_not_charge_bytes()
     );
     f.server.stop().await;
 }
+
+#[tokio::test]
+async fn folder_history_and_folder_counts_do_not_create_account_storage_quotas() {
+    let mut f = fixture().await;
+    let pc = register(&f, 'a', "Mac", Platform::Macos).await;
+    let account: String = sqlx::query_scalar("SELECT account_id FROM devices WHERE id=?")
+        .bind(&pc.device.id)
+        .fetch_one(&f.server.state.pool)
+        .await
+        .unwrap();
+    sqlx::query("WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<1000) INSERT INTO drive_folders(id,account_id,name,version,created_at,updated_at) SELECT 'old-folder-'||i,?,'Old '||i,1,1,1 FROM n")
+        .bind(&account).execute(&f.server.state.pool).await.unwrap();
+    sqlx::query("WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<10000) INSERT INTO drive_folder_requests(account_id,request_id,folder_id,name) SELECT ?,'old-request-'||i,'deleted-history-'||i,'Old '||i FROM n")
+        .bind(&account).execute(&f.server.state.pool).await.unwrap();
+    let added = folder(&pc, ROOT, "No account quota", "after-old-limits").await;
+    assert_eq!(
+        folder(&pc, ROOT, "No account quota", "after-old-limits").await,
+        added
+    );
+    let listing = pc
+        .drive_tree(&Query::default(), &pc.options())
+        .await
+        .unwrap();
+    assert_eq!(listing.total, 1001);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM drive_folder_requests WHERE account_id=?"
+        )
+        .bind(account)
+        .fetch_one(&f.server.state.pool)
+        .await
+        .unwrap(),
+        10001
+    );
+    f.server.stop().await;
+}

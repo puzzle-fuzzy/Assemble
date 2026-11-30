@@ -143,7 +143,7 @@
     "capacity": "服务器存储空间",
     "available": "当前可用文件空间",
     "diskAvailable": "服务器磁盘可用",
-    "contentUsage": "文件内容用量 / 预算（去重）",
+    "contentUsage": "文件内容用量（去重）",
     "database": "数据库（含图片与日志）",
     "unavailable": "暂不可用",
     "filesRegion": "所有账户的云盘文件",

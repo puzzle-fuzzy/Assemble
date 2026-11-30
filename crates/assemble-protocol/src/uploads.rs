@@ -16,7 +16,9 @@ pub const IDLE_MILLIS: i64 = 24 * 60 * 60 * 1000;
 pub const LIFETIME_MILLIS: i64 = 7 * IDLE_MILLIS;
 
 pub fn part_count(size: u64) -> Option<u32> {
-    (size <= MAX_FILE_SIZE).then(|| u32::try_from(size.div_ceil(PART_BYTES)).unwrap_or(48))
+    (size <= MAX_FILE_SIZE)
+        .then(|| size.div_ceil(PART_BYTES))
+        .and_then(|count| u32::try_from(count).ok())
 }
 pub fn part_size(size: u64, index: u32) -> Option<u64> {
     (index < part_count(size)?).then(|| (size - u64::from(index) * PART_BYTES).min(PART_BYTES))
@@ -125,9 +127,10 @@ mod tests {
         assert_eq!(part_size(0, 0), None);
         assert_eq!(part_size(PART_BYTES, 0), Some(PART_BYTES));
         assert_eq!(part_size(PART_BYTES, 1), None);
-        assert_eq!(part_count(MAX_FILE_SIZE), Some(48));
+        assert_eq!(part_count(MAX_FILE_SIZE), Some(u32::MAX));
         assert_eq!(part_count(MAX_FILE_SIZE + 1), None);
-        for size in [0, 1, PART_BYTES, PART_BYTES + 1, MAX_FILE_SIZE] {
+        assert_eq!(part_size(MAX_FILE_SIZE, u32::MAX - 1), Some(PART_BYTES));
+        for size in [0, 1, PART_BYTES, PART_BYTES + 1, 100_000_001] {
             assert_eq!(
                 (0..part_count(size).unwrap())
                     .map(|i| part_size(size, i).unwrap())

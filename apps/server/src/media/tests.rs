@@ -40,128 +40,79 @@ fn content(status: MediaStatus) -> MediaContent {
 }
 
 #[tokio::test]
-async fn publishing_and_withdrawing_private_entries_rechecks_every_public_projection() {
+async fn shared_entries_are_public_and_every_signed_in_account_can_update_the_same_status() {
     let h = Harness::start(None).await;
-    let created = value(
-        h.write(reqwest::Method::POST, "/v1/media/private/entries", "alice")
-            .json(&MediaCreate {
-                content: content(MediaStatus::Watching),
-                request_id: "publication-create".into(),
-            })
-            .send()
-            .await
-            .unwrap(),
+    let first = create(
+        &h,
+        MediaScope::Private,
+        "alice",
+        MediaStatus::Watching,
+        "legacy-alias",
     )
     .await;
-    let mut entry: MediaEntry = serde_json::from_value(created["item"].clone()).unwrap();
-    assert!(!entry.content.published);
-    assert_eq!(entry.owner.as_ref().unwrap().id, "alice");
-    let image = assets::store(&h.state.pool, "alice", png(), false)
+    let mut entry: MediaEntry = serde_json::from_value(first).unwrap();
+    assert_eq!(entry.scope, MediaScope::Shared);
+    assert!(entry.owner.is_none());
+    assert!(entry.content.published);
+    let image = assets::store(&h.state, "alice", png(), false)
         .await
         .unwrap();
     let mut tx = h.state.pool.begin().await.unwrap();
     assets::link(&mut tx, &entry.id, std::slice::from_ref(&image), "gallery")
         .await
         .unwrap();
-    assets::link(&mut tx, &entry.id, std::slice::from_ref(&image), "cast")
-        .await
-        .unwrap();
     entry.poster = Some(image.clone());
-    entry.cast.push(MediaCast {
-        name: "Private performer".into(),
-        character: "role".into(),
-        identity: None,
-        photo: Some(image.clone()),
-    });
     entry = store::save(&mut tx, entry).await.unwrap();
     tx.commit().await.unwrap();
-    let private_path = format!("/v1/media/private/entries/{}", entry.id);
-    let public_path = format!("/v1/media/public/entries/{}", entry.id);
-    let image_path = format!("/v1/media/assets/{}/content", image.asset_id);
-    assert_eq!(h.get(&public_path).send().await.unwrap().status(), 404);
+    let path = format!("/v1/media/shared/entries/{}", entry.id);
+    let public = format!("/v1/media/public/entries/{}", entry.id);
+    let anonymous = value(h.get(&public).send().await.unwrap()).await;
+    assert_eq!(anonymous["item"]["status"], "watching");
+    assert!(anonymous["item"]["notes"].is_null());
+    assert!(anonymous["item"]["magnetUri"].is_null());
     assert_eq!(
-        h.cookie(&private_path, "bob")
+        h.get(&format!("/v1/media/assets/{}/content", image.asset_id))
             .send()
             .await
             .unwrap()
             .status(),
-        404
+        200
     );
-    assert_eq!(h.get(&image_path).send().await.unwrap().status(), 404);
-    let listing = value(
-        h.get("/v1/media/public/entries?ownerId=alice")
-            .send()
-            .await
-            .unwrap(),
-    )
-    .await;
-    assert_eq!(listing["total"], 0);
-    let mut published = entry.content.clone();
-    published.published = true;
-    let published = value(
-        h.write(reqwest::Method::PUT, &private_path, "alice")
+    let bob = value(h.cookie(&path, "bob").send().await.unwrap()).await;
+    assert_eq!(bob["item"]["notes"], "notes-secret");
+    assert!(bob["item"]["magnetUri"].is_string());
+    let mut updated = entry.content.clone();
+    updated.published = false;
+    updated.status = MediaStatus::Completed;
+    let changed = value(
+        h.write(reqwest::Method::PUT, &path, "bob")
             .json(&MediaUpdate {
                 version: entry.version,
-                content: published,
+                content: updated.clone(),
             })
             .send()
             .await
             .unwrap(),
     )
     .await;
-    let version = published["item"]["version"].as_u64().unwrap();
-    let public = value(h.get(&public_path).send().await.unwrap()).await;
-    assert_eq!(public["item"]["owner"]["id"], "alice");
-    assert_eq!(public["item"]["review"], "review-secret");
-    assert!(public["item"]["notes"].is_null());
-    assert!(public["item"]["magnetUri"].is_null());
+    assert_eq!(changed["item"]["status"], "completed");
+    assert_eq!(changed["item"]["published"], true);
+    for owner in ["alice", "bob"] {
+        let listed = value(
+            h.cookie("/v1/media/private/entries", owner)
+                .send()
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(listed["counts"]["completed"], 1);
+        assert_eq!(listed["items"][0]["id"], entry.id);
+    }
     assert_eq!(
-        public["item"]["cast"][0]["photo"]["assetId"],
-        image.asset_id
-    );
-    let bob = value(h.cookie(&public_path, "bob").send().await.unwrap()).await;
-    assert!(bob["item"]["notes"].is_null());
-    assert!(bob["item"]["magnetUri"].as_str().is_some());
-    let gallery = format!("{public_path}/gallery");
-    assert_eq!(h.get(&gallery).send().await.unwrap().status(), 200);
-    let response = h.get(&image_path).send().await.unwrap();
-    assert_eq!(response.status(), 200);
-    assert_eq!(response.headers()["cache-control"], "no-store");
-    let alice = value(
-        h.get("/v1/media/public/entries?ownerId=alice")
-            .send()
-            .await
-            .unwrap(),
-    )
-    .await;
-    assert_eq!(alice["total"], 1);
-    let bob = value(
-        h.get("/v1/media/public/entries?ownerId=bob")
-            .send()
-            .await
-            .unwrap(),
-    )
-    .await;
-    assert_eq!(bob["total"], 0);
-    let mut withdrawn = entry.content.clone();
-    withdrawn.published = false;
-    assert_eq!(
-        h.write(reqwest::Method::PUT, &private_path, "bob")
-            .json(&MediaUpdate {
-                version,
-                content: withdrawn.clone()
-            })
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        404
-    );
-    assert_eq!(
-        h.write(reqwest::Method::PUT, &private_path, "alice")
+        h.write(reqwest::Method::PUT, &path, "alice")
             .json(&MediaUpdate {
                 version: entry.version,
-                content: withdrawn.clone()
+                content: updated
             })
             .send()
             .await
@@ -169,284 +120,104 @@ async fn publishing_and_withdrawing_private_entries_rechecks_every_public_projec
             .status(),
         409
     );
-    value(
-        h.write(reqwest::Method::PUT, &private_path, "alice")
+    assert_eq!(
+        h.client
+            .put(format!("{}{path}", h.origin))
             .json(&MediaUpdate {
-                version,
-                content: withdrawn,
+                version: changed["item"]["version"].as_u64().unwrap(),
+                content: entry.content
             })
             .send()
             .await
-            .unwrap(),
-    )
-    .await;
-    for path in [&public_path, &gallery, &image_path] {
-        assert_eq!(h.get(path).send().await.unwrap().status(), 404);
-    }
-    assert_eq!(
-        h.cookie(&image_path, "bob").send().await.unwrap().status(),
-        404
-    );
-    assert_eq!(
-        h.cookie(&image_path, "alice")
-            .send()
-            .await
             .unwrap()
             .status(),
-        200
+        401
     );
-    assert_eq!(
-        h.cookie(&image_path, "admin")
-            .header("sec-fetch-site", "same-origin")
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        200
-    );
-    assert_eq!(
-        h.cookie(&image_path, "admin")
-            .header("sec-fetch-site", "cross-site")
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        404
-    );
-    let own = value(h.cookie(&private_path, "alice").send().await.unwrap()).await;
-    assert_eq!(own["item"]["notes"], "notes-secret");
-    let own_collection = MediaCollectionCreate {
-        title: "bad member".into(),
-        description: String::new(),
-        entry_ids: vec![entry.id.clone()],
-        request_id: "reject-private-collection".into(),
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn ordinary_accounts_and_devices_can_add_shared_films_without_admin_privileges() {
+    let h = Harness::start(None).await;
+    let input = MediaCreate {
+        content: content(MediaStatus::Planned),
+        request_id: "shared-device".into(),
     };
-    assert_eq!(
-        h.write(
-            reqwest::Method::POST,
-            "/v1/admin/media/collections",
-            "admin"
-        )
-        .json(&own_collection)
-        .send()
-        .await
-        .unwrap()
-        .status(),
-        404
+    let created = value(
+        h.client
+            .post(format!("{}/v1/media/shared/entries", h.origin))
+            .bearer_auth("bearer-alice")
+            .json(&input)
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(created["item"]["scope"], "shared");
+    assert_eq!(created["item"]["published"], true);
+    assert!(created["item"]["owner"].is_null());
+    let mut updated = input.content;
+    updated.status = MediaStatus::Watching;
+    let path = format!(
+        "/v1/media/shared/entries/{}",
+        created["item"]["id"].as_str().unwrap()
     );
+    let changed = value(
+        h.client
+            .put(format!("{}{path}", h.origin))
+            .bearer_auth("bearer-bob")
+            .json(&MediaUpdate {
+                version: 1,
+                content: updated,
+            })
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(changed["item"]["status"], "watching");
+    let caps = value(
+        h.cookie("/v1/media/capabilities", "bob")
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(caps["canMaintainShared"], true);
+    assert_eq!(caps["canMaintainPrivate"], false);
+    let anonymous = value(h.get("/v1/media/capabilities").send().await.unwrap()).await;
+    assert_eq!(anonymous["canMaintainShared"], false);
     h.stop().await;
 }
 
 #[tokio::test]
-async fn only_the_owner_can_publish_private_entries_while_admins_can_keep_or_withdraw_them() {
+async fn shared_collaboration_keeps_the_admin_namespace_and_audit_actor_separate() {
     let h = Harness::start(None).await;
-    let original = content(MediaStatus::Planned);
-    let created = value(
-        h.write(reqwest::Method::POST, "/v1/media/private/entries", "alice")
-            .json(&MediaCreate {
-                content: original.clone(),
-                request_id: "owner-publication-choice".into(),
-            })
-            .send()
-            .await
-            .unwrap(),
+    let entry = create(
+        &h,
+        MediaScope::Private,
+        "alice",
+        MediaStatus::Planned,
+        "shared-one",
     )
     .await;
-    let entry: MediaEntry = serde_json::from_value(created["item"].clone()).unwrap();
-    let admin_path = format!("/v1/admin/media/entries/{}", entry.id);
-    let owner_path = format!("/v1/media/private/entries/{}", entry.id);
-    let public_path = format!("/v1/media/public/entries/{}", entry.id);
-    let mut proposed = original.clone();
-    proposed.published = true;
-    proposed.title = "Must not be saved".into();
-    let denied = h
-        .write(reqwest::Method::PUT, &admin_path, "admin")
-        .json(&MediaUpdate {
-            version: entry.version,
-            content: proposed.clone(),
-        })
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(denied.status(), 403);
-    let error: Value = denied.json().await.unwrap();
-    assert!(error.get("item").is_none());
-    assert!(!error.to_string().contains("notes-secret"));
-    assert!(!error.to_string().contains("magnet:"));
-    let unchanged = store::load(&h.state.pool, MediaScope::Private, Some("alice"), &entry.id)
-        .await
-        .unwrap();
-    assert_eq!(unchanged.version, entry.version);
-    assert_eq!(unchanged.content, original);
-    let mutations: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM audit_log WHERE action='media.updated'")
-            .fetch_one(&h.state.pool)
-            .await
-            .unwrap();
-    assert_eq!(mutations, 0);
-    proposed.title = "Owner published".into();
-    let published = value(
-        h.write(reqwest::Method::PUT, &owner_path, "alice")
-            .json(&MediaUpdate {
-                version: entry.version,
-                content: proposed.clone(),
-            })
-            .send()
-            .await
-            .unwrap(),
-    )
-    .await;
-    let version = published["item"]["version"].as_u64().unwrap();
-    let kept = value(
-        h.write(reqwest::Method::PUT, &admin_path, "admin")
-            .json(&MediaUpdate {
-                version,
-                content: proposed.clone(),
-            })
-            .send()
-            .await
-            .unwrap(),
-    )
-    .await;
-    assert_eq!(kept["item"]["published"], true);
-    assert_eq!(kept["item"]["owner"]["id"], "alice");
-    let mut withdrawn = proposed.clone();
-    withdrawn.published = false;
-    let removed = value(
-        h.write(reqwest::Method::PUT, &admin_path, "admin")
-            .json(&MediaUpdate {
-                version: kept["item"]["version"].as_u64().unwrap(),
-                content: withdrawn,
-            })
-            .send()
-            .await
-            .unwrap(),
-    )
-    .await;
-    let version = removed["item"]["version"].as_u64().unwrap();
-    assert_eq!(removed["item"]["published"], false);
-    assert_eq!(h.get(&public_path).send().await.unwrap().status(), 404);
-    assert_eq!(
-        h.write(reqwest::Method::PUT, &admin_path, "admin")
-            .json(&MediaUpdate {
-                version,
-                content: proposed.clone()
-            })
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        403
-    );
-    let republished = value(
-        h.write(reqwest::Method::PUT, &owner_path, "alice")
-            .json(&MediaUpdate {
-                version,
-                content: proposed.clone(),
-            })
-            .send()
-            .await
-            .unwrap(),
-    )
-    .await;
-    assert_eq!(republished["item"]["published"], true);
-    let own = value(
-        h.write(reqwest::Method::POST, "/v1/media/private/entries", "admin")
-            .json(&MediaCreate {
-                content: original.clone(),
-                request_id: "admin-own-publication".into(),
-            })
-            .send()
-            .await
-            .unwrap(),
-    )
-    .await;
-    let id = own["item"]["id"].as_str().unwrap();
-    let own = value(
-        h.write(
-            reqwest::Method::PUT,
-            &format!("/v1/admin/media/entries/{id}"),
-            "admin",
-        )
-        .json(&MediaUpdate {
-            version: 1,
-            content: proposed,
-        })
-        .send()
-        .await
-        .unwrap(),
-    )
-    .await;
-    assert_eq!(own["item"]["published"], true);
-    assert_eq!(own["item"]["owner"]["id"], "admin");
-    let shared = value(
-        h.write(reqwest::Method::POST, "/v1/admin/media/entries", "admin")
-            .json(&MediaCreate {
-                content: original,
-                request_id: "shared-not-owner-restricted".into(),
-            })
-            .send()
-            .await
-            .unwrap(),
-    )
-    .await;
-    assert_eq!(shared["item"]["published"], true);
-    assert_eq!(shared["item"]["scope"], "shared");
-    h.stop().await;
-}
-
-#[tokio::test]
-async fn administration_manages_other_owners_without_granting_devices_admin_access() {
-    let h = Harness::start(None).await;
-    let created = value(
-        h.write(reqwest::Method::POST, "/v1/media/private/entries", "alice")
-            .json(&MediaCreate {
-                content: content(MediaStatus::Planned),
-                request_id: "admin-private-create".into(),
-            })
-            .send()
-            .await
-            .unwrap(),
-    )
-    .await;
-    let entry: MediaEntry = serde_json::from_value(created["item"].clone()).unwrap();
-    let path = format!("/v1/admin/media/entries/{}", entry.id);
-    let result = value(
-        h.cookie(
-            "/v1/admin/media/entries?ownerId=alice&scope=private",
-            "admin",
-        )
-        .header("sec-fetch-site", "same-origin")
-        .send()
-        .await
-        .unwrap(),
-    )
-    .await;
-    assert_eq!(result["total"], 1);
-    assert_eq!(result["items"][0]["notes"], "notes-secret");
-    let stats = value(
-        h.cookie("/v1/admin/media/statistics", "admin")
-            .header("sec-fetch-site", "same-origin")
-            .send()
-            .await
-            .unwrap(),
-    )
-    .await;
-    assert_eq!(stats["total"], 1);
-    assert_eq!(stats["planned"], 1);
-    let by_owner = value(
-        h.cookie("/v1/admin/media/entries?q=alice&scope=private", "admin")
-            .header("sec-fetch-site", "same-origin")
-            .send()
-            .await
-            .unwrap(),
-    )
-    .await;
-    assert_eq!(by_owner["total"], 1);
+    let id = entry["id"].as_str().unwrap();
     for user in ["alice", "bob"] {
         assert_eq!(
-            h.cookie(&path, user)
+            h.cookie("/v1/admin/media/entries", user)
                 .header("sec-fetch-site", "same-origin")
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            403
+        );
+        assert_eq!(
+            h.write(reqwest::Method::POST, "/v1/admin/media/entries", user)
+                .json(&MediaCreate {
+                    content: content(MediaStatus::Planned),
+                    request_id: format!("admin-{user}")
+                })
                 .send()
                 .await
                 .unwrap()
@@ -455,7 +226,7 @@ async fn administration_manages_other_owners_without_granting_devices_admin_acce
         );
     }
     assert_eq!(
-        h.get(&path)
+        h.get("/v1/admin/media/entries")
             .bearer_auth("bearer-admin")
             .header("sec-fetch-site", "same-origin")
             .send()
@@ -464,105 +235,44 @@ async fn administration_manages_other_owners_without_granting_devices_admin_acce
             .status(),
         403
     );
-    assert_eq!(
-        h.cookie(&path, "admin")
-            .header("sec-fetch-site", "cross-site")
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        403
-    );
-    let mut content = entry.content;
-    content.title = "Moderated title".into();
     let updated = value(
-        h.write(reqwest::Method::PUT, &path, "admin")
-            .json(&MediaUpdate {
-                version: entry.version,
-                content,
-            })
-            .send()
-            .await
-            .unwrap(),
+        h.write(
+            reqwest::Method::PUT,
+            &format!("/v1/media/shared/entries/{id}"),
+            "bob",
+        )
+        .json(&MediaUpdate {
+            version: 1,
+            content: content(MediaStatus::Completed),
+        })
+        .send()
+        .await
+        .unwrap(),
     )
     .await;
-    assert_eq!(updated["item"]["owner"]["id"], "alice");
-    assert_eq!(updated["item"]["scope"], "private");
-    assert_eq!(updated["item"]["published"], false);
-    let shared = format!("/v1/media/shared/entries/{}", entry.id);
-    assert_eq!(h.get(&shared).send().await.unwrap().status(), 404);
-    let audit:(String,String)=sqlx::query_as("SELECT account_id,target FROM audit_log WHERE action='media.updated' ORDER BY id DESC LIMIT 1").fetch_one(&h.state.pool).await.unwrap();
-    assert_eq!(audit.0, "admin");
-    assert_eq!(audit.1, format!("private:alice:{}", entry.id));
-    let job = MediaJob {
-        id: "private-job".into(),
-        scope: MediaScope::Private,
-        status: MediaJobStatus::Completed,
-        stage: None,
-        completed_items: None,
-        total_items: None,
-        entry_id: Some(entry.id.clone()),
-        error_code: None,
-    };
-    sqlx::query("INSERT INTO media_jobs(id,actor_id,owner_key,credential_kind,credential_id,data,input,created_at,updated_at) VALUES('private-job','alice','alice','web','session-alice',?,'{}',?,?)").bind(encode(&job).unwrap()).bind(now()).bind(now()).execute(&h.state.pool).await.unwrap();
-    assert_eq!(
-        h.cookie("/v1/media/private/jobs/private-job", "bob")
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        404
-    );
-    assert_eq!(
-        h.get("/v1/media/public/jobs/private-job")
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        404
-    );
-    let projected = value(
-        h.cookie("/v1/admin/media/jobs/private-job", "admin")
+    assert_eq!(updated["item"]["status"], "completed");
+    let operations: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_log WHERE account_id='bob' AND action='media.updated'",
+    )
+    .fetch_one(&h.state.pool)
+    .await
+    .unwrap();
+    assert_eq!(operations, 1);
+    let admin = value(
+        h.cookie("/v1/admin/media/entries", "admin")
             .header("sec-fetch-site", "same-origin")
             .send()
             .await
             .unwrap(),
     )
     .await;
-    assert_eq!(projected["entryId"], entry.id);
-    assert_eq!(
-        h.get("/v1/admin/media/jobs/private-job")
-            .bearer_auth("bearer-admin")
-            .header("sec-fetch-site", "same-origin")
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        403
-    );
-    let version = updated["item"]["version"].as_u64().unwrap();
-    value(
-        h.write(reqwest::Method::DELETE, &path, "admin")
-            .json(&MediaVersion { version })
-            .send()
-            .await
-            .unwrap(),
-    )
-    .await;
-    assert_eq!(
-        h.cookie(&path, "admin")
-            .header("sec-fetch-site", "same-origin")
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        404
-    );
+    assert_eq!(admin["total"], 1);
     h.stop().await;
 }
 
 #[tokio::test]
-async fn publication_migration_keeps_existing_shared_libraries_and_private_defaults() {
+async fn migration_keeps_old_ids_assets_collections_and_duplicate_sources_while_sharing_every_entry()
+ {
     let pool = sqlx::sqlite::SqlitePoolOptions::new()
         .max_connections(1)
         .connect("sqlite::memory:")
@@ -589,16 +299,66 @@ async fn publication_migration_keeps_existing_shared_libraries_and_private_defau
     for index in 0..16 {
         sqlx::query("INSERT INTO media_collections(id,version,title,description,created_at,updated_at) VALUES(?,1,'legacy','',?,?)").bind(format!("legacy-collection-{index}")).bind(now()).bind(now()).execute(&pool).await.unwrap();
     }
+    for (id, key) in [("legacy-shared-0", "shared"), ("legacy-private", "alice")] {
+        sqlx::query("INSERT INTO media_identities(entry_id,scope_key,provider,media_type,external_id) VALUES(?,?,'tmdb','movie','42')").bind(id).bind(key).execute(&pool).await.unwrap();
+    }
+    let old_content = content(MediaStatus::Planned);
+    let hash = store::fingerprint(&old_content).unwrap();
+    for operation in ["create:private", "job:private"] {
+        sqlx::query("INSERT INTO media_mutations(actor_id,request_id,operation,fingerprint,resource_id) VALUES('alice',?,?,?,'legacy-private')")
+            .bind(operation.replace(':', "-")).bind(operation).bind(&hash).execute(&pool).await.unwrap();
+    }
     sqlx::migrate!("./migrations").run(&pool).await.unwrap();
+    let principal = auth::Principal {
+        account_id: "alice".into(),
+        target_owner: None,
+        credential_kind: "device".into(),
+        credential_id: "legacy-device".into(),
+        admin: false,
+        csrf: None,
+    };
+    let mut tx = pool.begin().await.unwrap();
+    for operation in ["create:private", "job:private"] {
+        assert_eq!(
+            store::replay(
+                &mut tx,
+                &principal,
+                &operation.replace(':', "-"),
+                &operation.replace(":private", ":shared"),
+                &hash
+            )
+            .await
+            .unwrap(),
+            Some("legacy-private".into())
+        );
+    }
+    tx.rollback().await.unwrap();
     let private = store::load(&pool, MediaScope::Private, Some("alice"), "legacy-private")
         .await
         .unwrap();
-    assert!(!private.content.published);
-    assert_eq!(private.owner.unwrap().id, "alice");
+    assert!(private.content.published);
+    assert!(private.owner.is_none());
+    assert_eq!(private.scope, MediaScope::Shared);
+    assert_eq!(private.version, 2);
+    let sources: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM media_identities WHERE scope_key='shared' AND external_id='42'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(sources, 2);
+    assert!(
+        sqlx::query(
+            "UPDATE media_entries SET scope='private',owner_id='alice' WHERE id='legacy-private'"
+        )
+        .execute(&pool)
+        .await
+        .is_err()
+    );
     let shared = store::list_visible(&pool, None, &MediaQuery::default(), false)
         .await
         .unwrap();
-    assert_eq!(shared.total, 147);
+    assert_eq!(shared.total, 148);
     assert!(
         shared
             .items
@@ -622,10 +382,10 @@ async fn publication_migration_keeps_existing_shared_libraries_and_private_defau
     )
     .await
     .unwrap();
-    assert_eq!(second.total, 147);
-    assert_eq!(second.counts.all, 147);
+    assert_eq!(second.total, 148);
+    assert_eq!(second.counts.all, 148);
     assert_eq!(second.items.len(), 1);
-    assert_eq!(second.items[0].id, "legacy-shared-1");
+    assert_eq!(second.items[0].id, "legacy-shared-0");
     let collections: i64 = sqlx::query_scalar("SELECT count(*) FROM media_collections")
         .fetch_one(&pool)
         .await
@@ -756,127 +516,60 @@ async fn create(
 }
 
 #[tokio::test]
-async fn public_projection_private_ownership_and_all_statuses_are_enforced_over_http() {
+async fn the_single_public_library_keeps_all_statuses_and_redacts_anonymous_work_notes() {
     let h = Harness::start(None).await;
-    let mut ids = Vec::new();
-    for (status, key) in [
-        (MediaStatus::Planned, "planned"),
-        (MediaStatus::Watching, "watching"),
-        (MediaStatus::Completed, "completed"),
-    ] {
-        let entry = create(&h, MediaScope::Shared, "admin", status, key).await;
-        ids.push(entry["id"].as_str().unwrap().to_owned());
+    for (index, status) in [
+        MediaStatus::Planned,
+        MediaStatus::Watching,
+        MediaStatus::Completed,
+    ]
+    .into_iter()
+    .enumerate()
+    {
         create(
             &h,
             MediaScope::Private,
             "alice",
             status,
-            &format!("private-{key}"),
+            &format!("entry-{index}"),
         )
         .await;
     }
-    let public = value(h.get("/v1/media/shared/entries").send().await.unwrap()).await;
-    assert_eq!(public["total"], 3);
-    assert_eq!(
-        public["counts"],
-        json!({"all":3,"planned":1,"watching":1,"completed":1})
-    );
-    for entry in public["items"].as_array().unwrap() {
-        assert!(entry["magnetUri"].is_null());
-        assert!(entry["notes"].is_null());
-        assert_eq!(entry["magnetAvailable"], true);
-        assert_eq!(entry["review"], "review-secret");
+    for path in [
+        "/v1/media/shared/entries",
+        "/v1/media/public/entries",
+        "/v1/media/private/entries",
+        "/v1/media/public/entries?ownerId=bob&scope=private",
+    ] {
+        let listed = value(h.get(path).send().await.unwrap()).await;
+        assert_eq!(listed["total"], 3);
+        assert_eq!(listed["counts"]["planned"], 1);
+        assert_eq!(listed["counts"]["watching"], 1);
+        assert_eq!(listed["counts"]["completed"], 1);
+        for item in listed["items"].as_array().unwrap() {
+            assert_eq!(item["scope"], "shared");
+            assert!(item["owner"].is_null());
+            assert!(item["notes"].is_null());
+            assert!(item["magnetUri"].is_null());
+            assert_eq!(item["review"], "review-secret");
+        }
     }
-    let path = format!("/v1/media/shared/entries/{}", ids[0]);
-    let logged = value(h.cookie(&path, "alice").send().await.unwrap()).await;
-    assert!(
-        logged["item"]["magnetUri"]
-            .as_str()
-            .unwrap()
-            .starts_with("magnet:")
-    );
-    assert!(logged["item"]["notes"].is_null());
-    let admin = value(h.cookie(&path, "admin").send().await.unwrap()).await;
-    assert_eq!(admin["item"]["notes"], "notes-secret");
-    assert_eq!(
-        h.get("/v1/media/private/entries")
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        401
-    );
-    let private = value(
-        h.cookie("/v1/media/private/entries", "alice")
+    let listed = value(
+        h.cookie("/v1/media/shared/entries?status=completed", "bob")
             .send()
             .await
             .unwrap(),
     )
     .await;
-    assert_eq!(private["total"], 3);
-    let id = private["items"][0]["id"].as_str().unwrap();
-    let private_path = format!("/v1/media/private/entries/{id}");
-    assert_eq!(
-        h.cookie(&private_path, "bob")
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        404
-    );
-    assert_eq!(
-        h.cookie(&format!("{private_path}/gallery"), "bob")
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        404
-    );
-    assert_eq!(
-        h.write(reqwest::Method::PUT, &private_path, "bob")
-            .json(&MediaUpdate {
-                version: 1,
-                content: content(MediaStatus::Completed)
-            })
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        404
-    );
-    assert_eq!(
-        h.write(reqwest::Method::DELETE, &private_path, "bob")
-            .json(&MediaVersion { version: 1 })
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        404
-    );
-    let stats = value(
-        h.cookie("/v1/admin/media/statistics", "admin")
-            .header("sec-fetch-site", "same-origin")
-            .send()
-            .await
-            .unwrap(),
-    )
-    .await;
-    assert_eq!(stats["total"], 6);
-    assert_eq!(stats["byMonth"], json!([{"month":"2026-11","count":2}]));
-    assert_eq!(
-        h.cookie("/v1/admin/media/statistics", "alice")
-            .header("sec-fetch-site", "same-origin")
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        403
-    );
+    assert_eq!(listed["total"], 1);
+    assert_eq!(listed["items"][0]["notes"], "notes-secret");
+    assert!(listed["items"][0]["magnetUri"].is_string());
     h.stop().await;
 }
 
 #[tokio::test]
-async fn cookies_require_origin_csrf_admin_device_cannot_write_shared_and_replays_are_exact() {
+async fn browser_writes_require_origin_csrf_and_the_admin_namespace_rejects_devices_and_ordinary_accounts()
+ {
     let h = Harness::start(None).await;
     let body = MediaCreate {
         content: content(MediaStatus::Planned),
@@ -979,7 +672,7 @@ async fn cookies_require_origin_csrf_admin_device_cannot_write_shared_and_replay
             .unwrap(),
     )
     .await;
-    assert_eq!(private["item"]["scope"], "private");
+    assert_eq!(private["item"]["scope"], "shared");
     let principal = auth::Principal {
         target_owner: None,
         account_id: "alice".into(),
@@ -1018,7 +711,7 @@ async fn images_are_not_readable_by_guessing_ids_and_all_variants_have_integrity
     )
     .await;
     let private_id = private["id"].as_str().unwrap();
-    let image = assets::store(&h.state.pool, "alice", png(), false)
+    let image = assets::store(&h.state, "alice", png(), false)
         .await
         .unwrap();
     let mut tx = h.state.pool.begin().await.unwrap();
@@ -1027,11 +720,9 @@ async fn images_are_not_readable_by_guessing_ids_and_all_variants_have_integrity
         .unwrap();
     tx.commit().await.unwrap();
     let path = format!("/v1/media/assets/{}/content", image.asset_id);
-    assert_eq!(h.get(&path).send().await.unwrap().status(), 404);
-    assert_eq!(h.cookie(&path, "bob").send().await.unwrap().status(), 404);
-    let orphan = assets::store(&h.state.pool, "bob", png(), false)
-        .await
-        .unwrap();
+    assert_eq!(h.get(&path).send().await.unwrap().status(), 200);
+    assert_eq!(h.cookie(&path, "bob").send().await.unwrap().status(), 200);
+    let orphan = assets::store(&h.state, "bob", png(), false).await.unwrap();
     assert_eq!(
         h.cookie(
             &format!("/v1/media/assets/{}/content", orphan.asset_id),
@@ -1078,18 +769,13 @@ async fn images_are_not_readable_by_guessing_ids_and_all_variants_have_integrity
     tx.commit().await.unwrap();
     assert_eq!(h.get(&path).send().await.unwrap().status(), 200);
     assert!(
-        assets::store(
-            &h.state.pool,
-            "alice",
-            b"<svg><script/></svg>".to_vec(),
-            false
-        )
-        .await
-        .is_err()
+        assets::store(&h.state, "alice", b"<svg><script/></svg>".to_vec(), false)
+            .await
+            .is_err()
     );
     assert!(
         assets::store(
-            &h.state.pool,
+            &h.state,
             "alice",
             vec![0; assets::MAX_IMAGE_BYTES + 1],
             false
@@ -1105,7 +791,7 @@ async fn images_are_not_readable_by_guessing_ids_and_all_variants_have_integrity
             .status(),
         400
     );
-    let cached = assets::store(&h.state.pool, "catalog", png(), true)
+    let cached = assets::store(&h.state, "catalog", png(), true)
         .await
         .unwrap();
     let cache_path = format!("/v1/media/assets/{}/content", cached.asset_id);
@@ -1758,7 +1444,7 @@ async fn gallery_jobs_publish_the_bounded_batch_preserve_the_cover_and_keep_old_
             value(h.cookie(&entry_path, "alice").send().await.unwrap()).await["item"].clone(),
         )
         .unwrap();
-        let poster = assets::store(&h.state.pool, "alice", png(), false)
+        let poster = assets::store(&h.state, "alice", png(), false)
             .await
             .unwrap();
         let mut tx = h.state.pool.begin().await.unwrap();
@@ -2037,7 +1723,7 @@ async fn wait_job_for(h: &Harness, path: &str, user: &str, attempts: usize) -> M
 }
 
 #[tokio::test]
-async fn import_jobs_are_durable_idempotent_isolated_and_publish_only_verified_images() {
+async fn import_jobs_are_durable_idempotent_shared_and_publish_only_verified_images() {
     let source = SourceFixture::start().await;
     let h = Harness::start(Some(source.providers.clone())).await;
     let identity = MediaIdentity {
@@ -2062,7 +1748,7 @@ async fn import_jobs_are_durable_idempotent_isolated_and_publish_only_verified_i
     )
     .unwrap();
     let path = format!("/v1/media/private/jobs/{}", queued.id);
-    assert_eq!(h.cookie(&path, "bob").send().await.unwrap().status(), 404);
+    assert_eq!(h.cookie(&path, "bob").send().await.unwrap().status(), 200);
     let done = wait_job(&h, &path, "alice").await;
     assert_eq!(done.status, MediaJobStatus::Completed);
     let entry_id = done.entry_id.unwrap();
@@ -2112,7 +1798,7 @@ async fn import_jobs_are_durable_idempotent_isolated_and_publish_only_verified_i
             .await
             .unwrap()
             .status(),
-        404
+        200
     );
     let sync_path = format!("/v1/media/private/entries/{entry_id}/gallery/sync");
     let sync: MediaJob = serde_json::from_value(
@@ -2166,7 +1852,7 @@ async fn import_jobs_are_durable_idempotent_isolated_and_publish_only_verified_i
 }
 
 #[tokio::test]
-async fn collections_cannot_contain_private_entries_and_nested_projections_remove_secrets() {
+async fn collections_accept_entries_from_all_accounts_and_redact_anonymous_secrets() {
     let h = Harness::start(None).await;
     let shared = create(
         &h,
@@ -2201,7 +1887,7 @@ async fn collections_cannot_contain_private_entries_and_nested_projections_remov
         .await
         .unwrap()
         .status(),
-        404
+        200
     );
     let good = MediaCollectionCreate {
         entry_ids: vec![shared["id"].as_str().unwrap().into()],
@@ -2238,7 +1924,7 @@ async fn collections_cannot_contain_private_entries_and_nested_projections_remov
     )
     .await;
     assert!(logged["item"]["items"][0]["magnetUri"].is_string());
-    assert!(logged["item"]["items"][0]["notes"].is_null());
+    assert_eq!(logged["item"]["items"][0]["notes"], "notes-secret");
     let movies = h.get("/movies/").send().await.unwrap();
     assert_eq!(movies.status(), 200);
     assert!(movies.headers().contains_key("content-security-policy"));
@@ -2428,7 +2114,7 @@ async fn seed_jobs(pool: &sqlx::SqlitePool) {
     ] {
         let job = MediaJob {
             id: id.into(),
-            scope: MediaScope::Private,
+            scope: MediaScope::Shared,
             status,
             stage: Some(MediaJobStage::Metadata),
             completed_items: None,
@@ -2443,6 +2129,76 @@ async fn seed_jobs(pool: &sqlx::SqlitePool) {
                 external_id: "42".into(),
             },
         };
-        sqlx::query("INSERT INTO media_jobs(id,actor_id,owner_key,credential_kind,credential_id,data,input,created_at,updated_at) VALUES(?,'alice','alice','web','session-alice',?,?,?,?)").bind(id).bind(encode(&job).unwrap()).bind(encode(&input).unwrap()).bind(now()).bind(now()).execute(pool).await.unwrap();
+        sqlx::query("INSERT INTO media_jobs(id,actor_id,owner_key,credential_kind,credential_id,data,input,created_at,updated_at) VALUES(?,'alice','shared','web','session-alice',?,?,?,?)").bind(id).bind(encode(&job).unwrap()).bind(encode(&input).unwrap()).bind(now()).bind(now()).execute(pool).await.unwrap();
     }
+}
+
+#[tokio::test]
+async fn an_administrative_write_rechecks_its_role_without_blocking_normal_shared_collaboration() {
+    let h = Harness::start(None).await;
+    let mut headers = HeaderMap::new();
+    headers.insert("cookie", "assemble_web=cookie-admin".parse().unwrap());
+    let captured = auth::required(&h.state, &headers).await.unwrap();
+    assert!(captured.admin);
+    sqlx::query("UPDATE accounts SET is_super_admin=0 WHERE id='admin'")
+        .execute(&h.state.pool)
+        .await
+        .unwrap();
+    let mut tx = h.state.pool.begin().await.unwrap();
+    assert_eq!(
+        auth::revalidate(&mut tx, &captured, MediaScope::Shared)
+            .await
+            .unwrap_err()
+            .status,
+        401
+    );
+    tx.rollback().await.unwrap();
+    let ordinary = auth::required(&h.state, &headers).await.unwrap();
+    assert!(!ordinary.admin);
+    let mut tx = h.state.pool.begin().await.unwrap();
+    auth::revalidate(&mut tx, &ordinary, MediaScope::Shared)
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(
+        h.cookie("/v1/admin/media/entries", "admin")
+            .header("sec-fetch-site", "same-origin")
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn images_share_physical_admission_and_existing_content_does_not_need_a_new_reservation() {
+    let h = Harness::start(None).await;
+    let image = assets::store(&h.state, "alice", png(), false)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO upload_reservations(id,account_id,logical_bytes,bytes,expires_at) VALUES('image-space','alice',0,?,?)")
+        .bind(i64::MAX).bind(now()+60_000).execute(&h.state.pool).await.unwrap();
+    let existing = assets::store(&h.state, "alice", png(), false)
+        .await
+        .unwrap();
+    assert_eq!(existing.asset_id, image.asset_id);
+    let failed = assets::store(&h.state, "bob", png(), false)
+        .await
+        .unwrap_err();
+    assert_eq!(failed.code, "STORAGE_FULL");
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM media_assets")
+            .fetch_one(&h.state.pool)
+            .await
+            .unwrap(),
+        1
+    );
+    sqlx::query("DELETE FROM upload_reservations WHERE id='image-space'")
+        .execute(&h.state.pool)
+        .await
+        .unwrap();
+    assets::store(&h.state, "bob", png(), false).await.unwrap();
+    h.stop().await;
 }

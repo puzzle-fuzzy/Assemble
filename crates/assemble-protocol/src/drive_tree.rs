@@ -6,10 +6,7 @@ use crate::{
     primitives::{Timestamp, is_valid_id},
 };
 
-pub const MAX_FOLDERS: usize = 1000;
 pub const MAX_DEPTH: usize = 16;
-/// 回执永久保留至账户删除，达到上限后拒绝新的创建，避免过期重放意外重建。
-pub const MAX_CREATE_REQUESTS: i64 = 10_000;
 pub const MAX_QUERY_CHARS: usize = 200;
 pub const ROOT: &str = "root";
 
@@ -65,6 +62,7 @@ pub struct Listing {
     pub page: u32,
     pub page_size: u32,
     pub used_bytes: u64,
+    /// 兼容旧客户端：已用量加服务器实际可用量，不是账户配额。
     pub limit_bytes: u64,
 }
 

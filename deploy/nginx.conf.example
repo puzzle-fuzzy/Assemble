@@ -46,8 +46,8 @@ server {
     access_log /var/log/nginx/assemble.access.log;
     error_log  /var/log/nginx/assemble.error.log warn;
 
-    # 上传的是整个文件，单文件上限 100 MB；多留一点给请求头。
-    client_max_body_size 110m;
+    # 不设产品文件容量上限；真实磁盘准入、声明长度与摘要由服务端核验。
+    client_max_body_size 0;
 
     # OAuth 提供商在查询串中带回单次 code；不要写进访问或错误日志。
     location = /web/github/callback {

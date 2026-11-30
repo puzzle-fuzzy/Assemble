@@ -235,20 +235,6 @@ async fn create(
         }
         return Ok(Json(view(&state, &row).await?));
     }
-    // 分片和合并短暂共存；已有预留按两倍保守保留，不依赖声明摘要猜测去重。
-    let reserved: i64 =
-        sqlx::query_scalar("SELECT (SELECT coalesce(sum(bytes),0) FROM upload_reservations)+(SELECT coalesce(sum(reserved_bytes),0) FROM hosted_magnets)")
-            .fetch_one(&state.pool)
-            .await?;
-    state
-        .uploads
-        .headroom(
-            u64::try_from(reserved)
-                .unwrap_or(u64::MAX)
-                .saturating_add(input.size)
-                .saturating_mul(2),
-        )
-        .await?;
     let now = Timestamp::now().as_millis();
     let expires = now + wire::IDLE_MILLIS;
     let id = random()?;
@@ -268,7 +254,13 @@ async fn create(
         return Err(conflict("UPLOAD_LIMIT"));
     }
     capacity::reserve(
-        &mut tx, &state, &identity, &id, input.size, input.size, expires,
+        &mut tx,
+        &state,
+        &identity,
+        &id,
+        crate::capacity::peak(&state, input.size, 3).await?,
+        input.size,
+        expires,
     )
     .await?;
     sqlx::query("INSERT INTO drive_uploads(id,account_id,device_id,request_id,input_json,state,size,created_at,progressed_at,expires_at) VALUES (?,?,?,?,?,'receiving',?,?,?,?)")

@@ -16,9 +16,16 @@ use url::Url;
 mod idle_tests;
 
 pub(crate) const MAX_FILES: usize = 10_000;
-pub(crate) const MAX_TOTAL: u64 = 1024 * 1024 * 1024 * 1024;
-pub(crate) const MAX_SELECTED: u64 = 100 * 1024 * 1024 * 1024;
+pub(crate) const MAX_TOTAL: u64 = assemble_protocol::primitives::MAX_FILE_SIZE;
+pub(crate) const MAX_SELECTED: u64 = assemble_protocol::primitives::MAX_FILE_SIZE;
 pub(crate) const UPLOAD_BPS: u32 = 256 * 1024;
+
+#[derive(Clone, Copy, Default)]
+pub(crate) enum SpacePolicy {
+    #[default]
+    Local,
+    Hosted,
+}
 
 #[derive(Clone, Default)]
 pub(crate) struct Options {
@@ -29,6 +36,8 @@ pub(crate) struct Options {
     pub network: crate::network::Network,
     pub pool: Option<Arc<tracker_pool::Pool>>,
     pub pool_shared: bool,
+    /// 托管服务按统一物理预留准入，不再重复扣本机系统保留量。
+    pub space_policy: SpacePolicy,
     #[cfg(any(test, feature = "test-fixtures"))]
     pub test_peers: Vec<SocketAddr>,
     pub bind_device_name: Option<String>,
