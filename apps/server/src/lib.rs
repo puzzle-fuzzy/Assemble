@@ -45,6 +45,7 @@ pub mod releases;
 pub mod remote;
 pub mod secrets;
 pub mod sends;
+mod sites;
 pub mod source;
 pub mod storage;
 pub mod system_notifications;

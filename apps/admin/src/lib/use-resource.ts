@@ -14,6 +14,7 @@ export type Resource<T> =
 export function useResource<T>(
   path: string,
   onAccessFailure?: (failure: AccessFailure) => void,
+  decode?: (value: unknown) => T,
 ) {
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState<{
@@ -26,7 +27,8 @@ export function useResource<T>(
   useEffect(() => {
     const controller = new AbortController();
     setResult({ path, revision, resource: { phase: "loading" } });
-    request<T>(path, controller.signal)
+    request<unknown>(path, controller.signal)
+      .then((value) => (decode ? decode(value) : (value as T)))
       .then((value) => {
         if (!controller.signal.aborted) {
           setResult({ path, revision, resource: { phase: "ready", value } });
@@ -42,7 +44,7 @@ export function useResource<T>(
         setResult({ path, revision, resource: { phase: "error", failure } });
       });
     return () => controller.abort();
-  }, [path, revision, onAccessFailure]);
+  }, [path, revision, onAccessFailure, decode]);
 
   // 新查询一经提交就隐藏旧数据，即使其 effect 尚未执行也不会短暂回显旧页。
   const resource: Resource<T> =

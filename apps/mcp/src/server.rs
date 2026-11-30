@@ -201,6 +201,37 @@ impl<S: SessionSource> Assistant<S> {
     }
 
     #[tool(
+        name = "assemble_sites_list",
+        annotations(read_only_hint = true),
+        description = "列出这台已授权设备可操作的静态站点、当前正式版本及 revision。只返回公开地址和元数据，不返回预览地址或凭据。"
+    )]
+    async fn sites_list(&self) -> CallToolResult {
+        attempt!(self, call => crate::sites::list(&call).await)
+    }
+    #[tool(
+        name = "assemble_site_versions",
+        annotations(read_only_hint = true),
+        description = "按 siteId 读取已保存的版本记录，用于核对发布或回滚目标。不下载站点文件，也不返回预览凭据。"
+    )]
+    async fn site_versions(
+        &self,
+        Parameters(input): Parameters<crate::sites::History>,
+    ) -> CallToolResult {
+        attempt!(self, call => crate::sites::history(&call, &input).await)
+    }
+    #[tool(
+        name = "assemble_site_publish",
+        annotations(read_only_hint = false, destructive_hint = true),
+        description = "仅在用户明确要求发布或回滚指定版本时调用。先核对站点的正式版本和最新 revision，并用版本列表核对目标。提交 siteId、versionId、revision 后切换公开地址的内容，保留已保存的版本。"
+    )]
+    async fn site_publish(
+        &self,
+        Parameters(input): Parameters<crate::sites::Publish>,
+    ) -> CallToolResult {
+        attempt!(self, call => crate::sites::publish(&call, &input).await)
+    }
+
+    #[tool(
         name = "assemble_remote_devices",
         annotations(read_only_hint = true),
         description = "列出当前账户的 Windows/Mac 电脑及在线状态。用户在 Assemble 桌面端的远程控制页选择电脑，且必须由被控端明确允许；本工具不批准连接、不采集屏幕、不注入键鼠。"

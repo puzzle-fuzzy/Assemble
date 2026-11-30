@@ -10,17 +10,21 @@ export function DetailDialog({
   title,
   onClose,
   children,
+  dismissible = true,
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
+  dismissible?: boolean;
 }) {
   const returnFocus = useRef<HTMLElement | null>(null);
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
+    <Dialog open onOpenChange={(open) => !open && dismissible && onClose()}>
       <DialogContent
         className="max-h-[90svh] overflow-y-auto sm:max-w-5xl"
         aria-describedby={undefined}
+        showCloseButton={dismissible}
+        onEscapeKeyDown={(event) => !dismissible && event.preventDefault()}
         onOpenAutoFocus={() => {
           returnFocus.current =
             document.activeElement instanceof HTMLElement

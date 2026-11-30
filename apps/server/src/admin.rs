@@ -271,6 +271,7 @@ pub fn routes() -> axum::Router<Shared> {
     axum::Router::new()
         .merge(crate::activity::routes())
         .merge(crate::dht::routes())
+        .merge(crate::sites::routes())
         .route("/v1/admin/session", get(session))
         .route("/v1/admin/notifications", get(system_notifications))
         .route(

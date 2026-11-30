@@ -1,0 +1,7 @@
+# 启用静态站点内容监听。与现有 Compose 叠加，端口只交给本机独立站点反向代理。
+services:
+  assemble:
+    environment:
+      ASSEMBLE_SITES_ADDR: 0.0.0.0:8788
+    ports:
+      - "127.0.0.1:8788:8788"

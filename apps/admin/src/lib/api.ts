@@ -102,44 +102,60 @@ export type RequestFailure =
   | "csrfRejected";
 
 export class AdminRequestError extends Error {
-  constructor(readonly kind: RequestFailure) {
+  constructor(
+    readonly kind: RequestFailure,
+    readonly code?: string,
+  ) {
     super("ADMIN_REQUEST_FAILED");
   }
 }
 
+type WriteRequest = {
+  csrfToken: string;
+  method?: "POST" | "PUT" | "DELETE";
+} & ({ body?: unknown; file?: never } | { body?: never; file: File });
+
 export async function request<T>(
   path: string,
   signal: AbortSignal,
-  write?: { csrfToken: string; body?: unknown },
+  write?: WriteRequest,
 ): Promise<T> {
+  const contentType = write?.file
+    ? "application/zip"
+    : write?.body !== undefined
+      ? "application/json"
+      : undefined;
   const response = await fetch(path, {
-    method: write ? "POST" : "GET",
+    method: write ? (write.method ?? "POST") : "GET",
     credentials: "same-origin",
     cache: "no-store",
     headers: {
       Accept: "application/json",
       ...(write ? { "X-CSRF-Token": write.csrfToken } : {}),
-      ...(write?.body !== undefined
-        ? { "Content-Type": "application/json" }
-        : {}),
+      ...(contentType ? { "Content-Type": contentType } : {}),
     },
     redirect: "error",
     signal,
-    ...(write?.body !== undefined ? { body: JSON.stringify(write.body) } : {}),
+    body:
+      write?.file ??
+      (write?.body !== undefined ? JSON.stringify(write.body) : undefined),
   });
   if (!response.ok) {
-    let csrfRejected = false;
-    if (response.status === 403) {
+    let code: string | undefined;
+    if (write || response.status === 403) {
       try {
         const body: unknown = await response.json();
-        csrfRejected =
+        if (
           typeof body === "object" &&
           body !== null &&
           "error" in body &&
           typeof body.error === "object" &&
           body.error !== null &&
           "code" in body.error &&
-          body.error.code === "CSRF_REJECTED";
+          typeof body.error.code === "string"
+        ) {
+          code = body.error.code;
+        }
       } catch {
         /* 错误正文不可信，不将诊断放进界面。 */
       }
@@ -147,7 +163,7 @@ export async function request<T>(
     const kind: RequestFailure =
       response.status === 401
         ? "signedOut"
-        : csrfRejected
+        : response.status === 403 && code === "CSRF_REJECTED"
           ? "csrfRejected"
           : response.status === 403
             ? "forbidden"
@@ -156,9 +172,11 @@ export async function request<T>(
               : response.status === 400
                 ? "invalid"
                 : "unavailable";
-    throw new AdminRequestError(kind);
+    throw new AdminRequestError(kind, code);
   }
-  return response.json() as Promise<T>;
+  return response.status === 204
+    ? (undefined as T)
+    : (response.json() as Promise<T>);
 }
 
 export function adminDriveDownloadPath(id: string) {

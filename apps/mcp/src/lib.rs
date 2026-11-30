@@ -29,4 +29,5 @@ pub mod origin;
 pub mod planning;
 pub mod server;
 pub mod session;
+pub mod sites;
 pub mod tools;

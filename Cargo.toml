@@ -60,6 +60,8 @@ rpassword = "7.5.5"
 # 问一块磁盘还剩多少地方（statvfs / GetDiskFreeSpaceEx）。下载开始之前要看一眼余量，
 # 不然一路写到把别人正用着的盘写满才知道。fs2 已经没人维护，fs4 是它的后继。
 fs4 = "1.1.0"
+html5ever = "0.40.1"
+percent-encoding = "2.3.2"
 # MCP 的官方 Rust SDK。它发版很勤（四周里六个版本），所以钉死：升级必须是有意的，
 # 升完把 tools 的测试和真实客户端各走一遍。只开 stdio 服务端必需的 feature——全开的话
 # 它会把 HTTP 客户端、OAuth 那一整套都拖进来，而这个入口只走标准输入输出。
@@ -138,8 +140,11 @@ tracing-subscriber = { version = "0.3.23", default-features = false, features = 
   "fmt",
   "json",
 ] }
+unicode-normalization = "0.1.26"
 url = "2.5.9"
 zeroize = "1.9.2"
+# 逐条读取中央目录的接口要求钉住具体版本，避免先按 ZIP 声明的条数分配内存。
+zip = { version = "=9.8.2", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

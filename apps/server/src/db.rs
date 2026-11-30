@@ -137,6 +137,8 @@ mod tests {
                 "reminders",
                 "schedules",
                 "sends",
+                "static_site_versions",
+                "static_sites",
                 "system_notification_reads",
                 "system_notification_state",
                 "upload_cleanup",

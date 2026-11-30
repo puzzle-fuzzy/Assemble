@@ -123,6 +123,9 @@ pub async fn run_once(state: &Shared) -> Result<Report, sqlx::Error> {
     crate::uploads::sweep(state)
         .await
         .map_err(|e| sqlx::Error::Protocol(e.code.into()))?;
+    crate::sites::upload::sweep(state)
+        .await
+        .map_err(|e| sqlx::Error::Protocol(e.code.into()))?;
     state.blobs.cleanup().await?;
     report.blobs = state.blobs.sweep().await?;
     crate::media::assets::cleanup(pool).await?;

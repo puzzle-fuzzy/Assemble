@@ -35,6 +35,9 @@ pub const SUPER_ADMIN_EMAIL: &str = "ASSEMBLE_SUPER_ADMIN_EMAIL";
 pub const ADMIN_ASSETS_DIR: &str = "ASSEMBLE_ADMIN_ASSETS_DIR";
 pub const MEDIA_WEB_ASSETS_DIR: &str = "ASSEMBLE_MEDIA_WEB_ASSETS_DIR";
 pub const RELEASES_WEB_ASSETS_DIR: &str = "ASSEMBLE_RELEASES_WEB_ASSETS_DIR";
+const SITES_ORIGIN: &str = "ASSEMBLE_SITES_ORIGIN";
+const SITES_ADDR: &str = "ASSEMBLE_SITES_ADDR";
+const SITES_OPERATOR: &str = "ASSEMBLE_SITES_OPERATOR_DEVICE";
 pub const DEFAULT_ADDR: &str = "127.0.0.1:8787";
 pub const DEFAULT_DRIVE_QUOTA_BYTES: u64 = 0;
 pub const DEFAULT_STORAGE_BUDGET_BYTES: u64 = 0;
@@ -52,6 +55,7 @@ pub struct Config {
     pub addr: SocketAddr,
     pub data_dir: PathBuf,
     pub public_origin: ServerOrigin,
+    pub sites: Option<crate::sites::Config>,
     pub drive_quota_bytes: u64,
     pub storage_budget_bytes: u64,
     pub storage_warn_percent: u8,
@@ -164,6 +168,7 @@ impl Config {
         .ok_or(ConfigError::Missing {
             variable: PUBLIC_ORIGIN,
         })?;
+        let sites = site_config(&get, &public_origin)?;
         // 旧部署变量兼容保留，但不再解析为容量政策；准入只看物理磁盘。
         let drive_quota_bytes = 0;
         let storage_budget_bytes = 0;
@@ -180,6 +185,7 @@ impl Config {
             addr,
             data_dir,
             public_origin,
+            sites,
             drive_quota_bytes,
             storage_budget_bytes,
             #[cfg(test)]
@@ -227,6 +233,7 @@ impl Config {
             addr: "127.0.0.1:0".parse().expect("a loopback address parses"),
             data_dir: data_dir.into(),
             public_origin: ServerOrigin::development(),
+            sites: None,
             drive_quota_bytes: DEFAULT_DRIVE_QUOTA_BYTES,
             storage_budget_bytes: DEFAULT_STORAGE_BUDGET_BYTES,
             #[cfg(test)]
@@ -253,6 +260,51 @@ impl Config {
         self.public_origin = origin;
         self
     }
+}
+
+fn site_config(
+    get: &impl Fn(&'static str) -> Option<String>,
+    public_origin: &ServerOrigin,
+) -> Result<Option<crate::sites::Config>, ConfigError> {
+    let sites_origin = optional(SITES_ORIGIN, get(SITES_ORIGIN), |value| {
+        ServerOrigin::parse(value)
+            .map_err(|_| "必须是独立的 HTTPS 来源，开发时可用回环 HTTP".to_owned())
+    })?;
+    let sites_addr = optional(SITES_ADDR, get(SITES_ADDR), |value| {
+        value
+            .parse::<SocketAddr>()
+            .map_err(|_| "必须是监听地址，例如 127.0.0.1:8788".to_owned())
+    })?;
+    let operator_device = optional(SITES_OPERATOR, get(SITES_OPERATOR), |value| {
+        if assemble_protocol::primitives::is_valid_id(value) {
+            Ok(value.to_owned())
+        } else {
+            Err("必须是已登记的设备 ID".to_owned())
+        }
+    })?;
+    if (sites_addr.is_some() || operator_device.is_some()) && sites_origin.is_none() {
+        return Err(ConfigError::Missing {
+            variable: SITES_ORIGIN,
+        });
+    }
+    let mut sites = sites_origin
+        .map(|origin| {
+            crate::sites::Config::new(
+                sites_addr
+                    .unwrap_or_else(|| "127.0.0.1:8788".parse().expect("valid loopback address")),
+                origin,
+                public_origin,
+            )
+            .map_err(|reason| ConfigError::Invalid {
+                variable: SITES_ORIGIN,
+                reason,
+            })
+        })
+        .transpose()?;
+    if let Some(sites) = &mut sites {
+        sites.operator_device = operator_device;
+    }
+    Ok(sites)
 }
 
 fn required(

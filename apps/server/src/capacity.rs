@@ -92,6 +92,9 @@ pub(crate) async fn measure(
             planned,
         ));
     }
+    if let Some(pending) = state.sites.pending(exclude) {
+        claims.push(pending);
+    }
     let space = tokio::task::spawn_blocking(move || measured(&root, &claims))
         .await
         .map_err(|_| ApiError::internal("disk capacity worker failed"))?
@@ -147,8 +150,18 @@ fn allocated(root: &Path) -> std::io::Result<u64> {
                 return Err(std::io::Error::other("unexpected capacity path link"));
             }
             if meta.is_dir() {
-                for entry in std::fs::read_dir(path)? {
-                    pending.push(entry?.path());
+                // 暂存目录可能在扫描期间发布或清理，保留余量供尚未结算的预留使用。
+                let entries = match std::fs::read_dir(path) {
+                    Ok(entries) => entries,
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                    Err(error) => return Err(error),
+                };
+                for entry in entries {
+                    match entry {
+                        Ok(entry) => pending.push(entry.path()),
+                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                        Err(error) => return Err(error),
+                    }
                 }
             } else if meta.is_file() && inodes.insert((meta.dev(), meta.ino())) {
                 // BT 文件可以稀疏预分配；长度和硬链接数都不代表实际占用。

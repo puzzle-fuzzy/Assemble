@@ -36,6 +36,7 @@ import {
   MonitorIcon,
   RadioTowerIcon,
   UsersIcon,
+  WorkflowIcon,
 } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { readActivityTarget } from "../lib/activity-api";
@@ -57,6 +58,9 @@ const DhtPage = lazy(async () => ({
 const ActivityPage = lazy(async () => ({
   default: (await import("./activity-page")).ActivityPage,
 }));
+const SitesPage = lazy(async () => ({
+  default: (await import("./sites-page")).SitesPage,
+}));
 
 const navigation = [
   { key: "overview", icon: ChartNoAxesCombinedIcon },
@@ -66,6 +70,7 @@ const navigation = [
   { key: "logins", icon: LogsIcon },
   { key: "activity", icon: ClipboardListIcon },
   { key: "media", icon: FilmIcon },
+  { key: "sites", icon: WorkflowIcon },
   { key: "dht", icon: RadioTowerIcon },
 ] as const;
 
@@ -347,6 +352,11 @@ export function AdminShell({
           {view === "dht" && (
             <Suspense fallback={<LoadingContent />}>
               <DhtPage session={session} onAccessFailure={onAccessFailure} />
+            </Suspense>
+          )}
+          {view === "sites" && (
+            <Suspense fallback={<LoadingContent />}>
+              <SitesPage session={session} onAccessFailure={onAccessFailure} />
             </Suspense>
           )}
         </div>

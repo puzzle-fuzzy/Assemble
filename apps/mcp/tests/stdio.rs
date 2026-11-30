@@ -20,7 +20,7 @@ use tokio_util::sync::CancellationToken;
 
 use support::*;
 
-const TOOLS: [&str; 30] = [
+const TOOLS: [&str; 33] = [
     "assemble_drive_trash_list",
     "assemble_drive_trash_restore",
     "assemble_drive_list",
@@ -30,6 +30,9 @@ const TOOLS: [&str; 30] = [
     "assemble_drive_rename",
     "assemble_drive_preview",
     "assemble_remote_devices",
+    "assemble_sites_list",
+    "assemble_site_versions",
+    "assemble_site_publish",
     "assemble_download_preview",
     "assemble_download_start",
     "assemble_download_status",
@@ -185,6 +188,12 @@ async fn the_client_is_told_what_this_is_and_which_tools_exist() {
     };
     assert_eq!(hint("assemble_planner"), (Some(true), None, None));
     assert_eq!(hint("assemble_drive_list"), (Some(true), None, None));
+    assert_eq!(hint("assemble_sites_list"), (Some(true), None, None));
+    assert_eq!(hint("assemble_site_versions"), (Some(true), None, None));
+    assert_eq!(
+        hint("assemble_site_publish"),
+        (Some(false), Some(true), None)
+    );
     assert_eq!(
         hint("assemble_drive_folder_delete"),
         (Some(false), Some(true), None)
@@ -236,6 +245,10 @@ async fn a_stored_session_lets_the_tools_work_through_the_protocol() {
         text.contains("你在账户里是一台叫“ZCode 的助手”的设备。"),
         "{text}"
     );
+
+    let (is_error, text) = call(&client, "assemble_sites_list", None).await;
+    assert!(is_error);
+    assert!(text.contains("服务端尚未启用静态站点发布"), "{text}");
 
     // 建一条日程，从名单里找到它，再删掉。
     let (is_error, created) = call(

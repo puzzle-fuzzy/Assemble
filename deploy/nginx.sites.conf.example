@@ -1,0 +1,20 @@
+# 静态产物专用虚拟主机。应使用区别于 Assemble 登录地址的主机名及自己的 TLS 证书。
+# 普通 Assemble 域名仍只转发到 8787。独立主机只转发到 8788。
+server {
+    listen 443 ssl;
+    server_name sites.example.com;
+    ssl_certificate /etc/letsencrypt/live/sites.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/sites.example.com/privkey.pem;
+
+    # 预览链接可访问版本，访问日志不保存其中的随机标识。
+    access_log off;
+    error_log /dev/null crit;
+
+    location / {
+        proxy_pass http://127.0.0.1:8788;
+        proxy_buffering off;
+        proxy_set_header Host $http_host;
+        proxy_set_header Cookie "";
+        proxy_set_header Authorization "";
+    }
+}

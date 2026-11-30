@@ -26,6 +26,7 @@ pub mod ranges;
 pub mod remote;
 pub mod remote_host;
 mod remote_secure;
+mod sites;
 pub mod uploads;
 
 pub use assemble_protocol::origin::{OriginError, ServerOrigin};

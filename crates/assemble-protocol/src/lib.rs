@@ -40,6 +40,7 @@ pub mod releases;
 pub mod remote;
 pub mod schedule;
 pub mod sends;
+pub mod sites;
 pub mod system_notifications;
 pub mod updates;
 pub mod uploads;

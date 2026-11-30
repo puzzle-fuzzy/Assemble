@@ -53,6 +53,7 @@ pub struct AppState {
     pub pairings: crate::pairing::Pairings,
     /// 桌面端更新那两个读接口的限速记录。更新包本身在数据目录里，不在这里。
     pub updates: crate::updates::Updates,
+    pub(crate) sites: crate::sites::Runtime,
 }
 
 impl AppState {
@@ -65,6 +66,7 @@ impl AppState {
             dht: Arc::new(crate::dht::runtime::Runtime::default()),
             pairings: crate::pairing::Pairings::default(),
             updates: crate::updates::Updates::default(),
+            sites: crate::sites::Runtime::default(),
             mailer: Arc::new(crate::mail::SmtpMailer(config.smtp.clone())),
             github_flows: crate::github::Flows::default(),
             github_provider: Arc::new(crate::github::GithubProvider(config.github.clone())),
@@ -98,6 +100,8 @@ pub enum ServeError {
     DhtRecovery,
     #[error("media job recovery failed")]
     MediaRecovery,
+    #[error("static site storage recovery failed")]
+    SitesRecovery,
     #[error("the address could not be listened on: {0}")]
     Bind(#[from] std::io::Error),
     #[error("the HTTP server stopped unexpectedly: {0}")]
@@ -124,6 +128,10 @@ async fn private_drive(request: axum::extract::Request, next: axum::middleware::
     response
 }
 
+fn admin_routes() -> Router<Shared> {
+    crate::admin::routes().merge(crate::sites::device_routes())
+}
+
 /// 组装全部路由。
 pub fn router(state: Shared) -> Router {
     let browser_routes = Router::new()
@@ -135,11 +143,13 @@ pub fn router(state: Shared) -> Router {
         .merge(crate::desktop_login::routes())
         .merge(crate::pairing::routes())
         .layer(DefaultBodyLimit::max(16 * 1024));
+    let site_guard =
+        axum::middleware::from_fn_with_state(Arc::clone(&state), crate::sites::primary_guard);
     Router::new()
         .route(HEALTH_PATH, get(health))
         .route(READY_PATH, get(ready))
         .merge(browser_routes)
-        .merge(crate::admin::routes())
+        .merge(admin_routes())
         .merge(crate::media::routes())
         .merge(crate::memos::routes())
         .merge(crate::drive_preview::routes())
@@ -228,6 +238,7 @@ pub fn router(state: Shared) -> Router {
             post(crate::planner::notifications::read_all),
         )
         .layer(DefaultBodyLimit::max(upload_limit()))
+        .layer(site_guard)
         .with_state(state)
 }
 
@@ -282,7 +293,34 @@ pub async fn serve(
 ) -> Result<(), ServeError> {
     let listener = TcpListener::bind(config.addr).await?;
     tracing::info!(address = %listener.local_addr()?.to_string(), "listening");
-    serve_until(listener, state, stop, SHUTDOWN_GRACE).await
+    let Some(sites) = &config.sites else {
+        return serve_until(listener, state, stop, SHUTDOWN_GRACE).await;
+    };
+    let content = TcpListener::bind(sites.addr).await?;
+    crate::sites::upload::recover(&state)
+        .await
+        .map_err(|_| ServeError::SitesRecovery)?;
+    tracing::info!(address = %content.local_addr()?, "listening for static site content");
+    let content_state = Arc::clone(&state);
+    let content_stop = stop.clone();
+    let content_server = async move {
+        let patience = async {
+            content_stop.cancelled().await;
+            tokio::time::sleep(SHUTDOWN_GRACE).await;
+        };
+        tokio::select! {
+            result = axum::serve(content, crate::sites::content_router(content_state))
+                .with_graceful_shutdown(content_stop.clone().cancelled_owned()) => result.map_err(ServeError::Server),
+            () = patience => Ok(()),
+        }
+    };
+    let result = tokio::try_join!(
+        serve_until(listener, Arc::clone(&state), stop, SHUTDOWN_GRACE),
+        content_server
+    );
+    state.sites.stop_uploads();
+    result?;
+    Ok(())
 }
 
 /// 在已经绑定的监听地址上提供服务，直到 `stop` 被触发；之后最多再等 `grace` 这么久。
@@ -313,11 +351,13 @@ pub async fn serve_until(
     let shutdown = async move {
         waiting.cancelled().await;
         tracing::info!("shutting down");
+        closing.sites.stop_uploads();
         // 事件流是永不主动结束的长连接。不先收掉它们，优雅退出会一直等下去。
         closing.hub.close();
         closing.magnets.shutdown().await;
         closing.dht.shutdown().await;
         closing.media.shutdown(&closing.pool).await;
+        closing.sites.wait_for_upload().await;
     };
     let patience = async move {
         stop.cancelled().await;
@@ -335,6 +375,7 @@ pub async fn serve_until(
         }
     };
     // HTTP 出错或宽限到期时，优雅退出 future 也可能被取消，仍显式回收采集任务。
+    cleanup.sites.stop_uploads();
     cleanup.magnets.shutdown().await;
     cleanup.dht.shutdown().await;
     result
