@@ -2,9 +2,15 @@
 
 实际运行版本以 `docker inspect` 的镜像引用为准，下列发布记录保留各次证据。
 
-## 个人使用与共享片库升级（待发布）
+## 2026-11-30 共享片库、日程查询、静态站点结构与审计来源发布
 
-2026-11-30 用户要求取消账户容量配额和固定全站字节预算，所有存储按实际磁盘与在途物理空间承诺准入。旧 `ASSEMBLE_DRIVE_QUOTA_BYTES` / `ASSEMBLE_STORAGE_BUDGET_BYTES` 兼容忽略。新增 `0019_shared_media.sql` 无损迁移私人影视为共享，`0020_physical_storage_reservations.sql` 修正旧上传的峰值承诺。升级前保存一致备份并演练，核对条目、图片、观看状态、来源与旧迁移校验和；以实际部署回执为准。见[决策 0020](../decisions/0020-personal-project-and-shared-media.md)。
+正式服务已更新为 `ghcr.io/puzzle-fuzzy/assemble-server:57cd27c05104`，源码 `57cd27c05104e48eb75e2d780bd9f7915d0dd593` 已推送 `main`，运行镜像标识为 `sha256:0f614f4da5d8df9f54ed908cfdebb2052e63d1017510573e05413b95dfe45325`。[验证流程](https://github.com/puzzle-fuzzy/Assemble/actions/runs/46441720834)的 macOS、Windows 与 iOS 检查及[服务端镜像](https://github.com/puzzle-fuzzy/Assemble/actions/runs/46441720964)均成功；最终本机 `bun run verify` 通过，用时 142.5 秒，645 项 TypeScript/工具测试、895 项 Rust 测试通过，4 项既有忽略项未执行。
+
+受限备份与回执在 `/var/backups/assemble/20261130-224907-audit-57cd27c05104/`：包括 `data-before.tar`（857,477,120 字节）、`config-before.tgz`、`env-before`、摘要及停写前后清单和比较结果，目录 0700、文件 0600。先在线上数据副本演练 18→23，核对旧列、旧迁移账本、SQLite 图片 BLOB、`blobs/` 及全部非数据库文件；无网络容器实际启动后就绪 200、匿名受保护接口 401。副本演练发现临时容器 `--rm` 清理竞态，修正并重跑成功，未影响正式服务。正式切换仅停写一次，72.39 秒后就绪，容器 healthy、uid 10001；挂载、端口、密钥、Compose、镜像引用以外的环境及桌面更新文件核对未变。
+
+正式库迁移 1～23 校验和全部匹配，完整性检查通过、外键错误为 0。共享迁移将 7 条私人记录转为共享，现有 158 条均为共享，其中已看 68 条、想看 90 条；按迁移预期比较后，条目其余字段、图片、来源、旧审计和其他业务内容保留。原有 83 条审计来源均为 `unknown`、名称为 null，不回填历史身份。账户容量配额和固定全站字节预算已取消，旧 `ASSEMBLE_DRIVE_QUOTA_BYTES` / `ASSEMBLE_STORAGE_BUDGET_BYTES` 兼容忽略；容量按真实磁盘及在途物理承诺准入。见[决策 0020](../decisions/0020-personal-project-and-shared-media.md)和[审计来源报告](../reports/2026-11-30-audit-sources.md)。
+
+公网健康、就绪、管理端、影视及下载页均为 200；匿名管理会话和操作日志为 401、no-store。匿名影视列表包含 158 条且不暴露备注或磁力；《七月与安生》《同桌的你》仍为想看，《垫底辣妹》仍为已看，封面均为 200。管理端首页和活动日志资源块已核对含新来源实现；正式 Chrome 复用既有登录标签刷新后只读确认“操作来源”、20 条旧记录的“来源未记录”及 6 处既有 Mac 设备名，未新建会话或提交业务变更。本次未发布或安装桌面更新；静态站点仅部署代码及表结构，尚未配置独立内容来源。服务恢复写入后保全最新数据并向前修复，不以旧库覆盖。开发机去敏材料位于忽略目录 `data/local/audit-source-check/release/`。
 
 ## 服务器磁力升级
 
