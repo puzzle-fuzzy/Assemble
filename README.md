@@ -76,9 +76,13 @@ bun run media:dev    # 影视展示站开发页面：127.0.0.1:1422/movies/，�
 bun run releases:dev # 产品下载页开发页面：127.0.0.1:1423/download/，复用本地服务端
 bun run mcp          # 构建给助手用的入口 target/release/assemble-mcp，连正式服务
 bun run build        # 打包桌面端安装包，版本是 0.1.<提交数>；macOS 上构建完接着用本地证书签名
+bun run release:check # 检查同一提交的三条 CI 与 Windows 包回执；不构建、不签名、不连接 SSH
+bun run release:ledger # 查看本机版本账本；发布、设备安装与未知状态分别记录
 bun run release:publish # 只在发布用的那台 Mac 上：取 Windows 安装包、构建并签名、送到服务器校验；加 --apply 才发布
 bun run sign:mac     # macOS 上用本地自签证书给刚构建的程序签名；build、mcp、browser:host 构建完会自动接着做
 ```
+
+桌面发布先用独立预检核对三条 CI、服务来源和实际包摘要，规则与账本范围见[发布预检手册](docs/runbooks/release-preflight.md)。服务器发布成功与设备安装成功分别记录，未采集的实际版本保持未知。
 
 `bun run acceptance` 启动前先按[账户配置手册](docs/runbooks/email-and-github.md)设置本机 SMTP；第一次运行时让你给本机账户 `dev` 设一个密码，再由本人在浏览器里补绑、验证邮箱，然后启动桌面应用；要你亲手做的只有三件：在应用里登录、往回发一个文件、从菜单栏退出。其余的——起服务端、让一台叫"工作电脑"的替身设备发文件、核对落盘的摘要与回执——都由它做。用完 `bun run acceptance stop` 收摊。只起其中一样、或者主流程之外的不顺利情况怎么试，见[运行手册](docs/runbooks/verify-macos-launch.md)。
 

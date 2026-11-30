@@ -10,42 +10,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  assertLocallySigned,
-  type InstallerRun,
-  installerRun,
-} from "./publish.ts";
-
-const SHA = "6b0d2ea27d2e4e4d0d5a3f4c8b9a0c1d2e3f4a5b";
-
-function run(overrides: Partial<InstallerRun> = {}): InstallerRun {
-  return {
-    databaseId: 1,
-    headBranch: "main",
-    headSha: SHA,
-    event: "workflow_dispatch",
-    status: "completed",
-    conclusion: "success",
-    createdAt: "2026-11-27T02:00:00Z",
-    ...overrides,
-  };
-}
+import { assertLocallySigned } from "./publish.ts";
 
 describe("发布桌面端的更新", () => {
-  test("Windows 的安装包取自这个提交跑完并且成功的那一次，几次都成功时取最新的", () => {
-    const newest = run({ databaseId: 3, createdAt: "2026-11-27T03:00:00Z" });
-    const others = [
-      run({ databaseId: 9, headSha: "other" }),
-      run({ databaseId: 8, conclusion: "failure" }),
-      run({ databaseId: 7, status: "in_progress", conclusion: null }),
-      run({ databaseId: 2, event: "push", headBranch: "v0.1.116" }),
-      newest,
-    ];
-    expect(installerRun(others, SHA)?.databaseId).toBe(3);
-    expect(installerRun([run({ conclusion: "failure" })], SHA)).toBeUndefined();
-    expect(installerRun([], SHA)).toBeUndefined();
-  });
-
   test.skipIf(process.platform !== "darwin")(
     "没用本地证书签的应用包发不出去，签了也不完整的不行",
     () => {
