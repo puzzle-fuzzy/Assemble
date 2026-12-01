@@ -2,6 +2,14 @@
 
 实际运行版本以 `docker inspect` 的镜像引用为准，下列发布记录保留各次证据。
 
+## 2026-12-01 日志、传输指标与双平台桌面发布
+
+业务源码 `5dc4dc3` 已推送 `main`，正式服务运行 `ghcr.io/puzzle-fuzzy/assemble-server:5dc4dc306dbd`，镜像 ID 为 `sha256:c471a5664f12b2cc97f75556a72b113853f62f6671e134889a59ab74d1af6f31`。本机完整验证及同一提交的 macOS／Windows 验证、镜像和安装包流程全部成功。
+
+先完成无网络副本演练，再停写一次升级；迁移保持 23→23，开放写入前全部表列、BLOB 和非数据库内容精确一致，未归一化或改迁移账本。从停止到 ready 为 70.9 秒，容器 healthy、UID 10001；镜像以外的环境、Compose、挂载、密钥与共用 nginx 不变。完整备份和回执在 `/var/backups/assemble/20261201-073933-full-5dc4dc306dbd/`，数据归档 850,391,040 字节，目录 0700、材料 0600。开放写入后禁止用旧库覆盖，生命周期变化另作观测和审查。
+
+Mac／Windows 的 `0.1.170` 签名更新已通过服务器验签并发布，下载页两份安装包的公网 HEAD、完整 GET、长度及 SHA-256 全部核对通过。本机 Mac 已通过内置更新器重启为 `0.1.170.5dc4dc3`，深度严格签名通过；系统钥匙串授权后的登录恢复仍待本人完成后复核。MCP 已构建、签名并核对 35 个工具；新版 Windows 真机安装及双机指标未重新验收。Windows artifact 下载运输替代、Mac DMG 签后重制的原因、失败记录和独立回执见[完整发布记录](../reports/2026-12-01-full-release.md)。
+
 ## 2026-11-30 共享片库、日程查询、静态站点结构与审计来源发布
 
 正式服务已更新为 `ghcr.io/puzzle-fuzzy/assemble-server:57cd27c05104`，源码 `57cd27c05104e48eb75e2d780bd9f7915d0dd593` 已推送 `main`，运行镜像标识为 `sha256:0f614f4da5d8df9f54ed908cfdebb2052e63d1017510573e05413b95dfe45325`。[验证流程](https://github.com/puzzle-fuzzy/Assemble/actions/runs/46441720834)的 macOS、Windows 与 iOS 检查及[服务端镜像](https://github.com/puzzle-fuzzy/Assemble/actions/runs/46441720964)均成功；最终本机 `bun run verify` 通过，用时 142.5 秒，645 项 TypeScript/工具测试、895 项 Rust 测试通过，4 项既有忽略项未执行。
