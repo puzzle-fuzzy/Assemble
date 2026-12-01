@@ -9,6 +9,7 @@ import {
   isPlannerRevision,
   isPlatform,
   isSnapshot,
+  isTransferView,
 } from "@/lib/guard";
 import type { Snapshot, TransferView } from "@/lib/types";
 
@@ -182,6 +183,40 @@ const TRANSFER: TransferView = {
 function transfer(overrides: Partial<TransferView>): TransferView {
   return { ...TRANSFER, ...overrides };
 }
+
+test("传输指标可缺省，存在时只接受完整阶段和有限的非负数值", () => {
+  const metrics = {
+    stage: "uploading",
+    transferredBytes: 1024,
+    elapsedMs: 1200,
+    bytesPerSecond: 512,
+  };
+  expect(isTransferView(TRANSFER)).toBe(true);
+  expect(isTransferView({ ...TRANSFER, metrics })).toBe(true);
+  expect(
+    isTransferView({
+      ...TRANSFER,
+      metrics: { ...metrics, bytesPerSecond: null },
+    }),
+  ).toBe(true);
+  for (const broken of [
+    null,
+    {},
+    { ...metrics, stage: "unknown" },
+    { ...metrics, transferredBytes: -1 },
+    { ...metrics, transferredBytes: 0.5 },
+    { ...metrics, transferredBytes: Number.MAX_SAFE_INTEGER + 1 },
+    { ...metrics, elapsedMs: Number.NaN },
+    { ...metrics, elapsedMs: Number.POSITIVE_INFINITY },
+    { ...metrics, elapsedMs: -1 },
+    { ...metrics, bytesPerSecond: -1 },
+    { ...metrics, bytesPerSecond: Number.POSITIVE_INFINITY },
+    { ...metrics, bytesPerSecond: Number.NaN },
+    { ...metrics, bytesPerSecond: undefined },
+  ]) {
+    expect(isTransferView({ ...TRANSFER, metrics: broken })).toBe(false);
+  }
+});
 
 /** 故意不合法的传输记录：每个都有一处取值不对。 */
 const BROKEN_TRANSFERS: unknown[] = [

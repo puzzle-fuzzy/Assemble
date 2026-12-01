@@ -15,6 +15,7 @@
 
 pub mod download;
 pub mod hash;
+pub mod meter;
 pub mod source;
 pub mod staged;
 

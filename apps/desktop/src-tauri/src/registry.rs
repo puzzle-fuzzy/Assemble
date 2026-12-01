@@ -29,6 +29,8 @@ use crate::state::DeviceView;
 
 mod history;
 pub use history::History;
+mod metrics;
+pub use metrics::{TransferMetrics, TransferStage};
 
 /// 一次传输走到了哪一步。收与发共用一套说法，界面按方向各自措辞。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -158,6 +160,9 @@ pub struct TransferView {
     pub resumable: bool,
     /// 另一头是谁：一台设备，还是云盘。文案据此措辞。
     pub target: TransferTarget,
+    /// 本进程实际观察到的指标；旧历史没有时保持缺省。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metrics: Option<TransferMetrics>,
 }
 
 /// 一条传输的另一头是谁。
@@ -273,6 +278,8 @@ pub struct TransferRecord {
     pub download: Option<assemble_device::resume::Checkpoint>,
     #[serde(default)]
     pub legacy: bool,
+    #[serde(skip)]
+    observation: metrics::Observation,
 }
 
 impl TransferRecord {
@@ -306,6 +313,7 @@ impl TransferRecord {
                 retryable: false,
                 resumable: false,
                 target: TransferTarget::Device,
+                metrics: None,
             },
             origin: Origin::Incoming(send.clone()),
             attempts: 0,
@@ -316,6 +324,7 @@ impl TransferRecord {
             recorded_at: send.created_at,
             download: None,
             legacy: false,
+            observation: metrics::Observation::default(),
         }
     }
 
@@ -334,6 +343,7 @@ impl TransferRecord {
                 retryable: false,
                 resumable: false,
                 target: destination.target(),
+                metrics: None,
             },
             origin: Origin::Outgoing(Outgoing {
                 destination: destination.clone(),
@@ -349,6 +359,7 @@ impl TransferRecord {
             recorded_at: Timestamp::now(),
             download: None,
             legacy: false,
+            observation: metrics::Observation::default(),
         }
     }
 
@@ -368,6 +379,7 @@ impl TransferRecord {
                 retryable: false,
                 resumable: false,
                 target: TransferTarget::Drive,
+                metrics: None,
             },
             origin: Origin::FromDrive(file.clone()),
             attempts: 0,
@@ -379,6 +391,7 @@ impl TransferRecord {
             recorded_at: Timestamp::now(),
             download: None,
             legacy: false,
+            observation: metrics::Observation::default(),
         }
     }
 
@@ -745,7 +758,12 @@ impl Registry {
                 r.cloud()
                     && (r.view.phase.is_active() || r.needs_upload_abort() || r.download.is_some())
             })
-            .cloned()
+            .map(|record| {
+                let mut saved = record.clone();
+                saved.observation = metrics::Observation::default();
+                saved.view.metrics = None;
+                saved
+            })
             .collect()
     }
     pub fn detach_recovery(&mut self) {
@@ -814,14 +832,10 @@ impl Registry {
         {
             return false;
         }
-        record.view.progress = if checkpoint.size == 0 {
-            0.0
-        } else {
-            f64::from(u32::try_from(checkpoint.offset()).unwrap_or(u32::MAX))
-                / f64::from(u32::try_from(checkpoint.size).unwrap_or(u32::MAX))
-                * 0.99
-        };
+        let bytes = checkpoint.offset();
+        let size = checkpoint.size;
         record.download = Some(checkpoint);
+        self.progress_bytes(id, bytes, size);
         true
     }
     pub fn download_cleaned(&mut self, id: &str) {
@@ -976,6 +990,7 @@ impl Registry {
                         view.phase,
                         TransferPhase::Queued | TransferPhase::InProgress | TransferPhase::Paused
                     );
+                view.metrics = metrics::view(&record.observation);
                 view
             })
             .collect()
@@ -1145,6 +1160,7 @@ impl Registry {
     }
 
     /// 进度。只在整个百分比变了的时候才算一次变化，不然每来一段数据都要惊动界面。
+    #[cfg(test)]
     pub fn progress(&mut self, id: &str, fraction: f64) {
         if let Some(record) = self.record(id)
             && record.view.phase == TransferPhase::InProgress
@@ -1243,6 +1259,14 @@ impl Registry {
             _ => record.view.failure.and_then(TransferFailure::reported),
         };
         Some((record.incoming_record().cloned()?, report))
+    }
+
+    pub fn settlement_attempt(&self, id: &str) -> Option<u32> {
+        self.transfers
+            .iter()
+            .find(|record| record.id() == id)
+            .filter(|record| record.needs_settlement())
+            .map(|record| record.attempts.saturating_add(1))
     }
 
     /// 一个已经收到的文件在本机的位置。没收到、或者记录已经不在了时为 `None`。

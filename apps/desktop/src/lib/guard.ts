@@ -27,6 +27,7 @@ import type {
   StreamState,
   TransferDirection,
   TransferFailure,
+  TransferMetrics,
   TransferPhase,
   TransferTarget,
   TransferView,
@@ -174,6 +175,36 @@ export function isTransferTarget(value: unknown): value is TransferTarget {
   return value === "device" || value === "drive";
 }
 
+export function isTransferMetrics(value: unknown): value is TransferMetrics {
+  return (
+    isRecord(value) &&
+    typeof value.stage === "string" &&
+    [
+      "preparing",
+      "uploading",
+      "downloading",
+      "verifying",
+      "publishing",
+      "waiting",
+      "receipt",
+      "paused",
+      "retrying",
+      "complete",
+      "stopped",
+    ].includes(String(value.stage)) &&
+    typeof value.transferredBytes === "number" &&
+    Number.isSafeInteger(value.transferredBytes) &&
+    value.transferredBytes >= 0 &&
+    typeof value.elapsedMs === "number" &&
+    Number.isSafeInteger(value.elapsedMs) &&
+    value.elapsedMs >= 0 &&
+    (value.bytesPerSecond === null ||
+      (typeof value.bytesPerSecond === "number" &&
+        Number.isFinite(value.bytesPerSecond) &&
+        value.bytesPerSecond >= 0))
+  );
+}
+
 export function isTransferView(value: unknown): value is TransferView {
   return (
     isRecord(value) &&
@@ -188,6 +219,7 @@ export function isTransferView(value: unknown): value is TransferView {
     (value.failure === null || isTransferFailure(value.failure)) &&
     typeof value.retryable === "boolean" &&
     (value.resumable === undefined || typeof value.resumable === "boolean") &&
+    (value.metrics === undefined || isTransferMetrics(value.metrics)) &&
     isTransferTarget(value.target)
   );
 }

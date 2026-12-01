@@ -15,6 +15,7 @@ mod commands;
 mod drive_preview;
 mod drive_tree;
 mod launch;
+mod logging;
 mod notify;
 mod planner;
 mod registry;
@@ -35,8 +36,12 @@ mod update;
 #[cfg(all(debug_assertions, target_os = "macos"))]
 pub mod planner_sync_smoke;
 
-use std::io::{self, Write};
-use std::sync::{Arc, Mutex, PoisonError};
+// 独立可见 Wry 夹具：不进入正式启动、系统凭据或通知流程。
+#[cfg(all(debug_assertions, target_os = "macos"))]
+pub mod transfer_metrics_smoke;
+
+use std::io;
+use std::sync::Arc;
 
 use assemble_client::{Client, ServerOrigin};
 use assemble_protocol::origin::OriginError;
@@ -44,8 +49,8 @@ use assemble_store::logfile::LogFile;
 use assemble_store::secret::SecretStore;
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_autostart::MacosLauncher;
-use tracing_subscriber::fmt::MakeWriter;
 
+use crate::logging::{Sink, init_logging};
 use crate::state::{AppState, BACKGROUND_ARG, MAIN_WINDOW};
 
 #[derive(Debug, thiserror::Error)]
@@ -290,7 +295,7 @@ fn start(
         handle
             .path()
             .app_log_dir()
-            .map_err(|error| io::Error::other(error.to_string()))
+            .map_err(|_| io::Error::other("local log directory is unavailable"))
             .and_then(|directory| LogFile::open(&directory, "desktop.log")),
     );
     // 记的是应用自己的版本（自动更新拿它比先后），不是 cargo 包的那个 0.1.0。
@@ -430,146 +435,9 @@ fn open_main_window(app: &tauri::AppHandle, visible: bool) -> tauri::Result<()> 
     Ok(())
 }
 
-/// 日志写到哪儿：标准错误，加上应用启动之后的一个本机文件。
-///
-/// 全局的日志分发只能装一次，所以写入口在 Tauri 起来之前就得交出去；那时还不知道
-/// 应用的目录在哪，文件要晚一步才接上。接上之前的那些只写标准错误。
-#[derive(Clone, Default)]
-struct Sink(Arc<Mutex<Option<LogFile>>>);
-
-impl Sink {
-    /// 把本机日志文件接上。打不开就只写标准错误，应用照常运行。
-    fn attach(&self, opened: io::Result<LogFile>) {
-        let mut slot = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        match opened {
-            Ok(log) => *slot = Some(log),
-            Err(error) => tracing::warn!(
-                %error,
-                "the local log file could not be opened; logs stay on stderr"
-            ),
-        }
-    }
-}
-
-impl<'a> MakeWriter<'a> for Sink {
-    type Writer = SinkWriter<'a>;
-
-    fn make_writer(&'a self) -> Self::Writer {
-        SinkWriter(self)
-    }
-}
-
-/// 一次写入的两头：标准错误，和接上之后的本机文件。
-struct SinkWriter<'a>(&'a Sink);
-
-impl Write for SinkWriter<'_> {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        std::io::stderr().write_all(buf)?;
-        if let Some(log) = self
-            .0
-            .0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .as_mut()
-        {
-            // 文件写不进去不算日志失败：标准错误上那一份已经写过了。
-            let _ = log.write(buf);
-        }
-        Ok(buf.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        std::io::stderr().flush()
-    }
-}
-
-fn init_logging(sink: Sink) {
-    use tracing_subscriber::EnvFilter;
-    use tracing_subscriber::prelude::*;
-
-    let default_level = if cfg!(debug_assertions) {
-        "debug"
-    } else {
-        "info"
-    };
-    let filter =
-        EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(default_level));
-    // 同时写标准错误和一个限大小的本机文件。两边都不记录任何凭据——这是各处写日志时
-    // 守的规矩。不带颜色：文件里留着那串转义码没法读。
-    // enigo 的 debug 日志会逐字打印输入；即使环境显式要求 trace 也不能记录它。
-    let _ = tracing_subscriber::registry()
-        .with(filter)
-        .with(tracing_subscriber::filter::filter_fn(|meta| {
-            allowed_log_target(meta.target())
-        }))
-        .with(
-            tracing_subscriber::fmt::layer()
-                .with_ansi(false)
-                .with_writer(sink),
-        )
-        .try_init();
-}
-
-fn allowed_log_target(target: &str) -> bool {
-    target != "enigo"
-        && !target.starts_with("enigo::")
-        && !target.starts_with("librqbit")
-        && target != "reqwest"
-        && !target.starts_with("reqwest::")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn remote_input_library_logs_are_filtered_even_at_trace() {
-        use tracing_subscriber::prelude::*;
-        let dir = tempfile::tempdir().unwrap();
-        let sink = Sink::default();
-        sink.attach(LogFile::open(dir.path(), "desktop.log"));
-        let subscriber = tracing_subscriber::registry()
-            .with(tracing_subscriber::EnvFilter::new("trace"))
-            .with(tracing_subscriber::filter::filter_fn(|meta| {
-                allowed_log_target(meta.target())
-            }))
-            .with(
-                tracing_subscriber::fmt::layer()
-                    .with_ansi(false)
-                    .with_writer(sink),
-            );
-        tracing::subscriber::with_default(subscriber, || {
-            tracing::debug!(target:"enigo::win::win_impl","synthetic-input-must-not-appear");
-            tracing::info!(target:"enigo","synthetic-input-must-not-appear");
-            tracing::info!(target:"librqbit::torrent","synthetic-input-must-not-appear");
-            tracing::trace!(target:"reqwest::connect","synthetic-input-must-not-appear");
-            tracing::info!(target:"assemble_desktop_lib","normal-diagnostic");
-        });
-        let logged = std::fs::read_to_string(dir.path().join("desktop.log")).unwrap();
-        assert!(!logged.contains("synthetic-input"));
-        assert!(logged.contains("normal-diagnostic"));
-    }
-
-    #[test]
-    fn what_reaches_stderr_also_reaches_the_file_once_it_is_attached() {
-        let dir = tempfile::tempdir().unwrap();
-        let sink = Sink::default();
-        // 还没接上文件：照常写，不出错。
-        writeln!(sink.make_writer(), "before").unwrap();
-        // 接上之后：每一行都进了文件。
-        sink.attach(LogFile::open(dir.path(), "desktop.log"));
-        let mut writer = sink.make_writer();
-        writer.write_all(b"first line\n").unwrap();
-        writer.write_all(b"second line\n").unwrap();
-        writer.flush().unwrap();
-        assert_eq!(
-            std::fs::read_to_string(dir.path().join("desktop.log")).unwrap(),
-            "first line\nsecond line\n"
-        );
-        // 打不开文件也不碍事：只写标准错误。
-        sink.attach(Err(io::Error::other("no such directory")));
-        writeln!(sink.make_writer(), "still fine").unwrap();
-    }
 
     #[test]
     fn a_configured_origin_wins_over_both_fallbacks() {

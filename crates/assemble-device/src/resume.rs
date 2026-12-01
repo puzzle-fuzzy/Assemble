@@ -171,9 +171,18 @@ impl Checkpoint {
         &self,
         cancel: &tokio_util::sync::CancellationToken,
     ) -> Result<Received, TransferError> {
+        self.publish_observed(cancel, |_| {}).await
+    }
+
+    pub async fn publish_observed(
+        &self,
+        cancel: &tokio_util::sync::CancellationToken,
+        mut observe: impl FnMut(assemble_transfer::download::SaveStage) + Send,
+    ) -> Result<Received, TransferError> {
         if self.offset() != self.size {
             return Err(TransferError::IncompleteDownload);
         }
+        observe(assemble_transfer::download::SaveStage::Verifying);
         let root = self.root().await?;
         let destination = self.directory.join(&self.name);
         let mut staged = StagedFile::create(&destination).await?;
@@ -194,6 +203,7 @@ impl Checkpoint {
         if cancel.is_cancelled() {
             return Err(TransferError::Cancelled);
         }
+        observe(assemble_transfer::download::SaveStage::Publishing);
         staged.publish_strict().await?;
         Ok(Received {
             path: destination,

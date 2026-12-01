@@ -10,13 +10,14 @@ use chrono::Local;
 use rmcp::ServerHandler;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{CallToolResult, ContentBlock, Implementation, ServerCapabilities, ServerConfig};
-use rmcp::service::{QuitReason, ServerInitializeError};
+use rmcp::service::QuitReason;
 use rmcp::tool;
 use rmcp::{ServiceExt, tool_handler, tool_router};
 use std::sync::Arc;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio_util::sync::CancellationToken;
 
+use crate::diagnostics;
 use crate::planning::Now;
 use crate::session::{SessionError, SessionSource};
 use crate::tools::{
@@ -50,7 +51,7 @@ macro_rules! attempt {
                 };
                 answer($body)
             }
-            Err(error) => not_signed_in(error),
+            Err(error) => not_signed_in(&error),
         }
     }};
 }
@@ -58,16 +59,23 @@ macro_rules! attempt {
 fn answer(result: Result<String, Failure>) -> CallToolResult {
     match result {
         Ok(text) => CallToolResult::success(vec![ContentBlock::text(text)]),
-        Err(failure) => CallToolResult::error(vec![ContentBlock::text(failure.message())]),
+        Err(failure) => {
+            diagnostics::failure(failure.diagnostic_class());
+            CallToolResult::error(vec![ContentBlock::text(failure.message())])
+        }
     }
 }
 
-/// 拿不到登录。没登录过是最常见的；钥匙串读不出来是另一回事，缘由只进日志。
-fn not_signed_in(error: SessionError) -> CallToolResult {
+/// 拿不到登录。诊断只记固定故障分类，不格式化钥匙串或网络异常。
+fn not_signed_in(error: &SessionError) -> CallToolResult {
     let message = match error {
-        SessionError::NotLoggedIn => Failure::LoggedOut,
-        other => {
-            tracing::warn!(%other, "the assistant session could not be loaded");
+        SessionError::NotLoggedIn => {
+            diagnostics::failure("not_signed_in");
+            Failure::LoggedOut
+        }
+        SessionError::Store(_) | SessionError::Corrupt | SessionError::Build(_) => {
+            diagnostics::failure("session_unavailable");
+            tracing::warn!("the assistant session could not be loaded");
             Failure::Other(
                 "这台助手的登录状态读不出来（系统钥匙串不可用，或者里面存的东西不对）。\
                  请让用户运行 `assemble-mcp status` 看一眼，必要时重新 `assemble-mcp login`。"
@@ -523,6 +531,20 @@ impl<S: SessionSource> Assistant<S> {
 #[allow(clippy::unused_async_trait_impl)]
 #[tool_handler]
 impl<S: SessionSource> ServerHandler for Assistant<S> {
+    async fn call_tool(
+        &self,
+        request: rmcp::model::CallToolRequestParams,
+        context: rmcp::service::RequestContext<rmcp::RoleServer>,
+    ) -> Result<rmcp::model::CallToolResponse, rmcp::ErrorData> {
+        let router = Self::tool_router();
+        let name = router
+            .get(&request.name)
+            .map_or("unknown", |tool| tool.name.as_ref());
+        let cancel = context.ct.clone();
+        let call = rmcp::handler::server::tool::ToolCallContext::new(self, request, context);
+        diagnostics::tool_call(name, cancel, router.call(call)).await
+    }
+
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("assemble", env!("CARGO_PKG_VERSION")))
@@ -533,11 +555,20 @@ impl<S: SessionSource> ServerHandler for Assistant<S> {
 /// 没能提供服务，或者中途断了。
 #[derive(Debug, thiserror::Error)]
 pub enum Serving {
-    #[error("the MCP session could not be started or ended early: {0}")]
-    // SDK 的这个错误里装着整条没收全的消息，个头不小：装进盒子里，别让每个结果都跟着变大。
-    Transport(Box<ServerInitializeError>),
+    // SDK 初始化错误可能包含整条协议消息，故意不保存或格式化原异常。
+    #[error("the MCP session could not be initialized")]
+    Transport,
     #[error("the MCP session task panicked")]
     Crashed,
+}
+
+impl Serving {
+    pub const fn code(&self) -> &'static str {
+        match self {
+            Self::Transport => "initialization_failed",
+            Self::Crashed => "task_failed",
+        }
+    }
 }
 
 /// 在一条双向的字节流上提供服务，直到客户端把流关上。
@@ -554,6 +585,6 @@ where
     let running = assistant
         .serve((input, output))
         .await
-        .map_err(|error| Serving::Transport(Box::new(error)))?;
+        .map_err(|_| Serving::Transport)?;
     running.waiting().await.map_err(|_| Serving::Crashed)
 }

@@ -228,7 +228,13 @@
         "failure": null,
         "retryable": false,
         "target": "drive",
-        "resumable": true
+        "resumable": true,
+        "metrics": {
+          "stage": "paused",
+          "transferredBytes": 512,
+          "elapsedMs": 3000,
+          "bytesPerSecond": null
+        }
       },
       {
         "id": "out-destinationChanged",
@@ -885,7 +891,13 @@
         "failure": null,
         "retryable": false,
         "target": "device",
-        "resumable": false
+        "resumable": false,
+        "metrics": {
+          "stage": "downloading",
+          "transferredBytes": 471859,
+          "elapsedMs": 5000,
+          "bytesPerSecond": null
+        }
       },
       {
         "id": "0f1e2d3c4b5a69788796a5b4c3d2e1f2",
@@ -1393,7 +1405,13 @@
         "failure": null,
         "retryable": false,
         "target": "device",
-        "resumable": false
+        "resumable": false,
+        "metrics": {
+          "stage": "waiting",
+          "transferredBytes": 1048576,
+          "elapsedMs": 7000,
+          "bytesPerSecond": null
+        }
       },
       {
         "id": "out-1",
@@ -1686,7 +1704,13 @@
         "failure": null,
         "retryable": false,
         "target": "device",
-        "resumable": false
+        "resumable": false,
+        "metrics": {
+          "stage": "uploading",
+          "transferredBytes": 4718592,
+          "elapsedMs": 4000,
+          "bytesPerSecond": 1179648
+        }
       },
       {
         "id": "out-10",

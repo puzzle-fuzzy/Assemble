@@ -58,6 +58,7 @@ impl Registry {
                 };
                 view.retryable = false;
                 view.resumable = false;
+                view.metrics = None;
                 let send = match &record.origin {
                     Origin::Incoming(send) => Some(send.clone()),
                     Origin::Outgoing(outgoing) => outgoing.send.clone(),
@@ -110,6 +111,7 @@ impl Registry {
             }
             view.retryable = false;
             view.resumable = false;
+            view.metrics = None;
             let saved_path = entry
                 .saved_path
                 .filter(|path| view.phase == TransferPhase::Complete && path.is_absolute());
@@ -131,6 +133,7 @@ impl Registry {
                 recorded_at: entry.recorded_at,
                 download: None,
                 legacy: false,
+                observation: super::metrics::Observation::default(),
             });
         }
         result.next_local = result.next_local.max(history.next_local.min(u64::MAX - 1));

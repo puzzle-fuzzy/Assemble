@@ -20,7 +20,7 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 
 use assemble_transfer::TransferError;
-use assemble_transfer::download::{SaveOptions, StagedDownload, stage};
+use assemble_transfer::download::{SaveOptions, StagedDownload};
 use assemble_transfer::staged::is_staging_name;
 use tokio::io::{AsyncRead, ReadBuf};
 
@@ -121,12 +121,32 @@ pub async fn accept<R>(
 where
     R: AsyncRead + Unpin,
 {
+    accept_observed(directory, raw_name, source, options, |_| {}).await
+}
+
+pub async fn accept_observed<R>(
+    directory: &Path,
+    raw_name: &str,
+    source: &mut R,
+    options: SaveOptions<'_>,
+    mut observe: impl FnMut(assemble_transfer::download::SaveStage) + Send,
+) -> Result<Received, TransferError>
+where
+    R: AsyncRead + Unpin,
+{
     let name = choose_file_name(directory, &safe_file_name(raw_name)).await?;
     let destination = confirm_target(directory, &name).await?;
     let mut source = Tagged { inner: source };
-    let staged = stage(&destination, &mut source, options).await?;
+    let staged = assemble_transfer::download::stage_observed(
+        &destination,
+        &mut source,
+        options,
+        &mut observe,
+    )
+    .await?;
     // 下载可能持续了很久：发布之前再确认一次，目录还是不是原来那个。
     let destination = confirm_target(directory, &name).await?;
+    observe(assemble_transfer::download::SaveStage::Publishing);
     publish(staged, destination).await
 }
 
@@ -279,6 +299,43 @@ mod tests {
             max_bytes: Some(100_000_000),
             ..SaveOptions::new(cancel)
         }
+    }
+
+    #[tokio::test]
+    async fn observed_save_only_reports_publish_after_successful_verification() {
+        use assemble_transfer::download::SaveStage;
+        let (_temporary, directory) = directory();
+        let bytes = b"verified sample";
+        let expected = digest(bytes);
+        let cancel = CancellationToken::new();
+        let mut phases = Vec::new();
+        let saved = accept_observed(
+            &directory,
+            "sample.txt",
+            &mut Cursor::new(bytes),
+            options(&cancel, &expected, bytes.len()),
+            |phase| {
+                assert!(!directory.join("sample.txt").exists());
+                phases.push(phase);
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(phases, [SaveStage::Verifying, SaveStage::Publishing]);
+        assert_eq!(fs::read(saved.path).unwrap(), bytes);
+        phases.clear();
+        let error = accept_observed(
+            &directory,
+            "broken.txt",
+            &mut Cursor::new(bytes),
+            options(&cancel, &"0".repeat(64), bytes.len()),
+            |phase| phases.push(phase),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(error, TransferError::HashMismatch));
+        assert_eq!(phases, [SaveStage::Verifying]);
+        assert!(!directory.join("broken.txt").exists());
     }
 
     /// 第一次读取时先做一件事，再照常给出内容：用来模拟"下载途中目录变了"。

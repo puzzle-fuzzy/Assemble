@@ -35,6 +35,7 @@ futures-util.workspace = true
 fs4.workspace = true
 getrandom.workspace = true
 hmac.workspace = true
+http-body.workspace = true
 html5ever.workspace = true
 image.workspace = true
 email_address = "0.2.10"

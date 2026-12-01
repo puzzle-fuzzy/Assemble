@@ -22,6 +22,27 @@ function thisDevice(session: Snapshot["session"]): string | null {
 }
 
 describe("状态契约样本", () => {
+  test("传输指标保留实际字节、单调耗时和可空速率，旧历史保持未知", () => {
+    const transfers = checked().flatMap((snapshot) => snapshot.transfers);
+    expect(transfers.some((transfer) => transfer.metrics === undefined)).toBe(
+      true,
+    );
+    const running = transfers.find(
+      (transfer) => transfer.metrics?.stage === "uploading",
+    );
+    expect(running?.metrics).toEqual({
+      stage: "uploading",
+      transferredBytes: 4718592,
+      elapsedMs: 4000,
+      bytesPerSecond: 1179648,
+    });
+    for (const stage of ["waiting", "paused", "downloading"]) {
+      expect(
+        transfers.find((transfer) => transfer.metrics?.stage === stage)?.metrics
+          ?.bytesPerSecond,
+      ).toBeNull();
+    }
+  });
   test("每一条样本都符合界面认得的形状", () => {
     expect(checked().length).toBeGreaterThan(0);
   });

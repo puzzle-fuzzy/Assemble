@@ -575,6 +575,47 @@ describe("开机启动", () => {
 });
 
 describe("传输", () => {
+  test("传输行紧凑显示阶段指标，状态变化后移除过时速率且保留原操作", async () => {
+    const metrics = {
+      stage: "downloading" as const,
+      transferredBytes: 1_048_576,
+      elapsedMs: 2000,
+      bytesPerSecond: 524_288,
+    };
+    const source = new FakeBridge(
+      snapshot({
+        phase: "signedIn",
+        transfers: [transfer({ phase: "inProgress", progress: 0.5, metrics })],
+      }),
+    );
+    const view = await renderApp(source);
+    await settle();
+    expect(text(view.host)).toContain(
+      "正在接收 · 已传 1.0 MB · 用时 2 秒 · 512 KB/秒",
+    );
+    expect(button(view.host, "取消")).toBeDefined();
+    await act(async () => {
+      source.push(
+        snapshot({
+          phase: "signedIn",
+          transfers: [
+            transfer({
+              phase: "complete",
+              metrics: { ...metrics, stage: "receipt" },
+            }),
+          ],
+        }),
+      );
+    });
+    expect(text(view.host)).toContain("确认接收回执 · 已传 1.0 MB · 用时 2 秒");
+    expect(text(view.host)).not.toContain("/秒");
+    expect(button(view.host, "在文件夹中显示")).toBeDefined();
+    await act(async () => {
+      source.push(snapshot({ phase: "signedIn", transfers: [transfer()] }));
+    });
+    expect(text(view.host)).not.toContain("用时");
+  });
+
   test("没登录时没有这一块；登录后没有记录时如实说还没有", async () => {
     const signedOut = await renderApp(new FakeBridge(snapshot()));
     await settle();

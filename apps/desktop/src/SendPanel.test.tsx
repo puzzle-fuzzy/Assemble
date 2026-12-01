@@ -48,6 +48,58 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("发送面板", () => {
+  test("发送后的指标与主窗口同义，等对方接收时不显示上传旧速率", async () => {
+    const source = new FakeBridge(
+      snapshot({
+        phase: "signedIn",
+        draft: {
+          id: "draft-1",
+          files: [{ name: "季度报表.xlsx", size: 524288 }],
+        },
+        devices: [{ ...DEVICE }, { ...OTHER, online: true }],
+      }),
+    );
+    source.sentAs = ["t1"];
+    const view = await render(<SendPanel bridge={source} />);
+    await settle();
+    await click(devices(view.host)[0]);
+    const metrics = {
+      stage: "uploading" as const,
+      transferredBytes: 262_144,
+      elapsedMs: 1000,
+      bytesPerSecond: 262_144,
+    };
+    const sent = transfer({
+      id: "t1",
+      direction: "out",
+      phase: "inProgress",
+      progress: 0.5,
+      metrics,
+    });
+    await push(source, {
+      ...snapshot({ phase: "signedIn" }),
+      transfers: [sent],
+    });
+    expect(text(view.host)).toContain(
+      "正在上传 · 已传 256 KB · 用时 1 秒 · 256 KB/秒",
+    );
+    expect(text(view.host)).toContain("正在发送 50%");
+    await push(source, {
+      ...snapshot({ phase: "signedIn" }),
+      transfers: [
+        {
+          ...sent,
+          phase: "waiting",
+          metrics: { ...metrics, stage: "waiting" },
+        },
+      ],
+    });
+    expect(text(view.host)).toContain("已发出，等对方接收");
+    expect(text(view.host)).toContain("等待对方接收 · 已传 256 KB · 用时 1 秒");
+    expect(text(view.host)).not.toContain("/秒");
+    expect(source.calls).toEqual(["sendToDevice:device-2"]);
+  });
+
   test("没登录时请用户先去主窗口登录", async () => {
     const source = new FakeBridge(snapshot());
     const view = await render(<SendPanel bridge={source} />);

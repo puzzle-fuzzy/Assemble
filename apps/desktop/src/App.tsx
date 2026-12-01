@@ -84,6 +84,7 @@ import {
   formatSize,
   formatSpace,
   isSavedHere,
+  transferMetricsSummary,
   transferStatus,
 } from "@/lib/transfer-text";
 import type {
@@ -1222,6 +1223,7 @@ function TransferRow({
   const receiving = transfer.direction === "in";
   const cloudTransfer = transfer.target === "drive";
   const status = transferStatus(transfer);
+  const metrics = transferMetricsSummary(transfer);
   const savedHere = isSavedHere(transfer);
 
   // 一条记录上的几个按钮做的是同一类事：交出标识，等 Rust 办完。
@@ -1280,6 +1282,11 @@ function TransferRow({
           {transfer.savedAs ? (
             <p className="text-xs text-muted-foreground">
               {uiText("savedAsFilename", { name: transfer.savedAs })}
+            </p>
+          ) : null}
+          {metrics ? (
+            <p className="text-xs text-muted-foreground tabular-nums">
+              {metrics}
             </p>
           ) : null}
         </div>

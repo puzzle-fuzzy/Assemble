@@ -60,13 +60,21 @@ enum Client {
 
 fn init_logging() {
     use tracing_subscriber::EnvFilter;
+    use tracing_subscriber::prelude::*;
 
-    // 客户端会把标准错误记进它自己的日志：平时只留警告以上，排查时用 RUST_LOG 调高。
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("warn"));
-    let installed = tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        .with_writer(std::io::stderr)
-        .with_target(false)
+    // SDK 的请求、结果和异常可能携带完整正文；环境调高到 trace 也不能越过本方白名单。
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+    let installed = tracing_subscriber::registry()
+        .with(filter)
+        .with(tracing_subscriber::filter::filter_fn(|metadata| {
+            metadata.target() == "assemble_mcp" || metadata.target().starts_with("assemble_mcp::")
+        }))
+        .with(
+            tracing_subscriber::fmt::layer()
+                .with_ansi(false)
+                .with_writer(std::io::stderr)
+                .with_target(false),
+        )
         .try_init();
     if installed.is_err() {
         eprintln!("a logger was already installed; keeping the existing one");
@@ -220,11 +228,17 @@ async fn serve(origin: ServerOrigin, name: &str) -> Result<(), Failed> {
     let (input, output) = rmcp::transport::stdio();
     match server::serve_on(assistant, input, output).await {
         Ok(reason) => {
-            tracing::info!(?reason, "the MCP session ended");
+            let class = match reason {
+                rmcp::service::QuitReason::Cancelled => "cancelled",
+                rmcp::service::QuitReason::Closed => "closed",
+                rmcp::service::QuitReason::JoinError(_) => "task_failed",
+                _ => "unknown",
+            };
+            tracing::info!(class, "the MCP session ended");
             Ok(())
         }
         Err(error) => {
-            tracing::error!(%error, "the MCP session could not be served");
+            tracing::error!(class = error.code(), "the MCP session could not be served");
             Err(Failed)
         }
     }

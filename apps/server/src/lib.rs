@@ -43,6 +43,7 @@ pub mod presence;
 pub mod register;
 pub mod releases;
 pub mod remote;
+pub mod request_log;
 pub mod secrets;
 pub mod sends;
 mod sites;

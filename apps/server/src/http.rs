@@ -236,6 +236,7 @@ pub fn router(state: Shared) -> Router {
         )
         .layer(DefaultBodyLimit::max(upload_limit()))
         .layer(site_guard)
+        .layer(axum::middleware::from_fn(crate::request_log::observe))
         .with_state(state)
 }
 
@@ -327,7 +328,8 @@ pub async fn serve(
             tokio::time::sleep(SHUTDOWN_GRACE).await;
         };
         tokio::select! {
-            result = axum::serve(content, crate::sites::content_router(content_state))
+            result = axum::serve(content, crate::sites::content_router(content_state)
+                .layer(axum::middleware::from_fn(crate::request_log::observe)))
                 .with_graceful_shutdown(content_stop.clone().cancelled_owned()) => result.map_err(ServeError::Server),
             () = patience => Ok(()),
         }

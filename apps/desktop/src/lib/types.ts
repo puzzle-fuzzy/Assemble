@@ -89,6 +89,24 @@ export type TransferFailure =
 /** 一条传输的另一头是谁。 */
 export type TransferTarget = /** 一台设备。 */ "device" /** 云盘。 */ | "drive";
 
+export interface TransferMetrics {
+  stage:
+    | "preparing"
+    | "uploading"
+    | "downloading"
+    | "verifying"
+    | "publishing"
+    | "waiting"
+    | "receipt"
+    | "paused"
+    | "retrying"
+    | "complete"
+    | "stopped";
+  transferredBytes: number;
+  elapsedMs: number;
+  bytesPerSecond: number | null;
+}
+
 /** 一次传输在界面上的样子。 */
 export interface TransferView {
   /** 服务端那一次发送的标识。界面只能用它引用这条传输。 */
@@ -107,6 +125,8 @@ export interface TransferView {
   /** 能不能再发一次。规则在 Rust 里，界面照着显示按钮。 */
   retryable: boolean;
   resumable?: boolean;
+  /** 旧历史和旧服务状态没有指标时继续使用原有展示。 */
+  metrics?: TransferMetrics;
   /** 另一头是谁。文案据此措辞。 */
   target: TransferTarget;
 }

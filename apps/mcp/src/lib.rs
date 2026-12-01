@@ -23,6 +23,7 @@
 
 pub mod browser;
 pub mod config;
+mod diagnostics;
 pub mod downloads;
 pub mod drive;
 pub mod origin;

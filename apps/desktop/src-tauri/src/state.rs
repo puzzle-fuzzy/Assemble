@@ -1057,6 +1057,7 @@ impl<R: tauri::Runtime> AppState<R> {
         let (result, changed) = revise(&self.view, |view| {
             let before = view.registry.clone();
             let result = change(&mut view.registry);
+            view.registry.refresh_metrics(Instant::now());
             if recovery.active() && recovery.persist(&view.registry).is_err() {
                 view.registry = before;
                 view.notice = Some(Notice::error(
@@ -1205,9 +1206,9 @@ impl<R: tauri::Runtime> AppState<R> {
         }
     }
 
-    /// 传输进度。
-    pub fn transfer_progress(&self, id: &str, fraction: f64) {
-        self.registry(|registry| registry.progress(id, fraction));
+    /// 计时刷新不改业务账本，暂停、完成与旧历史均不会自行产生新任务。
+    pub fn refresh_transfer_metrics(&self) {
+        self.update(|view| view.registry.refresh_metrics(Instant::now()));
     }
 
     /// 收到的文件已经存好，回执还没发。
@@ -1235,6 +1236,15 @@ impl<R: tauri::Runtime> AppState<R> {
     /// 回执发出去了，或者服务端本来就知道结局。
     pub fn transfer_settled(&self, id: &str) {
         self.registry(|registry| registry.settled(id));
+    }
+
+    /// 需要补发回执的记录。
+    pub fn settlement_attempt(&self, id: &str) -> Option<u32> {
+        self.view
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .registry
+            .settlement_attempt(id)
     }
 
     /// 需要补发回执的记录。

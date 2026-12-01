@@ -1,5 +1,9 @@
 # 在 macOS 上真实启动并检查 Assemble
 
+2026-12-01 用户确认 Windows 与 Mac 传输已连续多天使用且体验良好，见[持续日常使用记录](../reports/2026-12-01-transfer-daily-use.md)。普通双向收发已具有真人证据；下文历史“未验收”描述保留当时含义，新续传与异常场景按增量验证，不要求重复整个初始清单。后续日志与传输深入方向见[分包规划](../plans/2026-12-01-logging-and-transfer.md)。
+
+2026-12-01 日志与传输指标候选新增 `bun scripts/acceptance/transfer-metrics-smoke.ts`：在 Mac 的独立可见 Wry 窗口用合成指标检查真实组件，并以临时数据真实启动服务端、核对日志降级和退出。它不登录、不替换已安装客户端，也不代表实际双机测速；结果见[实施记录](../reports/2026-12-01-logging-and-transfer-metrics.md)。
+
 自动化测试覆盖不到窗口、托盘、系统钥匙串、真实浏览器和退出时的清理。这个仓库里已经有一条接一条的缺陷是测试全绿、实际运行之后才暴露的（见 [决策 0002](../decisions/0002-own-server-replaces-jarvis.md#从真实启动中学到的)）。涉及应用壳、服务端或生命周期的改动，除了 `bun run verify`，还要按本文实际跑一遍。
 
 收发文件的整条路（事件、下载、核对、落盘、回执、重试；选文件、上传、撤回、对账；存进云盘、从云盘取回）有对着真实服务端跑的测试，在 `apps/desktop/src-tauri/src/transfers/tests.rs`。它们不算真实启动：窗口、通知、钥匙串只有真的跑起来才算数。

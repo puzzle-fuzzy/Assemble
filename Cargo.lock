@@ -486,6 +486,7 @@ dependencies = [
  "getrandom 0.4.3",
  "hmac 0.13.0",
  "html5ever 0.40.1",
+ "http-body",
  "image",
  "lettre",
  "librqbit",

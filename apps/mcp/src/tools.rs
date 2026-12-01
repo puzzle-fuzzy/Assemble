@@ -255,6 +255,18 @@ pub enum Failure {
 }
 
 impl Failure {
+    pub(crate) const fn diagnostic_class(&self) -> &'static str {
+        match self {
+            Self::LoggedOut => "not_signed_in",
+            Self::Rejected(_) => "rejected",
+            Self::ChangedElsewhere(_) => "version_conflict",
+            Self::NotFound => "not_found",
+            Self::InvalidState(_) => "invalid_state",
+            Self::Unreachable => "unreachable",
+            Self::Other(_) => "other",
+        }
+    }
+
     /// 给助手看的一句话。
     pub fn message(&self) -> String {
         match self {

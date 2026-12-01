@@ -41,6 +41,27 @@
   },
   "transfer": {
     "size": "{{value}} {{unit}}",
+    "metrics": {
+      "stages": {
+        "preparing": "准备文件",
+        "uploading": "正在上传",
+        "downloading": "正在接收",
+        "verifying": "核验完整性",
+        "publishing": "保存文件",
+        "waiting": "等待对方接收",
+        "receipt": "确认接收回执",
+        "paused": "已暂停",
+        "retrying": "等待重试",
+        "complete": "已完成",
+        "stopped": "已停止"
+      },
+      "transferred": "已传 {{size}}",
+      "elapsed": "用时 {{time}}",
+      "speed": "{{size}}/秒",
+      "seconds": "{{count}} 秒",
+      "minutesSeconds": "{{minutes}} 分 {{seconds}} 秒",
+      "hoursMinutes": "{{hours}} 小时 {{minutes}} 分"
+    },
     "progress": "{{state}} {{percent}}%",
     "failed": "{{state}}：{{reason}}。",
     "unknownReason": "原因不明",

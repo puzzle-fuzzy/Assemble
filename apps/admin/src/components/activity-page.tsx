@@ -68,35 +68,33 @@ function Actor({ entry }: { entry: AdminActivity }) {
 
 function OperationSource({ entry }: { entry: AdminActivity }) {
   const { t } = useActivityTranslation();
-  switch (entry.source.kind) {
-    case "web":
-      return t("sources.web");
-    case "device":
-      return t("sources.deviceNamed", {
-        name:
-          entry.actor.deviceName ||
-          entry.source.name ||
-          t("sources.unknownDevice"),
-      });
-    case "maintenance":
-      return entry.source.name
-        ? t("sources.maintenanceNamed", { name: entry.source.name })
-        : t("sources.maintenance");
-    case "system":
-      return t("sources.system");
-    case "unknown":
-      // 历史设备名只能补充已有记录，不能据此补猜当年的调用入口。
-      return (
-        <span className="flex flex-col gap-1">
-          <span>{t("sources.unknown")}</span>
-          {entry.actor.deviceName ? (
-            <span className="text-xs text-muted-foreground">
-              {entry.actor.deviceName}
-            </span>
-          ) : null}
-        </span>
-      );
-  }
+  const label = (() => {
+    switch (entry.source.kind) {
+      case "web":
+        return t("sources.web");
+      case "device":
+        return t("sources.deviceNamed", {
+          name:
+            entry.actor.deviceName ||
+            entry.source.name ||
+            t("sources.unknownDevice"),
+        });
+      case "maintenance":
+        return entry.source.name
+          ? t("sources.maintenanceNamed", { name: entry.source.name })
+          : t("sources.maintenance");
+      case "system":
+        return t("sources.system");
+      case "unknown":
+        // 优先展示历史已有设备名，不据此改写当年的来源种类。
+        return entry.actor.deviceName || t("sources.unknown");
+    }
+  })();
+  return (
+    <span className="block max-w-48 truncate" title={label}>
+      {label}
+    </span>
+  );
 }
 
 function useActivityColumns(): DataTableColumn<AdminActivity>[] {
@@ -118,7 +116,7 @@ function useActivityColumns(): DataTableColumn<AdminActivity>[] {
     {
       id: "source",
       label: t("source"),
-      className: "min-w-28 max-w-48 break-words whitespace-normal",
+      className: "min-w-28 max-w-48 whitespace-nowrap",
       cell: (entry) => <OperationSource entry={entry} />,
     },
     {

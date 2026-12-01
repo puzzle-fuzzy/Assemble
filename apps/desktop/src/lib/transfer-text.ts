@@ -39,6 +39,56 @@ export function formatSpace(bytes: number): string {
   return gigabytes >= 1 ? size(gigabytes, "GB", 1) : formatSize(bytes);
 }
 
+function elapsedTime(milliseconds: number): string {
+  const seconds = Math.floor(milliseconds / 1000);
+  if (seconds < 60) return text("transfer.metrics.seconds", { count: seconds });
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) {
+    return text("transfer.metrics.minutesSeconds", {
+      minutes,
+      seconds: seconds % 60,
+    });
+  }
+  return text("transfer.metrics.hoursMinutes", {
+    hours: Math.floor(minutes / 60),
+    minutes: minutes % 60,
+  });
+}
+
+/** 旧记录没有指标时不补造数据；速率只属于仍在传字节的当前阶段。 */
+export function transferMetricsSummary(transfer: TransferView): string | null {
+  const metrics = transfer.metrics;
+  if (
+    !metrics ||
+    !Number.isSafeInteger(metrics.transferredBytes) ||
+    metrics.transferredBytes < 0 ||
+    !Number.isSafeInteger(metrics.elapsedMs) ||
+    metrics.elapsedMs < 0
+  )
+    return null;
+  const parts = [
+    text(`transfer.metrics.stages.${metrics.stage}`),
+    text("transfer.metrics.transferred", {
+      size: formatSize(metrics.transferredBytes),
+    }),
+    text("transfer.metrics.elapsed", { time: elapsedTime(metrics.elapsedMs) }),
+  ];
+  if (
+    transfer.phase === "inProgress" &&
+    (metrics.stage === "uploading" || metrics.stage === "downloading") &&
+    metrics.bytesPerSecond !== null &&
+    Number.isFinite(metrics.bytesPerSecond) &&
+    metrics.bytesPerSecond > 0
+  ) {
+    parts.push(
+      text("transfer.metrics.speed", {
+        size: formatSize(metrics.bytesPerSecond),
+      }),
+    );
+  }
+  return parts.join(" · ");
+}
+
 /** 一条传输涉及的是哪一类事。 */
 type Kind = "received" | "sent" | "stored" | "fetched";
 

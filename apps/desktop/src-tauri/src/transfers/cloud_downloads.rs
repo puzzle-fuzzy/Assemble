@@ -1,7 +1,7 @@
 //! 云盘下载独立于设备回执：检查点先持久化，完整校验发布后才记完成。
 use super::{Outcome, claim, pull};
 use crate::{
-    registry::{Delivery, TransferFailure},
+    registry::{Delivery, TransferFailure, TransferStage},
     session,
     state::AppState,
 };
@@ -110,7 +110,14 @@ async fn download<R: tauri::Runtime>(
         if cp.directory != inbox.directory || cp.size != file.size || cp.sha256 != file.sha256 {
             return Err(Failure::Target);
         }
+        state.transfer_session(epoch, login, |r| {
+            r.observe_stage(id, TransferStage::Verifying);
+        });
         cp.verify().await?;
+        state.transfer_session(epoch, login, |r| {
+            r.observe_stage(id, TransferStage::Downloading);
+        });
+        state.transfer_session(epoch, login, |r| r.seed_progress(id, cp.offset()));
         cp
     } else {
         // 先探测强区间能力；旧服务保持完整下载，不把普通响应混入检查点。
@@ -178,7 +185,28 @@ async fn download<R: tauri::Runtime>(
     if !current(state, id, epoch, login, cancel) {
         return Err(Failure::Stopped);
     }
-    Ok(Some(checkpoint.publish_with_cancel(cancel).await?))
+    publish(state, id, &checkpoint, epoch, login, cancel)
+        .await
+        .map(Some)
+}
+
+async fn publish<R: tauri::Runtime>(
+    state: &AppState<R>,
+    id: &str,
+    checkpoint: &Checkpoint,
+    epoch: u64,
+    login: &CancellationToken,
+    cancel: &CancellationToken,
+) -> Result<assemble_device::Received, Failure> {
+    Ok(checkpoint
+        .publish_observed(cancel, |phase| {
+            let observed = match phase {
+                assemble_transfer::download::SaveStage::Verifying => TransferStage::Verifying,
+                assemble_transfer::download::SaveStage::Publishing => TransferStage::Publishing,
+            };
+            state.transfer_session(epoch, login, |r| r.observe_stage(id, observed));
+        })
+        .await?)
 }
 
 pub(super) async fn cleanup<R: tauri::Runtime>(state: &AppState<R>, id: &str) {

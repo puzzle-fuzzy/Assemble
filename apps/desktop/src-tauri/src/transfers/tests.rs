@@ -379,6 +379,10 @@ async fn a_file_from_another_device_is_saved_verified_and_accepted() {
     assert!((snapshot.transfers[0].progress - 1.0).abs() < 1e-9);
     assert_eq!(snapshot.transfers[0].saved_as, None);
     assert_eq!(snapshot.transfers[0].failure, None);
+    let observed = snapshot.transfers[0].metrics.as_ref().unwrap();
+    assert_eq!(observed.stage, TransferStage::Complete);
+    assert_eq!(observed.transferred_bytes, payload.len() as u64);
+    assert_eq!(observed.bytes_per_second, None);
     assert_eq!(snapshot.receive.custom_folder, None);
 
     // 通知已经登记，点它找得回文件；没退回默认位置，所以不多说什么。
@@ -1077,6 +1081,10 @@ async fn a_file_picked_here_reaches_the_other_device_and_is_complete_once_it_is_
         view_of(&f, &ids[0]).phase == TransferPhase::Waiting
     })
     .await;
+    let waiting = view_of(&f, &ids[0]).metrics.unwrap();
+    assert_eq!(waiting.stage, TransferStage::Waiting);
+    assert_eq!(waiting.transferred_bytes, bytes.len() as u64);
+    assert_eq!(waiting.bytes_per_second, None);
 
     // 对面收下了。这台设备的事件流上出现"对方已收下"，事件循环把它交给状态。
     let cancel = CancellationToken::new();
@@ -1096,6 +1104,10 @@ async fn a_file_picked_here_reaches_the_other_device_and_is_complete_once_it_is_
     assert_eq!(view.phase, TransferPhase::Complete);
     assert!(!view.retryable);
     assert_eq!(view.saved_as, None);
+    let completed = view.metrics.unwrap();
+    assert_eq!(completed.stage, TransferStage::Complete);
+    assert_eq!(completed.transferred_bytes, bytes.len() as u64);
+    assert_eq!(completed.bytes_per_second, None);
     f.finish().await;
 }
 

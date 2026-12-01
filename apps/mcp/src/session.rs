@@ -227,8 +227,8 @@ where
 
     let waiting = listener.wait(&request, WaitOptions::new(cancel, LOGIN_DEADLINE));
     let (opened, code) = tokio::join!(open(url.to_string()), waiting);
-    if let Err(error) = opened {
-        tracing::warn!(%error, "the system browser could not be opened");
+    if opened.is_err() {
+        tracing::warn!("the system browser could not be opened");
     }
     let code = code?;
     let client = session.fresh_client()?;

@@ -47,6 +47,27 @@
   },
   "transfer": {
     "size": "{{value}} {{unit}}",
+    "metrics": {
+      "stages": {
+        "preparing": "Preparing file",
+        "uploading": "Uploading",
+        "downloading": "Receiving",
+        "verifying": "Verifying integrity",
+        "publishing": "Saving file",
+        "waiting": "Waiting for the other device",
+        "receipt": "Confirming receipt",
+        "paused": "Paused",
+        "retrying": "Waiting to retry",
+        "complete": "Complete",
+        "stopped": "Stopped"
+      },
+      "transferred": "{{size}} transferred",
+      "elapsed": "Elapsed {{time}}",
+      "speed": "{{size}}/s",
+      "seconds": "{{count}}s",
+      "minutesSeconds": "{{minutes}}m {{seconds}}s",
+      "hoursMinutes": "{{hours}}h {{minutes}}m"
+    },
     "progress": "{{state}} {{percent}}%",
     "failed": "{{state}}: {{reason}}.",
     "unknownReason": "Unknown reason",

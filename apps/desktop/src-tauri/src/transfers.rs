@@ -31,7 +31,9 @@ use std::time::Duration;
 
 use assemble_client::{ClientError, RequestOptions, TransferOptions, TransferProgress};
 use assemble_device::Received;
-use assemble_device::inbox::{ReceiveFailure, accept, is_source_failure, resolve, sweep_staging};
+use assemble_device::inbox::{
+    ReceiveFailure, accept_observed, is_source_failure, resolve, sweep_staging,
+};
 use assemble_device::receive::default_directory;
 use assemble_protocol::error::codes;
 use assemble_protocol::primitives::MAX_FILE_SIZE;
@@ -45,7 +47,7 @@ use tauri::Manager;
 use tokio_util::sync::CancellationToken;
 
 use crate::registry::{
-    Cancellation, DRIVE_NAME, Delivery, Destination, Job, Next, TransferFailure,
+    Cancellation, DRIVE_NAME, Delivery, Destination, Job, Next, TransferFailure, TransferStage,
 };
 use crate::session;
 use crate::state::{AppState, Notice, Settings};
@@ -97,6 +99,20 @@ pub fn system_downloads_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Pat
 }
 
 // ---- 接收任务 ----
+
+/// 独立刷新观察，网络等待期间也会清除过时速率；不参与挑选或执行任务。
+pub async fn observe<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
+    let state = app.state::<AppState<R>>();
+    let mut tick = tokio::time::interval(Duration::from_secs(1));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        tokio::select! {
+            biased;
+            () = state.lifetime.cancelled() => return,
+            _ = tick.tick() => state.refresh_transfer_metrics(),
+        }
+    }
+}
 
 /// 接收任务：一直运行到应用退出。
 pub async fn run<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
@@ -341,9 +357,13 @@ async fn pull<R: tauri::Runtime>(
     };
 
     for attempt in 0..2 {
+        state.transfer_session(epoch, &login, |r| {
+            r.observe_stage(&transfer_id, TransferStage::Downloading);
+            r.seed_progress(&transfer_id, 0);
+        });
         let mut report = |progress: TransferProgress| {
             state.transfer_session(epoch, &login, |r| {
-                r.progress(&transfer_id, progress.fraction());
+                r.progress_bytes(&transfer_id, progress.transferred, progress.total);
             });
         };
         let options = TransferOptions::new(cancel);
@@ -363,7 +383,7 @@ async fn pull<R: tauri::Runtime>(
             Err(error) => return when_unreachable(&error),
         };
         let mut reader = download.into_reader();
-        let saved = accept(
+        let saved = accept_observed(
             &inbox.directory,
             &claim.name,
             &mut reader,
@@ -372,6 +392,13 @@ async fn pull<R: tauri::Runtime>(
                 content_length: Some(claim.size),
                 max_bytes: Some(MAX_FILE_SIZE),
                 ..SaveOptions::new(cancel)
+            },
+            |phase| {
+                let observed = match phase {
+                    assemble_transfer::download::SaveStage::Verifying => TransferStage::Verifying,
+                    assemble_transfer::download::SaveStage::Publishing => TransferStage::Publishing,
+                };
+                state.transfer_session(epoch, &login, |r| r.observe_stage(&transfer_id, observed));
             },
         )
         .await;
@@ -416,6 +443,10 @@ async fn settle<R: tauri::Runtime>(state: &AppState<R>, id: &str) {
     let Some((send, report)) = state.settlement_of(id) else {
         return;
     };
+    let attempt = state.settlement_attempt(id).unwrap_or(1);
+    let started = std::time::Instant::now();
+    tracing::info!(operation = %id, server_send = %send.id, phase = "receipt_start", attempt,
+        "transfer receipt started");
     let cancel = state.session_cancel();
     let options = RequestOptions {
         cancel: &cancel,
@@ -439,20 +470,39 @@ async fn settle<R: tauri::Runtime>(state: &AppState<R>, id: &str) {
             .await
             .map(|_| ()),
     };
-    match delivered {
+    let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+    let (outcome, status) = match delivered {
         // 回执送到了；或者服务端已经把它结了（对面抢先撤回、已经过期）：没什么可补的了。
-        Ok(())
-        | Err(ClientError::Http {
-            status: 403 | 404 | 409,
-            ..
-        }) => state.transfer_settled(id),
-        Err(ClientError::Cancelled) => {}
-        Err(error) if error.is_unauthorized() => session::revoked(state),
-        Err(error) => {
-            tracing::debug!(%error, "the receipt for a received file was not delivered");
-            state.retry_settle(id);
+        Ok(()) => {
+            state.transfer_settled(id);
+            ("confirmed", None)
         }
-    }
+        Err(ClientError::Http {
+            status: status @ (403 | 404 | 409),
+            ..
+        }) => {
+            state.transfer_settled(id);
+            ("server_terminal", Some(status))
+        }
+        Err(ClientError::Cancelled) => ("interrupted", None),
+        Err(error) if error.is_unauthorized() => {
+            session::revoked(state);
+            ("unauthorized", Some(401))
+        }
+        Err(error) => {
+            tracing::warn!(operation = %id, server_send = %send.id, error = %error,
+                "transfer receipt will be retried");
+            state.retry_settle(id);
+            let outcome = if state.settlement_of(id).is_some() {
+                "retry_scheduled"
+            } else {
+                "retry_stopped"
+            };
+            (outcome, error.status())
+        }
+    };
+    tracing::info!(operation = %id, server_send = %send.id, phase = "receipt_end", attempt,
+        duration_ms, outcome, status, "transfer receipt finished");
 }
 
 /// 服务端说这个文件不再是"等着接收"了：问清楚它现在的结局，照实更新。
@@ -511,14 +561,23 @@ async fn send<R: tauri::Runtime>(state: &AppState<R>, id: &str) {
     let cancel = login.child_token();
     let _tracked = state.track_transfer(id, cancel.clone());
 
-    let mut report = |progress: TransferProgress| state.transfer_progress(id, progress.fraction());
+    let mut report = |progress: TransferProgress| {
+        state.transfer_session(epoch, &login, |r| {
+            r.progress_bytes(id, progress.transferred, progress.total);
+        });
+    };
     let options = TransferOptions::new(&cancel);
     let uploaded = match &outgoing.destination {
-        Destination::Device(device) => state
-            .client
-            .send_to_device(&device.id, &outgoing.file, options, Some(&mut report))
-            .await
-            .map(Delivered::ToDevice),
+        Destination::Device(device) => {
+            state.transfer_session(epoch, &login, |r| {
+                r.observe_stage(id, TransferStage::Uploading);
+            });
+            state
+                .client
+                .send_to_device(&device.id, &outgoing.file, options, Some(&mut report))
+                .await
+                .map(Delivered::ToDevice)
+        }
         Destination::Drive | Destination::DriveFolder(_) => {
             uploads::send(state, id, &outgoing, epoch, &login, &cancel)
                 .await

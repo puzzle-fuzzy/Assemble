@@ -22,6 +22,7 @@ import {
   formatSize,
   formatSpace,
   isSavedHere,
+  transferMetricsSummary,
   transferStatus,
   verdict,
 } from "@/lib/transfer-text";
@@ -359,6 +360,104 @@ describe("传输与安全错误文案", () => {
         "1.0 MB",
       ]);
       expect(formatSpace(1_073_741_824)).toBe("1.0 GB");
+    }
+  });
+
+  test("传输指标随语言显示阶段、实际字节和耗时，旧历史不补造指标", () => {
+    const metrics = {
+      stage: "uploading" as const,
+      transferredBytes: 1_048_576,
+      elapsedMs: 62_000,
+      bytesPerSecond: 524_288,
+    };
+    const item = transfer({ metrics });
+    const original = structuredClone(item);
+    expect(transferMetricsSummary(transfer())).toBeNull();
+    expect(transferMetricsSummary(item)).toBe(
+      "正在上传 · 已传 1.0 MB · 用时 1 分 2 秒 · 512 KB/秒",
+    );
+    setLanguage("en");
+    expect(transferMetricsSummary(item)).toBe(
+      "Uploading · 1.0 MB transferred · Elapsed 1m 2s · 512 KB/s",
+    );
+    expect(
+      transferMetricsSummary({
+        ...item,
+        metrics: { ...metrics, transferredBytes: 0, elapsedMs: 0 },
+      }),
+    ).toContain("0 B transferred · Elapsed 0s");
+    expect(
+      transferMetricsSummary({
+        ...item,
+        metrics: { ...metrics, elapsedMs: 3_661_000 },
+      }),
+    ).toContain("Elapsed 1h 1m");
+    for (const stage of Object.keys(zhCN.transfer.metrics.stages)) {
+      const summary = transferMetricsSummary({
+        ...item,
+        metrics: {
+          ...metrics,
+          stage: stage as NonNullable<TransferView["metrics"]>["stage"],
+        },
+      });
+      expect(summary).not.toMatch(/[\u3400-\u9fff]|transfer\./);
+    }
+    expect(item).toEqual(original);
+  });
+
+  test("只在当前上传或接收时显示正有限速率，暂停等待结束不保留旧速度", () => {
+    const metrics = {
+      stage: "uploading" as const,
+      transferredBytes: 1024,
+      elapsedMs: 1000,
+      bytesPerSecond: 512,
+    };
+    for (const stage of ["uploading", "downloading"] as const) {
+      expect(
+        transferMetricsSummary(transfer({ metrics: { ...metrics, stage } })),
+      ).toContain("512 B/秒");
+    }
+    for (const phase of [
+      "queued",
+      "paused",
+      "waiting",
+      "complete",
+      "failed",
+      "cancelled",
+      "expired",
+      "declined",
+    ] as const) {
+      expect(
+        transferMetricsSummary(transfer({ phase, metrics })),
+      ).not.toContain("/秒");
+    }
+    for (const stage of [
+      "preparing",
+      "verifying",
+      "publishing",
+      "waiting",
+      "receipt",
+      "paused",
+      "retrying",
+      "complete",
+      "stopped",
+    ] as const) {
+      expect(
+        transferMetricsSummary(transfer({ metrics: { ...metrics, stage } })),
+      ).not.toContain("/秒");
+    }
+    for (const bytesPerSecond of [
+      null,
+      0,
+      -1,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+    ]) {
+      expect(
+        transferMetricsSummary(
+          transfer({ metrics: { ...metrics, bytesPerSecond } }),
+        ),
+      ).not.toContain("/秒");
     }
   });
 

@@ -217,7 +217,7 @@ test("管理菜单显示准确操作来源、北京时间和安全的对象链�
   expect(sourceCell(host, "8").textContent).toBe("System task");
 });
 
-test("历史来源保留设备名但不猜入口，设备来源优先用真实设备名", async () => {
+test("历史来源只显示已有设备名，缺少设备名才显示来源未记录", async () => {
   const legacy: AdminActivity = {
     ...at(events, 5),
     actor: { ...at(events, 5).actor, deviceName: "旧 Mac" },
@@ -263,8 +263,7 @@ test("历史来源保留设备名但不猜入口，设备来源优先用真实�
   );
   await waitForText(host, "旧 Mac");
   const historical = sourceCell(host, "6");
-  expect(historical.textContent).toContain("来源未记录");
-  expect(historical.textContent).toContain("旧 Mac");
+  expect(historical.textContent).toBe("旧 Mac");
   expect(historical.textContent).not.toContain("网页");
   expect(historical.textContent).not.toContain("设备客户端");
   expect(sourceCell(host, "named-device").textContent).toBe(
@@ -282,8 +281,7 @@ test("历史来源保留设备名但不猜入口，设备来源优先用真实�
     )?.textContent,
   ).toBe("未记录");
   await act(async () => setLanguage("en"));
-  expect(historical.textContent).toContain("Source not recorded");
-  expect(historical.textContent).toContain("旧 Mac");
+  expect(historical.textContent).toBe("旧 Mac");
   expect(sourceCell(host, "unnamed-device").textContent).toBe(
     "Device client · Unknown device",
   );
@@ -308,12 +306,11 @@ test("对象详情时间线保留网页、维护和历史设备来源，切换�
   await waitForText(host, "近期记录");
   expect(sourceCell(host, "3").textContent).toBe("网页");
   expect(sourceCell(host, "7").textContent).toBe("后台维护 · Codex");
-  expect(sourceCell(host, "6").textContent).toContain("旧 Mac");
+  expect(sourceCell(host, "6").textContent).toBe("旧 Mac");
   await act(async () => setLanguage("en"));
   expect(sourceCell(host, "3").textContent).toBe("Web");
   expect(sourceCell(host, "7").textContent).toBe("Maintenance · Codex");
-  expect(sourceCell(host, "6").textContent).toContain("Source not recorded");
-  expect(sourceCell(host, "6").textContent).toContain("旧 Mac");
+  expect(sourceCell(host, "6").textContent).toBe("旧 Mac");
 });
 
 test("筛选和分页明确提交，刷新保持筛选，返回日志保留原条件", async () => {

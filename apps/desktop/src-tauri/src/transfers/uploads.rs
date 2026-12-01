@@ -1,6 +1,6 @@
 //! 稳定上传意图先写私有恢复日志，再执行任何服务端副作用。
 use crate::{
-    registry::{Destination, Outgoing},
+    registry::{Destination, Outgoing, TransferStage},
     session,
     state::AppState,
 };
@@ -50,9 +50,17 @@ pub(super) async fn send<R: tauri::Runtime>(
     if state.transfer_session(epoch, login, |r| r.may_send(id)) != Some(true) {
         return Err(ClientError::Cancelled);
     }
+    state.transfer_session(epoch, login, |r| {
+        r.observe_stage(id, TransferStage::Uploading);
+    });
+    let mut initial = input.is_some();
     let mut report = |progress: assemble_client::TransferProgress| {
         state.transfer_session(epoch, login, |registry| {
-            registry.progress(id, progress.fraction().min(0.99));
+            if initial {
+                registry.seed_progress(id, progress.transferred);
+                initial = false;
+            }
+            registry.progress_bytes(id, progress.transferred, progress.total);
         });
     };
     if let Some(input) = input {

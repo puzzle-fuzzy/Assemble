@@ -40,6 +40,8 @@ pub fn start(app: &AppHandle) {
     tauri::async_runtime::spawn(async move { follow_events(events).await });
     let receiver = app.clone();
     tauri::async_runtime::spawn(async move { transfers::run(receiver).await });
+    let observations = app.clone();
+    tauri::async_runtime::spawn(async move { transfers::observe(observations).await });
 }
 
 /// 隔一段时间探一次服务。界面据此决定能不能发起登录。

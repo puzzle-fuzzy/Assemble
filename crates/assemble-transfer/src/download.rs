@@ -40,6 +40,13 @@ impl TransferProgress {
 /// 进度回调必须能跨线程：传输会在异步运行时上被等待，future 也得能在线程之间移动。
 pub type ProgressCallback<'a> = &'a mut (dyn FnMut(TransferProgress) + Send);
 
+/// 只在真实边界报告：读完之后校验，发布之前另由调用方报告。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SaveStage {
+    Verifying,
+    Publishing,
+}
+
 /// 一次暂存的参数。带有进度回调，所以按值传入、只使用一次。
 pub struct SaveOptions<'a> {
     /// 内容必须匹配的摘要；不匹配就不发布。
@@ -126,6 +133,18 @@ pub async fn stage<R>(
 where
     R: AsyncRead + Unpin,
 {
+    stage_observed(destination, source, options, |_| {}).await
+}
+
+pub async fn stage_observed<R>(
+    destination: &Path,
+    source: &mut R,
+    options: SaveOptions<'_>,
+    mut observe: impl FnMut(SaveStage) + Send,
+) -> Result<StagedDownload, TransferError>
+where
+    R: AsyncRead + Unpin,
+{
     let SaveOptions {
         expected_sha256,
         content_length,
@@ -165,6 +184,7 @@ where
         }
     }
 
+    observe(SaveStage::Verifying);
     if content_length.is_some_and(|total| total != received) {
         return Err(TransferError::IncompleteDownload);
     }

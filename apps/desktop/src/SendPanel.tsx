@@ -16,7 +16,12 @@ import { type Bridge, bridge, toBridgeError } from "@/lib/bridge";
 import { canReceiveFiles } from "@/lib/guard";
 import { platformName, uiText, useDesktopTranslation } from "@/lib/i18n";
 import { messageFor } from "@/lib/messages";
-import { formatSize, transferStatus, verdict } from "@/lib/transfer-text";
+import {
+  formatSize,
+  transferMetricsSummary,
+  transferStatus,
+  verdict,
+} from "@/lib/transfer-text";
 import type { TransferView } from "@/lib/types";
 import { UploadControls } from "@/UploadControls";
 
@@ -305,6 +310,7 @@ function SentFile({
   source: Bridge;
   onError: (code: string | null) => void;
 }) {
+  const metrics = transferMetricsSummary(transfer);
   return (
     <Item variant="outline" size="xs" asChild>
       <li>
@@ -333,6 +339,11 @@ function SentFile({
           >
             {transferStatus(transfer)}
           </p>
+          {metrics ? (
+            <p className="mt-1 text-xs text-muted-foreground tabular-nums">
+              {metrics}
+            </p>
+          ) : null}
         </ItemContent>
         <UploadControls
           source={source}
