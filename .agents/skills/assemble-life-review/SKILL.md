@@ -12,11 +12,17 @@ description: "通过 Assemble 的具名 MCP 工具整理私有文字记录，保
 
 先确认本环境已提供 `assemble_life_review_claim` 等具名工具。缺少工具、未登录或服务不支持时说明具体缺口，不借用桌面登录、不读取钥匙串或环境文件、不以 SQL、shell、任意 URL 写入替代。
 
-计划运行使用 `manual:false`，服务端据北京时间最近到期的十八点槽去重，也可继续已经排队的手动重试，以返回的 `manual` 和 `slotDate` 为准。用户要求现在整理或补做时使用 `manual:true`；手动运行独立于每日槽。为本次领取生成一个稳定 `requestId`，工具响应不确定时原键重试。没有可领取的任务时结束，不编造一份已经完成的回顾。
+计划运行使用 `manual:false`，服务端据北京时间最近到期的十八点槽去重，也可继续已经排队的手动重试，以返回的 `manual` 和 `slotDate` 为准。用户要求现在整理全部待处理内容时使用 `manual:true`。两种运行都读取并推进普通整理的增量进度。为本次领取生成一个稳定 `requestId`，工具响应不确定时原键重试。没有可领取的任务时结束。
 
 领取结果给出 review 标识、租约 fence、到期时间与固定输入水位。用 `assemble_life_review_inputs` 逐页读取直到 `nextAfter` 为空，保持同一 review 与 fence。运行较长时及时调用 `assemble_life_review_heartbeat`。资料失效、权限撤销或租约丢失后停止当前提交，重新读取明确状态后再决定是否补做，不绕过冲突。
 
 需要判断冲突或完整行程时，用 `assemble_planner_query` 读取相关日期窗口并完整续页；待处理提醒用固定 `through` 的 `assemble_planner_unhandled`。近期 `assemble_planner` 名单不是完整历史。只取本次判断需要的资料，避免每天重读所有聊天或生活原文。
+
+## 按天补记指定原文
+
+用户要求把指定经历按天补存时，读取目标原文当前的 `id` 和 `version`。按原文中明确的北京时间日期分组，每天用 `assemble_life_review_save_selected` 提交一份结果和该日选中的 `sources: [{id, version}]`。`slotDate` 是用户确认的经历日期，可能早于记录当天。若跨日归属不清，保留问题，避免按上传时间猜测。
+
+每份回顾使用自己的稳定 `requestId`。事实引用本次指定的原文，`suggestions` 填空数组，有必要时写 `questions`。该入口只保存回顾，普通整理的进度照旧。用 `assemble_life_review_get` 回读确认日期、结果和来源。原文已更改时重新读取并核实，使用新请求保存基于新版本的回顾。入口不可用时说明具体缺口，普通手工领取会处理整批增量，不能拿来拆分日期。
 
 ## 理解与建议
 

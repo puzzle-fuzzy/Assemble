@@ -28,7 +28,7 @@ extension Words {
     static let lifeCreateReminder = "保存提醒"
     static let lifeReminderHint = "创建后同步到日程，不等晚间整理；离线时会先保存在本机。"
     static let lifeBeijing = "北京时间"
-    static let lifeFacts = "今天的记录"
+    static let lifeFacts = "回顾内容"
     static let lifeSuggestions = "建议安排"
     static let lifeQuestions = "待补充"
     static let lifeSource = "查看原始记录"

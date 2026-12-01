@@ -75,7 +75,11 @@ pub async fn enqueue_due(pool: &sqlx::SqlitePool, now: Timestamp) -> Result<(), 
     Ok(())
 }
 
-async fn detail(tx: &mut Tx<'_>, account: &str, id: &str) -> Result<ReviewDetail, ApiError> {
+pub(super) async fn detail(
+    tx: &mut Tx<'_>,
+    account: &str,
+    id: &str,
+) -> Result<ReviewDetail, ApiError> {
     let review = review(tx, account, id).await?;
     let data: Option<String> =
         sqlx::query_scalar("SELECT result FROM life_reviews WHERE account_id=? AND id=?")
@@ -137,6 +141,9 @@ async fn lease(
     fence: i64,
     now: Timestamp,
 ) -> Result<ReviewLease, ApiError> {
+    if is_selected(tx, &identity.account_id, id).await? {
+        return Err(conflict("LIFE_LEASE_STALE"));
+    }
     let row:Option<(String,i64,String,Option<i64>)>=sqlx::query_as("SELECT status,fence,coalesce(worker_id,''),lease_until FROM life_reviews WHERE account_id=? AND id=?")
         .bind(&identity.account_id).bind(id).fetch_optional(&mut **tx).await?;
     let Some((status, current, worker, until)) = row else {
@@ -237,6 +244,9 @@ async fn freeze(
     mut value: Review,
     now: Timestamp,
 ) -> Result<ClaimedReview, ApiError> {
+    if is_selected(tx, &identity.account_id, id).await? {
+        return Err(conflict("LIFE_REVIEW_NOT_CLAIMABLE"));
+    }
     value.status = ReviewStatus::Running;
     value.attempt += 1;
     value.version += 1;
@@ -366,7 +376,7 @@ pub(super) async fn claim(
     }
     let manual_id = manual_review(&mut tx, &identity, &input, now).await?;
     let rows: Vec<String> = sqlx::query_scalar(
-        "SELECT data FROM life_reviews WHERE account_id=? AND status='running' AND lease_until<=?",
+        "SELECT data FROM life_reviews WHERE account_id=? AND status='running' AND lease_until<=? AND slot_key NOT GLOB 'selected:*'",
     )
     .bind(&identity.account_id)
     .bind(now.as_millis())
@@ -399,7 +409,7 @@ pub(super) async fn claim(
     let selected = if let Some(id) = manual_id {
         Some(id)
     } else {
-        sqlx::query_scalar("SELECT id FROM life_reviews WHERE account_id=? AND status='queued' AND retry_after<=? ORDER BY CASE WHEN json_extract(data,'$.attempt')>0 THEN 0 ELSE 1 END,slot_date,rowid LIMIT 1")
+        sqlx::query_scalar("SELECT id FROM life_reviews WHERE account_id=? AND status='queued' AND retry_after<=? AND slot_key NOT GLOB 'selected:*' ORDER BY CASE WHEN json_extract(data,'$.attempt')>0 THEN 0 ELSE 1 END,slot_date,rowid LIMIT 1")
             .bind(&identity.account_id).bind(now.as_millis()).fetch_optional(&mut *tx).await?
     };
     let Some(id) = selected else {
@@ -644,6 +654,9 @@ pub(super) async fn retry(
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
     revalidate(&mut tx, &identity).await?;
     let mut value = review(&mut tx, &identity.account_id, &id).await?;
+    if is_selected(&mut tx, &identity.account_id, &id).await? {
+        return Err(conflict("LIFE_REVIEW_NOT_RETRYABLE"));
+    }
     if value.version != input.version {
         return Err(crate::planner::version_conflict());
     }
@@ -677,4 +690,19 @@ pub(super) async fn check_sources(
     id: &str,
 ) -> Result<(), ApiError> {
     valid_inputs(tx, account, id).await
+}
+
+pub(super) async fn is_selected(
+    tx: &mut Tx<'_>,
+    account: &str,
+    id: &str,
+) -> Result<bool, ApiError> {
+    Ok(sqlx::query_scalar(
+        "SELECT slot_key GLOB 'selected:*' FROM life_reviews WHERE account_id=? AND id=?",
+    )
+    .bind(account)
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await?
+    .unwrap_or(false))
 }

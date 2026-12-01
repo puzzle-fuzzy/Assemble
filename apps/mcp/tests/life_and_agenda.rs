@@ -72,6 +72,160 @@ async fn denied(client: &Client, name: &str, arguments: Value) -> String {
     text
 }
 
+fn selected(key: &str, date: &str, capture: &Value) -> Value {
+    json!({"requestId":key,"slotDate":date,"sources":[{"id":capture["id"],"version":capture["version"]}],
+        "result":{"facts":[{"text":"合成回顾事实","sourceIds":[capture["id"]]}],"suggestions":[],"questions":[]}})
+}
+
+#[tokio::test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "同一真实MCP流程核对两日独立补记、未选原文、运行中批次与来源失效"
+)]
+async fn selected_reviews_preserve_the_automatic_batch_and_only_link_selected_versions() {
+    let fixture = fixture().await;
+    let client = connected(&fixture).await;
+    let a=ok(&client,"assemble_life_capture_create",json!({"requestId":"selected-source-a","text":"合成第一日文字","recordedAt":"2026-11-30T08:00:00Z","timezone":"Asia/Shanghai"})).await;
+    let b=ok(&client,"assemble_life_capture_create",json!({"requestId":"selected-source-b","text":"合成第二日文字","recordedAt":"2026-12-01T08:00:00Z","timezone":"Asia/Shanghai"})).await;
+    let unselected=ok(&client,"assemble_life_capture_create",json!({"requestId":"unselected-source","text":"未选择的合成文字","recordedAt":"2026-12-01T09:00:00Z","timezone":"Asia/Shanghai"})).await;
+    let running = ok(
+        &client,
+        "assemble_life_review_claim",
+        json!({"requestId":"selected-existing-run","manual":true}),
+    )
+    .await;
+    let running_id = &running["claim"]["review"]["id"];
+    let before = ok(
+        &client,
+        "assemble_life_review_get",
+        json!({"id":running_id}),
+    )
+    .await;
+    let state_before: (i64, i64) =
+        sqlx::query_as("SELECT sequence,processed_through FROM life_state")
+            .fetch_one(&fixture.server.state.pool)
+            .await
+            .unwrap();
+    let captures_before: Vec<(String, String)> =
+        sqlx::query_as("SELECT id,data FROM life_captures ORDER BY id")
+            .fetch_all(&fixture.server.state.pool)
+            .await
+            .unwrap();
+    let first_input = selected("selected-first", "2026-11-30", &a);
+    let first = ok(
+        &client,
+        "assemble_life_review_save_selected",
+        first_input.clone(),
+    )
+    .await;
+    assert_eq!(
+        first,
+        ok(
+            &client,
+            "assemble_life_review_save_selected",
+            first_input.clone()
+        )
+        .await
+    );
+    let second = ok(
+        &client,
+        "assemble_life_review_save_selected",
+        selected("selected-second", "2026-12-01", &b),
+    )
+    .await;
+    assert_ne!(first["review"]["id"], second["review"]["id"]);
+    assert_eq!(first["review"]["slotDate"], "2026-11-30");
+    assert_eq!(second["review"]["slotDate"], "2026-12-01");
+    for (saved, source) in [(&first, &a), (&second, &b)] {
+        assert_eq!(saved["review"]["status"], "completed");
+        assert_eq!(saved["review"]["manual"], true);
+        assert_eq!(saved["proposals"], json!([]));
+        assert_eq!(
+            *saved,
+            ok(
+                &client,
+                "assemble_life_review_get",
+                json!({"id":saved["review"]["id"]})
+            )
+            .await
+        );
+        let sources: Vec<(String, i64)> =
+            sqlx::query_as("SELECT capture_id,version FROM life_review_inputs WHERE review_id=?")
+                .bind(saved["review"]["id"].as_str().unwrap())
+                .fetch_all(&fixture.server.state.pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            sources,
+            vec![(
+                source["id"].as_str().unwrap().to_owned(),
+                source["version"].as_i64().unwrap()
+            )]
+        );
+    }
+    let mut changed = first_input.clone();
+    changed["slotDate"] = json!("2026-11-29");
+    denied(&client, "assemble_life_review_save_selected", changed).await;
+    let mut stale = selected("selected-stale", "2026-12-01", &b);
+    stale["sources"][0]["version"] = json!(99);
+    denied(&client, "assemble_life_review_save_selected", stale).await;
+    let mut outside = selected("selected-outside", "2026-12-01", &b);
+    outside["result"]["facts"][0]["sourceIds"] = json!([unselected["id"]]);
+    denied(&client, "assemble_life_review_save_selected", outside).await;
+    assert_eq!(
+        before,
+        ok(
+            &client,
+            "assemble_life_review_get",
+            json!({"id":running_id})
+        )
+        .await
+    );
+    let state_after: (i64, i64) =
+        sqlx::query_as("SELECT sequence,processed_through FROM life_state")
+            .fetch_one(&fixture.server.state.pool)
+            .await
+            .unwrap();
+    assert_eq!(state_before, state_after);
+    let captures_after: Vec<(String, String)> =
+        sqlx::query_as("SELECT id,data FROM life_captures ORDER BY id")
+            .fetch_all(&fixture.server.state.pool)
+            .await
+            .unwrap();
+    assert_eq!(captures_before, captures_after);
+    let count:i64=sqlx::query_scalar("SELECT (SELECT count(*) FROM schedules)+(SELECT count(*) FROM reminders)+(SELECT count(*) FROM life_tasks)+(SELECT count(*) FROM life_proposals)").fetch_one(&fixture.server.state.pool).await.unwrap();
+    assert_eq!(count, 0);
+    let review_count: i64 = sqlx::query_scalar("SELECT count(*) FROM life_reviews")
+        .fetch_one(&fixture.server.state.pool)
+        .await
+        .unwrap();
+    assert_eq!(review_count, 3);
+    ok(
+        &client,
+        "assemble_life_capture_update",
+        json!({"id":a["id"],"version":a["version"],"text":"已更正的合成第一日文字"}),
+    )
+    .await;
+    let invalidated = ok(
+        &client,
+        "assemble_life_review_get",
+        json!({"id":first["review"]["id"]}),
+    )
+    .await;
+    assert_eq!(invalidated["review"]["status"], "invalidated");
+    assert!(invalidated["result"].is_null());
+    assert_eq!(
+        second,
+        ok(
+            &client,
+            "assemble_life_review_get",
+            json!({"id":second["review"]["id"]})
+        )
+        .await
+    );
+    client.cancel().await.unwrap();
+}
+
 #[tokio::test]
 #[allow(
     clippy::too_many_lines,

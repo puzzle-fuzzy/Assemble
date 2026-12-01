@@ -1,6 +1,7 @@
 //! 私人文字闭环。后台只建立到期作业，模型调用始终在外部执行器。
 mod captures;
 mod reviews;
+mod selected;
 mod tasks;
 
 use assemble_protocol::life::{Capture, Proposal, ProposalStatus, Review, ReviewStatus};
@@ -37,6 +38,7 @@ pub fn routes() -> Router<Shared> {
         )
         .route("/v1/life/reviews", get(reviews::list))
         .route("/v1/life/reviews/claim", post(reviews::claim))
+        .route("/v1/life/reviews/selected", post(selected::save))
         .route("/v1/life/reviews/{id}", get(reviews::get))
         .route("/v1/life/reviews/{id}/inputs", get(reviews::inputs))
         .route("/v1/life/reviews/{id}/heartbeat", post(reviews::heartbeat))

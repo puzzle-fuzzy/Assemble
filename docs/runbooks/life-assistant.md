@@ -20,7 +20,13 @@
 4. 整理 `facts`、`suggestions`、`questions`。事实与建议必须引用本次输入标识；每个建议使用稳定 `actionId`。相对日期锚定原件时间，不虚构地点、结束时间或提醒时刻。
 5. 以稳定提交键调用 `assemble_life_review_submit`，响应不明时原键重试，再 `get` 回读。整理过程不自动采纳提案。
 
-每日槽只处理上次成功水位后的有效变更，手动运行也使用这段增量。手工指定过去日期是归档标记，不会恢复已删除的旧正文或重建当时历史。默认领取可继续已排队的手动重试，因此实际以返回的 `manual` 和 `slotDate` 为准。
+每日槽只处理上次成功水位后的有效变更，普通手动运行也使用这段增量。默认领取可继续已排队的手动重试，因此实际以返回的 `manual` 和 `slotDate` 为准。
+
+## 按天补记
+
+用户要求按天整理指定原文时，使用 `assemble_life_review_save_selected`。先读目标原文当前版本，再为每一天提交 `requestId`、`slotDate`（北京时间 `YYYY-MM-DD`）、`sources`（1～100 条有明确 `id` 和 `version` 的原文）和 `result`。结果包含至少一条有出处的事实、空的 `suggestions` 和必要的 `questions`。以用户指定的发生日期保存，已整理过的原文也可以选择。手机按原有回顾界面显示日期、事实和来源。
+
+一次事务保存回顾、来源版本、稳定回执和审计，不领取普通队列，也不推进它的水位。成功后按回顾标识读回。响应不明时用原键和原内容重试。同键不同内容、来源版本变化和不可见来源分别明确拒绝。原文编辑或删除使旧回顾失效，需要重新核对原文并用新请求保存，普通运行的 `retry` 不负责恢复按天补记。
 
 ## 定时与恢复
 
@@ -37,7 +43,7 @@
 | 资源 | 接口                                                                                |
 | ---- | ----------------------------------------------------------------------------------- |
 | 原件 | GET／POST `captures`；GET／PUT／DELETE `captures/{id}`                              |
-| 回顾 | GET `reviews`、`reviews/{id}`；POST `reviews/claim`                                 |
+| 回顾 | GET `reviews`、`reviews/{id}`；POST `reviews/claim`、`reviews/selected`             |
 | 执行 | POST `reviews/{id}/heartbeat`、`result`、`fail`、`retry`；GET `reviews/{id}/inputs` |
 | 待办 | GET／POST `tasks`；PUT／DELETE `tasks/{id}`                                         |
 | 提案 | POST `proposals/{id}/apply`、`dismiss`                                              |

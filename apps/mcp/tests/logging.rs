@@ -97,7 +97,7 @@ async fn debug_and_trace_do_not_log_requests_results_or_untrusted_names() {
                 .as_array()
                 .unwrap()
                 .len(),
-            56
+            57
         );
         // 参数提取就会失败，不访问系统钥匙串或真实服务。
         send(
@@ -240,7 +240,7 @@ async fn every_registered_tool_has_one_safe_paired_summary_and_results_stay_in_t
     let store = Arc::new(MemorySecretStore::new());
     let client = connected(fixture.server.origin.clone(), store.clone()).await;
     let listed = client.list_tools(None).await.unwrap().tools;
-    assert_eq!(listed.len(), 56);
+    assert_eq!(listed.len(), 57);
     // 每个具名工具都过同一入口；即使参数或登录失败也有摘要。本次只用内存钥匙串。
     for entry in &listed {
         let result = tool(&client, &entry.name, json!({"private-argument":SENTINEL})).await;
@@ -314,6 +314,13 @@ async fn every_registered_tool_has_one_safe_paired_summary_and_results_stay_in_t
     })).await;
     assert_ne!(result.is_error, Some(true));
     assert!(serde_json::to_string(&result).unwrap().contains(SENTINEL));
+    let selected = tool(&client, "assemble_life_review_save_selected", json!({
+        "requestId":"safe-log-selected", "slotDate":"2026-12-01",
+        "sources":[{"id":captured["id"],"version":captured["version"]}],
+        "result":{"facts":[{"text":SENTINEL,"sourceIds":[captured["id"]]}],"suggestions":[],"questions":[]}
+    })).await;
+    assert_ne!(selected.is_error, Some(true));
+    assert!(serde_json::to_string(&selected).unwrap().contains(SENTINEL));
     client.cancel().await.unwrap();
 
     let text = String::from_utf8(capture.0.lock().unwrap().clone()).unwrap();
@@ -329,7 +336,7 @@ async fn every_registered_tool_has_one_safe_paired_summary_and_results_stay_in_t
                 .push(fields.clone());
         }
     }
-    assert_eq!(calls.len(), 63);
+    assert_eq!(calls.len(), 65);
     for pair in calls.values() {
         assert_eq!(pair.len(), 2);
         assert_eq!(pair[0]["event"], "tool_started");
@@ -348,6 +355,6 @@ async fn every_registered_tool_has_one_safe_paired_summary_and_results_stay_in_t
             .values()
             .filter(|pair| pair[1]["outcome"] == "success")
             .count(),
-        6
+        7
     );
 }

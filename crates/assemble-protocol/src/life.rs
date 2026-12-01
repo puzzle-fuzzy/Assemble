@@ -1,4 +1,6 @@
 //! 私人文字采集、外部整理作业和经授权的提案采纳；服务端不执行模型。
+use std::collections::BTreeSet;
+
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 
@@ -261,6 +263,24 @@ pub struct ReviewSubmit {
     pub result: ReviewResult,
 }
 
+/// 用户选定的是原文的具体版本；回顾不会改动该原件。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ReviewSourceVersion {
+    pub id: String,
+    pub version: i64,
+}
+
+/// 为一日补写的回顾，只收已经核实的事实和待确认问题。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ReviewSaveSelected {
+    pub request_id: String,
+    pub slot_date: String,
+    pub sources: Vec<ReviewSourceVersion>,
+    pub result: ReviewResult,
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ReviewFailureCode {
@@ -428,6 +448,27 @@ pub fn valid_result(result: &ReviewResult) -> bool {
         })
 }
 
+pub fn valid_selected_review(input: &ReviewSaveSelected) -> bool {
+    if !valid_request_id(&input.request_id)
+        || !valid_date(&input.slot_date)
+        || !(1..=100).contains(&input.sources.len())
+        || input.result.facts.is_empty()
+        || !input.result.suggestions.is_empty()
+        || !valid_result(&input.result)
+    {
+        return false;
+    }
+    let mut selected = BTreeSet::new();
+    input.sources.iter().all(|source| {
+        is_valid_id(&source.id) && source.version > 0 && selected.insert(source.id.as_str())
+    }) && input
+        .result
+        .facts
+        .iter()
+        .flat_map(|fact| &fact.source_ids)
+        .all(|id| selected.contains(id.as_str()))
+}
+
 fn valid_sources(sources: &[String]) -> bool {
     !sources.is_empty()
         && sources.len() <= 32
@@ -507,5 +548,34 @@ mod tests {
         assert!(valid_result(&value));
         value.facts[0].source_ids.clear();
         assert!(!valid_result(&value));
+    }
+
+    #[test]
+    fn selected_review_limits_facts_to_explicit_versioned_sources() {
+        let mut input = ReviewSaveSelected {
+            request_id: "review-nov-28".into(),
+            slot_date: "2026-11-28".into(),
+            sources: vec![ReviewSourceVersion {
+                id: "capture-a".into(),
+                version: 2,
+            }],
+            result: ReviewResult {
+                facts: vec![Finding {
+                    text: "晚上去了商场".into(),
+                    source_ids: vec!["capture-a".into()],
+                }],
+                suggestions: vec![],
+                questions: vec![],
+            },
+        };
+        assert!(valid_selected_review(&input));
+        input.sources.push(input.sources[0].clone());
+        assert!(!valid_selected_review(&input));
+        input.sources.pop();
+        input.sources[0].version = 0;
+        assert!(!valid_selected_review(&input));
+        input.sources[0].version = 2;
+        input.result.facts[0].source_ids[0] = "capture-b".into();
+        assert!(!valid_selected_review(&input));
     }
 }

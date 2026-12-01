@@ -86,6 +86,19 @@ pub struct Submit {
     #[schemars(with = "schema::Result")]
     pub result: life::ReviewResult,
 }
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SaveSelected {
+    pub request_id: String,
+    /// 用户明确指定的北京时间归档日期，格式 YYYY-MM-DD；不得据补做当天重解释原文日期。
+    pub slot_date: String,
+    /// 1 至 100 条不重复的本人采集标识与读取到的真实版本。
+    #[schemars(with = "Vec<schema::SourceVersion>")]
+    pub sources: Vec<life::ReviewSourceVersion>,
+    /// facts 非空，suggestions 必须 []，questions 不需要时传 []。
+    #[schemars(with = "schema::Result")]
+    pub result: life::ReviewResult,
+}
 #[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum FailureCode {
@@ -140,6 +153,11 @@ pub struct Proposal {
 #[allow(dead_code)]
 mod schema {
     use super::JsonSchema;
+    #[derive(JsonSchema)]
+    pub struct SourceVersion {
+        pub id: String,
+        pub version: i64,
+    }
     #[derive(JsonSchema)]
     #[serde(rename_all = "camelCase")]
     pub struct Result {
@@ -415,6 +433,26 @@ pub async fn review_submit(call: &Call<'_>, input: &Submit) -> Result<String, Fa
             },
             &call.options(),
         )
+        .await
+        .map_err(|error| failure(&error))?;
+    encode(&value)
+}
+pub async fn review_save_selected(
+    call: &Call<'_>,
+    input: &SaveSelected,
+) -> Result<String, Failure> {
+    let input = life::ReviewSaveSelected {
+        request_id: input.request_id.clone(),
+        slot_date: input.slot_date.clone(),
+        sources: input.sources.clone(),
+        result: input.result.clone(),
+    };
+    if !life::valid_selected_review(&input) {
+        return Err(Failure::Rejected("按日补记必须带合法 requestId、归档日期及 1 至 100 条唯一来源和真实版本；facts 不可为空，suggestions 必须 []，questions 不需要时传 []。".into()));
+    }
+    let value = call
+        .client()
+        .life_review_save_selected(&input, &call.options())
         .await
         .map_err(|error| failure(&error))?;
     encode(&value)

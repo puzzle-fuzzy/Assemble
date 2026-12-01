@@ -2,8 +2,9 @@
 use assemble_protocol::life::{
     Capture, CaptureCreate, CapturePage, CaptureQuery, CaptureUpdate, LeaseInput, Proposal,
     ProposalApplied, ProposalApply, Review, ReviewClaim, ReviewClaimInput, ReviewDetail,
-    ReviewFail, ReviewInputQuery, ReviewInputs, ReviewLease, ReviewList, ReviewSubmit, Task,
-    TaskCreate, TaskList, TaskUpdate, valid_request_id, valid_result, valid_task, valid_text,
+    ReviewFail, ReviewInputQuery, ReviewInputs, ReviewLease, ReviewList, ReviewSaveSelected,
+    ReviewSubmit, Task, TaskCreate, TaskList, TaskUpdate, valid_request_id, valid_result,
+    valid_selected_review, valid_task, valid_text,
 };
 use assemble_protocol::primitives::is_valid_id;
 use assemble_protocol::schedule::Versioned;
@@ -229,6 +230,23 @@ impl Client {
         self.life_json(
             Method::POST,
             &format!("/v1/life/reviews/{}/result", segment(id)?),
+            vec![],
+            Some(payload(input)?),
+            options,
+        )
+        .await
+    }
+
+    /// 用户明确选取来源的补记不消费自动整理水位，也不领取执行租约。
+    pub async fn life_review_save_selected(
+        &self,
+        input: &ReviewSaveSelected,
+        options: &RequestOptions<'_>,
+    ) -> Result<ReviewDetail, ClientError> {
+        require(valid_selected_review(input))?;
+        self.life_json(
+            Method::POST,
+            "/v1/life/reviews/selected",
             vec![],
             Some(payload(input)?),
             options,
@@ -474,6 +492,108 @@ mod tests {
         assert!(last.items[0].deleted_at.is_some());
         assert!(last.items[0].text.is_empty());
         assert_eq!(count.load(Ordering::SeqCst), 2);
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn selected_review_uses_the_exact_named_route_and_shared_body() {
+        let fixture: Value =
+            serde_json::from_str(include_str!("../../../apps/ios/Fixtures/life.json")).unwrap();
+        let input: ReviewSaveSelected = serde_json::from_value(serde_json::json!({
+            "requestId":"selected-wire", "slotDate":"2026-12-01",
+            "sources":[{"id":"capture-1","version":2}],
+            "result":{"facts":[{"text":"合成已完成事实","sourceIds":["capture-1"]}],"suggestions":[],"questions":[]}
+        })).unwrap();
+        let mut expected = fixture["reviewDetails"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|value| value["review"]["status"] == "completed")
+            .unwrap()
+            .clone();
+        expected["result"] = serde_json::to_value(&input.result).unwrap();
+        expected["proposals"] = serde_json::json!([]);
+        let body = serde_json::to_value(&input).unwrap();
+        let response = expected.clone();
+        let count = Arc::new(AtomicUsize::new(0));
+        let observed = count.clone();
+        let app = Router::new().route(
+            "/v1/life/reviews/selected",
+            post(move |headers: HeaderMap, Json(value): Json<Value>| {
+                let body = body.clone();
+                let response = response.clone();
+                let observed = observed.clone();
+                async move {
+                    assert_eq!(
+                        headers["authorization"],
+                        "Bearer synthetic-selected-client-token"
+                    );
+                    assert_eq!(value, body);
+                    observed.fetch_add(1, Ordering::SeqCst);
+                    Json(response)
+                }
+            }),
+        );
+        let (client, server) = start(app).await;
+        client.set_bearer(Some(assemble_store::secret::SecretString::new(
+            "synthetic-selected-client-token",
+        )));
+        let cancel = CancellationToken::new();
+        let saved = client
+            .life_review_save_selected(&input, &RequestOptions::new(&cancel))
+            .await
+            .unwrap();
+        assert_eq!(serde_json::to_value(saved).unwrap(), expected);
+        assert_eq!(count.load(Ordering::SeqCst), 1);
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn invalid_selected_sources_and_proposals_never_reach_the_server() {
+        let count = Arc::new(AtomicUsize::new(0));
+        let observed = count.clone();
+        let app = Router::new().fallback(move || {
+            let observed = observed.clone();
+            async move {
+                observed.fetch_add(1, Ordering::SeqCst);
+                "{}"
+            }
+        });
+        let (client, server) = start(app).await;
+        let cancel = CancellationToken::new();
+        let options = RequestOptions::new(&cancel);
+        let original = serde_json::json!({"requestId":"selected-invalid","slotDate":"2026-12-01","sources":[{"id":"capture-1","version":2}],"result":{"facts":[{"text":"事实","sourceIds":["capture-1"]}],"suggestions":[],"questions":[]}});
+        for (pointer, replacement) in [
+            ("/sources", serde_json::json!([])),
+            (
+                "/sources",
+                serde_json::json!([{"id":"capture-1","version":2},{"id":"capture-1","version":3}]),
+            ),
+            (
+                "/sources",
+                serde_json::json!(vec![serde_json::json!({"id":"capture-1","version":2}); 101]),
+            ),
+            ("/sources/0/version", serde_json::json!(0)),
+            ("/result/facts", serde_json::json!([])),
+            (
+                "/result/facts/0/sourceIds",
+                serde_json::json!(["unselected"]),
+            ),
+            (
+                "/result/suggestions",
+                serde_json::json!([{"actionId":"must-not-create","sourceIds":["capture-1"],"action":{"kind":"task","content":{"title":"不得创建","notes":null,"plannedDate":null,"dueAt":null}}}]),
+            ),
+            ("/slotDate", serde_json::json!("2026-02-30")),
+        ] {
+            let mut value = original.clone();
+            *value.pointer_mut(pointer).unwrap() = replacement;
+            let input: ReviewSaveSelected = serde_json::from_value(value).unwrap();
+            assert!(matches!(
+                client.life_review_save_selected(&input, &options).await,
+                Err(ClientError::InvalidRequest)
+            ));
+        }
+        assert_eq!(count.load(Ordering::SeqCst), 0);
         server.abort();
     }
 

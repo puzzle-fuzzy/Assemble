@@ -20,7 +20,7 @@ use tokio_util::sync::CancellationToken;
 
 use support::*;
 
-const TOOLS: [&str; 56] = [
+const TOOLS: [&str; 57] = [
     "assemble_planner_query",
     "assemble_planner_unhandled",
     "assemble_life_capture_create",
@@ -32,6 +32,7 @@ const TOOLS: [&str; 56] = [
     "assemble_life_review_heartbeat",
     "assemble_life_review_inputs",
     "assemble_life_review_submit",
+    "assemble_life_review_save_selected",
     "assemble_life_review_fail",
     "assemble_life_review_retry",
     "assemble_life_review_list",
@@ -194,6 +195,22 @@ async fn the_client_is_told_what_this_is_and_which_tools_exist() {
         .collect();
     names.sort();
     assert_eq!(names, sorted_tools());
+    let selected_schema = &listed
+        .iter()
+        .find(|tool| tool.name == "assemble_life_review_save_selected")
+        .unwrap()
+        .input_schema;
+    let mut selected_required = selected_schema["required"].as_array().unwrap().clone();
+    selected_required.sort_by(|left, right| left.as_str().cmp(&right.as_str()));
+    assert_eq!(
+        selected_required,
+        json!(["requestId", "result", "slotDate", "sources"])
+            .as_array()
+            .unwrap()
+            .clone()
+    );
+    assert_eq!(selected_schema["properties"]["sources"]["type"], "array");
+    assert!(selected_schema["properties"].get("fence").is_none());
     for name in ["assemble_schedule_create", "assemble_reminder_create"] {
         let schema = &listed
             .iter()
@@ -213,6 +230,7 @@ async fn the_client_is_told_what_this_is_and_which_tools_exist() {
         "assemble_life_capture_create",
         "assemble_life_review_claim",
         "assemble_life_review_submit",
+        "assemble_life_review_save_selected",
         "assemble_life_task_create",
         "assemble_life_proposal_apply",
         "assemble_life_proposal_dismiss",

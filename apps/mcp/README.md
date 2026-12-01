@@ -1,6 +1,6 @@
 # Assemble MCP
 
-`assemble-mcp` 把当前账户的业务能力接到 Codex、ZCode 等 MCP 客户端。它使用标准输入输出提供 56 个具名工具，没有通用 HTTP、SQL、文件路径或剪贴板工具。规则与接口沿用 `assemble-protocol` 和 `assemble-client`。
+`assemble-mcp` 把当前账户的业务能力接到 Codex、ZCode 等 MCP 客户端。它使用标准输入输出提供 57 个具名工具，没有通用 HTTP、SQL、文件路径或剪贴板工具。规则与接口沿用 `assemble-protocol` 和 `assemble-client`。
 
 ## 接入
 
@@ -31,29 +31,30 @@
 
 通知已读、日程过点和查询到过去场次都不能证明事情已经完成。重复日程的状态属于整个系列，不支持只完成其中一场。更新冲突时返回完整当前资源供重新判断，不自动覆盖。
 
-### 私人文字、整理作业与最小任务（19 个）
+### 私人文字、整理作业与最小任务（20 个）
 
-| 工具                             | 用途                                                            |
-| -------------------------------- | --------------------------------------------------------------- |
-| `assemble_life_capture_create`   | 使用稳定 `requestId` 保存用户提供的文字与记录时间               |
-| `assemble_life_capture_list`     | 按变更序号分页读取采集及删除墓碑                                |
-| `assemble_life_capture_get`      | 回查本人一条采集原文与版本                                      |
-| `assemble_life_capture_update`   | 携带版本更正采集文字及实际发生时间                              |
-| `assemble_life_capture_remove`   | 携带版本删除采集并返回空正文墓碑                                |
-| `assemble_life_review_claim`     | 领取每日或手动作业，取得真实 review、fence 与租约               |
-| `assemble_life_review_heartbeat` | 使用当前 fence 续期本设备租约                                   |
-| `assemble_life_review_inputs`    | 使用当前 fence 分页读取冻结输入                                 |
-| `assemble_life_review_submit`    | 使用稳定 `requestId` 保存有来源的结果与待采纳提案               |
-| `assemble_life_review_fail`      | 提交固定失败分类，不提交异常原文                                |
-| `assemble_life_review_retry`     | 携带版本重试服务端允许重试的作业                                |
-| `assemble_life_review_list`      | 查看最近 100 条整理作业状态；不是全部历史                       |
-| `assemble_life_review_get`       | 按标识读取结果、提案及其状态                                    |
-| `assemble_life_task_create`      | 按明确指令使用稳定 `requestId` 新建最小任务                     |
-| `assemble_life_task_list`        | 读取本人最小任务及版本、完成状态                                |
-| `assemble_life_task_update`      | 携带版本整份替换任务内容和 `open`／`done` 状态                  |
-| `assemble_life_task_remove`      | 携带版本按用户要求删除任务                                      |
-| `assemble_life_proposal_apply`   | 仅在用户明确采纳后，使用版本和稳定 `requestId` 创建实际业务记录 |
-| `assemble_life_proposal_dismiss` | 仅在用户明确忽略后，使用版本和稳定 `requestId` 关闭提案         |
+| 工具                                 | 用途                                                            |
+| ------------------------------------ | --------------------------------------------------------------- |
+| `assemble_life_capture_create`       | 使用稳定 `requestId` 保存用户提供的文字与记录时间               |
+| `assemble_life_capture_list`         | 按变更序号分页读取采集及删除墓碑                                |
+| `assemble_life_capture_get`          | 回查本人一条采集原文与版本                                      |
+| `assemble_life_capture_update`       | 携带版本更正采集文字及实际发生时间                              |
+| `assemble_life_capture_remove`       | 携带版本删除采集并返回空正文墓碑                                |
+| `assemble_life_review_claim`         | 领取每日或手动作业，取得真实 review、fence 与租约               |
+| `assemble_life_review_heartbeat`     | 使用当前 fence 续期本设备租约                                   |
+| `assemble_life_review_inputs`        | 使用当前 fence 分页读取冻结输入                                 |
+| `assemble_life_review_submit`        | 使用稳定 `requestId` 保存有来源的结果与待采纳提案               |
+| `assemble_life_review_save_selected` | 仅按明确要求，以指定来源版本保存某日回顾，不消费自动整理水位    |
+| `assemble_life_review_fail`          | 提交固定失败分类，不提交异常原文                                |
+| `assemble_life_review_retry`         | 携带版本重试服务端允许重试的作业                                |
+| `assemble_life_review_list`          | 查看最近 100 条整理作业状态；不是全部历史                       |
+| `assemble_life_review_get`           | 按标识读取结果、提案及其状态                                    |
+| `assemble_life_task_create`          | 按明确指令使用稳定 `requestId` 新建最小任务                     |
+| `assemble_life_task_list`            | 读取本人最小任务及版本、完成状态                                |
+| `assemble_life_task_update`          | 携带版本整份替换任务内容和 `open`／`done` 状态                  |
+| `assemble_life_task_remove`          | 携带版本按用户要求删除任务                                      |
+| `assemble_life_proposal_apply`       | 仅在用户明确采纳后，使用版本和稳定 `requestId` 创建实际业务记录 |
+| `assemble_life_proposal_dismiss`     | 仅在用户明确忽略后，使用版本和稳定 `requestId` 关闭提案         |
 
 `capture_create` 的 `recordedAt` 必须带 UTC 偏移，`occurredAt` 只在明确时填写，当前 `timezone` 固定为 `Asia/Shanghai`。采集增量首批可用 `after: 0` 且不传 `through`；后续页固定返回的 `through`，将 `nextAfter` 作为下一页 `after`，直到其为空。`pageSize` 默认 100、最大 100，服务端也会按字节预算分页；`LIFE_CURSOR_STALE` 要丢弃本批并重读，不能将残缺页称为完整资料。
 
@@ -62,6 +63,29 @@
 `result` 包含 `facts`、`suggestions`、`questions`。事实与建议必须提供本批冻结输入中的 `sourceIds`；每条建议有稳定 `actionId`，动作是协议定义的 `task`、`reminder` 或 `schedule`。相对日期锚定原记录时间和时区，补做不能把“明天”再次顺延。只有计划日、没有具体时刻时可用 task 的 `plannedDate`，不虚构午夜提醒；任务本身不产生到点通知。
 
 提交整理结果不会创建日程、提醒或任务。每日整理不得擅自调用 apply 或 dismiss；用户明确的即时指令沿用该指令已经授权的具名工具流程。采集更正或删除会使关联整理结果及尚未采纳的提案失效，已采纳的业务记录不会被悄悄删除。执行约定见 [每日整理 skill](../../.agents/skills/assemble-life-review/SKILL.md)。
+
+### 指定来源的按日补记
+
+用户明确要求把指定原文分别补记到某日时，先用 `assemble_life_capture_get` 核对本人原文和真实版本，再调用 `assemble_life_review_save_selected`。它不需要 claim 或 fence，不推进 `processed_through`，不修改原件、其他回顾或已有自动整理批次。不同日期分别使用不同的稳定 `requestId`；同一补记响应不确定时沿用原键与相同内容，再用 `assemble_life_review_get` 回读。
+
+```json
+{
+  "requestId": "demo-selected-review-20261201",
+  "slotDate": "2026-12-01",
+  "sources": [{ "id": "capture-example", "version": 2 }],
+  "result": {
+    "facts": [
+      { "text": "已核对的合成事实。", "sourceIds": ["capture-example"] }
+    ],
+    "suggestions": [],
+    "questions": []
+  }
+}
+```
+
+`slotDate` 为今天或过去的北京时间日期；`sources` 必须有 1 至 100 个不重复标识及读取到的真实版本。`result` 保留三个数组：`facts` 非空，来源只能取自本次选择；`suggestions` 必须为空，`questions` 不需要时也传 `[]`。来源版本变化、被删除或不可见时明确失败，不自动扩大范围、换键或改写来源。后续更正或删除所选原文会使这份回顾失效；未选择的原文不会因补记被消费。
+
+该工具保存已核实的回顾事实，不创建任务、日程、提醒或提案；不能用它绕过每日整理的租约和水位规则。它新增的是明确选源的保存能力，没有增加账户或设备权限。
 
 ### 其他具名能力（23 个）
 
@@ -139,6 +163,8 @@
 
 stdout 只承载 MCP 协议，诊断仅写 stderr。即使设置 `RUST_LOG=debug` 或 `trace`，仍强制过滤可能输出协议正文的 SDK／HTTP 等依赖日志。工具摘要只记录注册工具名、进程内关联标识、开始／结束、耗时、结果及固定错误分类；不记录参数正文、资源标题、路径、token、生活原文或完整返回。初始化和服务失败也不格式化原始协议异常。
 
-2026-12-01 本机验证记录：`cargo test -p assemble-mcp` 的 73 项测试、`cargo test -p assemble-server --test planner` 的 18 项测试通过。新增真实 MCP 测试使用一次性本地服务、合成账户和内存凭据，实际覆盖 19 个 life 工具、Q3 分页及失效、A1 重放、冻结后新增资料留待下一批、submit 不执行业务、明确采纳／忽略和敏感哨兵不进诊断。真实子进程另验证 debug／trace 与畸形初始化；独立 skill 合成前向评估的结果通过当前协议反序列化和校验。
+2026-12-01 `6a0b572` 基线的本机验证记录：`cargo test -p assemble-mcp` 的 73 项测试、`cargo test -p assemble-server --test planner` 的 18 项测试通过。新增真实 MCP 测试使用一次性本地服务、合成账户和内存凭据，实际覆盖 19 个 life 工具、Q3 分页及失效、A1 重放、冻结后新增资料留待下一批、submit 不执行业务、明确采纳／忽略和敏感哨兵不进诊断。真实子进程另验证 debug／trace 与畸形初始化；独立 skill 合成前向评估的结果通过当前协议反序列化和校验。
+
+本次按日补记另以真实 MCP 协议核对两日独立回顾、同键重放及冲突、所选真实版本、来源变化失效，以及自动水位、原件和运行中批次保持不变；敏感哨兵同样只出现在正常协议结果中。客户端 `life::tests` 的 5 项测试通过，包括新具名路径的实际请求体和无效输入不发请求。当前完整候选的整仓验证与发布结果另记，不沿用基线测试数量代替。
 
 验收回执只保存命令、范围、测试数量、结果和固定分类，不复制输入或输出原文。上述证据不等同于正式部署、客户端安装、真实每日自动化运行或 iOS 正式发布；整仓验证和发布结果由对应报告另记。
