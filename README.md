@@ -4,7 +4,7 @@ Assemble 是一个全新的、自带服务端的项目，用来完全替换 jarv
 
 2026-11-30 项目目标调整为“个人使用、保留多账户”：所有账户共用服务器实际剩余磁盘，不设账户容量配额或人为存储总额；影视统一公开共享，登录账户共同维护同一套条目和观看状态。其他业务的账户隔离继续生效。实施边界和迁移见[决策 0020](docs/decisions/0020-personal-project-and-shared-media.md)，正式发布单独验收。
 
-当前正式交付见[完整发布记录](docs/reports/2026-12-01-full-release.md)。[生活助手首批文字功能](docs/reports/2026-12-01-life-assistant-text.md)已实现：iOS 随手记和持久待传、结构化即时提醒、Mac MCP 整理、带来源的回顾、提案采纳与待办，以及每日 18:00 的服务端队列和重试。新版尚未部署，Codex 定时任务尚未启用；录音、图片、持续主题和后台推送继续按[生活助手规划](docs/plans/2026-12-01-codex-life-assistant.md)分包。完整日期查询的 MCP 接线和稳定写入键已纳入首批，Mac 查询页面仍待后续实现，原分包见[总体规划](docs/plans/2026-12-01-next-stage.md)。
+[生活助手首批文字功能](docs/reports/2026-12-01-life-assistant-text.md)包含 iOS 随手记和持久待传、结构化即时提醒、Mac MCP 整理、带来源的回顾、提案采纳与待办，以及每日 18:00 的服务端队列和重试。[服务端已正式发布](docs/reports/2026-12-01-life-server-release.md)，Mac MCP 已配置，真机与定时整理仍待验收。录音、图片、持续主题和后台推送按[下一阶段计划](docs/plans/2026-12-01-life-launch-and-media.md)交付。完整日期查询的 MCP 接线和稳定写入键已纳入首批，Mac 查询页面仍待后续实现，原分包见[总体规划](docs/plans/2026-12-01-next-stage.md)。
 
 日志修复与传输阶段、用时、速率已随 `5dc4dc3`／`0.1.170` 发布：独立日志降级、安全请求／工具关联，以及主窗口与发送面板的紧凑指标展示。范围与实际验证见[实施记录](docs/reports/2026-12-01-logging-and-transfer-metrics.md)，服务端、双平台发行与本机 Mac 更新分别见发布回执；新版 Windows 双机指标另待真实使用验证。
 

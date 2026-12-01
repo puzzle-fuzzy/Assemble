@@ -35,6 +35,14 @@ cargo run -p assemble-server -- serve
 
 备份应同时保留 SQLite 和数据目录的 `static-sites/versions/`，按部署手册执行一致备份。上传完成后先同步版本目录，再提交登记事务。删除时先持久化删除记录，再移除文件。服务退出会停止在途上传，启动时回收中断暂存和未登记版本。回滚站点只切换版本，不需要启动旧服务或还原数据库。
 
+### 2026-12-01 正式启用
+
+用户完成 DNS 解析后，沿用 ZipShip 设计的内容域名 `https://dev.yxswy.com`，管理入口仍在 `https://as.yxswy.com/admin/#sites`。使用已有镜像 `5dc4dc306dbd` 叠加 `compose.sites.yaml`，反向代理通过回环 `8788` 转发静态内容，并去掉 Cookie 与 Authorization。独立域名通过 Let's Encrypt Webroot 签发证书，由既有 `certbot-renew.timer` 续期，续期钩子只在该证书更新时校验并重载 Nginx。
+
+正式管理端为 ZIP 上传路径单独配置流式转发与 `client_max_body_size 0`，由服务端按实际磁盘余量准入。匿名空体 ZIP 请求返回 401。只声明 120 MiB 且不发送正文的探测中，站点 ZIP 路径返回 `100 Continue`，其他管理路径返回 `413`。
+
+配置备份位于 `/var/backups/assemble/20261201-165704-static-sites-origin.AVJsfQ/`，目录权限 0700，环境备份 0600。切换到容器健康与 HTTPS 校验共约 7 秒，数据库迁移保持 23。公网主站就绪、管理端和影视页均为 200。内容域名的未发布地址返回带沙箱策略的 404，同域名的管理接口也返回 404。以现有管理员会话刷新后，「新建站点」可用。正式库没有创建验收用的站点或版本。
+
 ## 助手授权
 
 如需助手参与发布，在受保护服务配置中将 `ASSEMBLE_SITES_OPERATOR_DEVICE` 设为已登记的那一个设备 ID。默认只有管理网页可操作。每次调用仍核验该设备有效，以及所属账户是已验证邮箱的超级管理员。使用 `assemble_sites_list`、`assemble_site_versions` 查询站点及历史，通过 `assemble_site_publish` 按用户明确要求发布或回滚，提交当前修订和选定版本 ID。输出不包含随机预览链接，上传、下线和删除在管理端操作。

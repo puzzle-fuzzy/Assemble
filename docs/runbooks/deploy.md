@@ -2,9 +2,13 @@
 
 实际运行版本以 `docker inspect` 的镜像引用为准，下列发布记录保留各次证据。
 
+## 2026-12-01 生活助手文字服务端发布
+
+正式服务已升级到 `6a0b572099ba`，数据库迁移 23 → 25。四份现行 Compose 的无网络副本演练和正式停写后的精确保全都通过。从停止到 ready 为 81.16 秒，容器 healthy，UID 10001。生活私有接口匿名请求为 401、`no-store`，主站和独立静态内容入口均通过公网探测。备份、候选摘要、Mac MCP 和 iOS 状态见[发布记录](../reports/2026-12-01-life-server-release.md)。
+
 ## 2026-12-01 日志、传输指标与双平台桌面发布
 
-业务源码 `5dc4dc3` 已推送 `main`，正式服务运行 `ghcr.io/puzzle-fuzzy/assemble-server:5dc4dc306dbd`，镜像 ID 为 `sha256:c471a5664f12b2cc97f75556a72b113853f62f6671e134889a59ab74d1af6f31`。本机完整验证及同一提交的 macOS／Windows 验证、镜像和安装包流程全部成功。
+业务源码 `5dc4dc3` 已推送 `main`，当次运行镜像为 `ghcr.io/puzzle-fuzzy/assemble-server:5dc4dc306dbd`，镜像 ID 为 `sha256:c471a5664f12b2cc97f75556a72b113853f62f6671e134889a59ab74d1af6f31`。本机完整验证及同一提交的 macOS／Windows 验证、镜像和安装包流程全部成功。
 
 先完成无网络副本演练，再停写一次升级；迁移保持 23→23，开放写入前全部表列、BLOB 和非数据库内容精确一致，未归一化或改迁移账本。从停止到 ready 为 70.9 秒，容器 healthy、UID 10001；镜像以外的环境、Compose、挂载、密钥与共用 nginx 不变。完整备份和回执在 `/var/backups/assemble/20261201-073933-full-5dc4dc306dbd/`，数据归档 850,391,040 字节，目录 0700、材料 0600。开放写入后禁止用旧库覆盖，生命周期变化另作观测和审查。
 
