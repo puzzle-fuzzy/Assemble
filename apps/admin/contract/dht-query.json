@@ -1,0 +1,124 @@
+{
+  "valid": [
+    {
+      "input": "0123456789abcdef0123456789abcdef01234567",
+      "hash": "0123456789abcdef0123456789abcdef01234567"
+    },
+    {
+      "input": "0123456789ABCDEF0123456789aBcDeF01234567",
+      "hash": "0123456789abcdef0123456789abcdef01234567"
+    },
+    {
+      "input": " \t\r\n0123456789abcdef0123456789abcdef01234567\r\n ",
+      "hash": "0123456789abcdef0123456789abcdef01234567"
+    },
+    {
+      "input": "\u0085\u20030123456789abcdef0123456789abcdef01234567\u3000",
+      "hash": "0123456789abcdef0123456789abcdef01234567"
+    },
+    {
+      "input": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "hash": "0000000000000000000000000000000000000000"
+    },
+    {
+      "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "hash": "0000000000000000000000000000000000000000"
+    },
+    {
+      "input": "77777777777777777777777777777777",
+      "hash": "ffffffffffffffffffffffffffffffffffffffff"
+    },
+    {
+      "input": "AERUKZ4JVPG66AJDIVTYTK6N54ASGRLH",
+      "hash": "0123456789abcdef0123456789abcdef01234567"
+    },
+    {
+      "input": "aerukz4jvpg66ajdivtytk6n54asgrlh",
+      "hash": "0123456789abcdef0123456789abcdef01234567"
+    },
+    {
+      "input": "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567",
+      "hash": "0123456789abcdef0123456789abcdef01234567"
+    },
+    {
+      "input": "magnet:?xt=urn:btih:aerukz4jvpg66ajdivtytk6n54asgrlh&dn=合成片名&tr=https%3A%2F%2Ftracker.example.test%2Fsynthetic-passkey%2Fannounce",
+      "hash": "0123456789abcdef0123456789abcdef01234567"
+    },
+    {
+      "input": "magnet:?%78t=urn%3Abtih%3A0123456789ABCDEF0123456789ABCDEF01234567&dn=ignored",
+      "hash": "0123456789abcdef0123456789abcdef01234567"
+    },
+    {
+      "input": "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&xt=urn:btih:AERUKZ4JVPG66AJDIVTYTK6N54ASGRLH",
+      "hash": "0123456789abcdef0123456789abcdef01234567"
+    },
+    {
+      "input": "magnet:?xt=urn:btmh:ignored&xt=urn:btih:0123456789abcdef0123456789abcdef01234567&xt=ignored",
+      "hash": "0123456789abcdef0123456789abcdef01234567"
+    },
+    {
+      "input": "magnet:?xt=urn:btih:%200123456789abcdef0123456789abcdef01234567%20",
+      "hash": "0123456789abcdef0123456789abcdef01234567"
+    },
+    {
+      "input": "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567#ignored-fragment",
+      "hash": "0123456789abcdef0123456789abcdef01234567"
+    },
+    {
+      "input": "magnet://catalog.example.test/path?xt=urn:btih:0123456789abcdef0123456789abcdef01234567",
+      "hash": "0123456789abcdef0123456789abcdef01234567"
+    },
+    {
+      "input": "magnet:\n?xt=urn:btih:0123456789abcdef0123456789abcdef01234567",
+      "hash": "0123456789abcdef0123456789abcdef01234567"
+    },
+    {
+      "input": "magnet:?xt=urn:btih:magnet%3A%3Fxt%3Durn%3Abtih%3A0123456789abcdef0123456789abcdef01234567",
+      "hash": "0123456789abcdef0123456789abcdef01234567"
+    }
+  ],
+  "invalid": [
+    { "input": "" },
+    { "input": " \t\r\n\u0085\u3000 " },
+    { "input": "0123456789abcdef0123456789abcdef0123456" },
+    { "input": "0123456789abcdef0123456789abcdef012345678" },
+    { "input": "g123456789abcdef0123456789abcdef01234567" },
+    { "input": "0123456789abcdef0123456789abcdef0123456\n7" },
+    { "input": "\ufeff0123456789abcdef0123456789abcdef01234567" },
+    { "input": "0123456789abcdef0123456789abcdef01234567\ufeff" },
+    { "input": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" },
+    { "input": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" },
+    { "input": "0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" },
+    { "input": "1AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" },
+    { "input": "8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" },
+    { "input": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=" },
+    { "input": "ＡAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" },
+    {
+      "input": "https://example.test/?xt=urn:btih:0123456789abcdef0123456789abcdef01234567"
+    },
+    { "input": "MAGNET:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567" },
+    { "input": "magnet:?dn=no-hash&tr=https://tracker.example.test/announce" },
+    { "input": "magnet:?XT=urn:btih:0123456789abcdef0123456789abcdef01234567" },
+    { "input": "magnet:?xt=URN:BTIH:0123456789abcdef0123456789abcdef01234567" },
+    { "input": "magnet:?xt=urn:btmh:1220abcd" },
+    { "input": "magnet:?xt=urn:btih:" },
+    {
+      "input": "magnet:?xt=urn:btih:invalid&xt=urn:btih:0123456789abcdef0123456789abcdef01234567"
+    },
+    {
+      "input": "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&xt=urn:btih:invalid"
+    },
+    {
+      "input": "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&xt=urn:btih:ffffffffffffffffffffffffffffffffffffffff"
+    },
+    {
+      "input": "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&xt=urn:btih:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    },
+    {
+      "input": "magnet:?xt=urn:btih:%FF0123456789abcdef0123456789abcdef01234567"
+    },
+    {
+      "input": "magnet://[invalid/?xt=urn:btih:0123456789abcdef0123456789abcdef01234567"
+    }
+  ]
+}

@@ -6,7 +6,7 @@ use crate::{
 };
 use assemble_protocol::{
     admin::AdminPage,
-    dht::{DhtControl, DhtDetails, DhtMode, DhtObservation, DhtQuery, DhtStatus},
+    dht::{DhtControl, DhtDetails, DhtMode, DhtObservation, DhtQuery, DhtStatus, MetadataStatus},
     primitives::Timestamp,
 };
 use axum::{
@@ -186,6 +186,12 @@ async fn query(
         &assemble_dht::parse_hash(&input.query)
             .map_err(|_| ApiError::invalid("invalid info hash or magnet"))?,
     );
+    // 已验证的观测可以直接读取；停止采集只限制新解析，不应让文件清单失效或占用队列写锁。
+    if let Some(detail) = store::detail(&state.pool, &hash).await?
+        && detail.observation.status == MetadataStatus::Verified
+    {
+        return Ok(Json(detail));
+    }
     if !state.config.dht.enabled || store::mode(&state.pool).await? == DhtMode::Stopped {
         return Err(ApiError::conflict("DHT_UNAVAILABLE", "DHT is stopped"));
     }

@@ -22,12 +22,13 @@ import {
   TooltipTrigger,
 } from "@assemble/ui/tooltip";
 import { ActivityIcon, ChevronDownIcon } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   type AccessFailure,
   type AdminPage,
   AdminRequestError,
   type AdminSession,
+  request,
 } from "../lib/api";
 import {
   type DhtDetails,
@@ -39,8 +40,9 @@ import {
   metadataStatuses,
 } from "../lib/dht-api";
 import { useDhtTranslation } from "../lib/dht-i18n";
+import { normalizeDhtHash } from "../lib/dht-query";
 import { RecordedTime } from "../lib/text";
-import { useResource } from "../lib/use-resource";
+import { type Resource, useResource } from "../lib/use-resource";
 import { DetailDialog, DetailFields } from "./detail-dialog";
 import { LoadingContent, RequestError } from "./feedback";
 import { SearchForm, useListQuery } from "./list-controls";
@@ -75,21 +77,30 @@ function errorKey(code: string) {
   return `errors.${ERROR_CODES.has(code) ? code : "unavailable"}`;
 }
 
-export function DhtPage({
-  session,
-  onAccessFailure,
-}: {
+type DhtPageProps = {
   session: AdminSession;
   onAccessFailure: (failure: AccessFailure) => void;
-}) {
+};
+
+export function DhtPage(props: DhtPageProps) {
+  return (
+    <DhtContent
+      key={`${props.session.account.id}:${props.session.csrfToken}`}
+      {...props}
+    />
+  );
+}
+
+function DhtContent({ session, onAccessFailure }: DhtPageProps) {
   const { t } = useDhtTranslation();
   const query = useListQuery("dht", LIST_FILTERS);
   const { status: statusFilter, source: sourceFilter } = query.filters;
-  const queryId = useId();
   const [runtimeOpen, setRuntimeOpen] = useState(false);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<{
+    hash: string;
+    initialDetails?: DhtDetails;
+  } | null>(null);
   const [queryOpen, setQueryOpen] = useState(false);
-  const [hash, setHash] = useState("");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -135,7 +146,7 @@ export function DhtPage({
       if (controller.signal.aborted) return;
       if (action === "query" && "id" in result) {
         setQueryOpen(false);
-        setSelected(result.id);
+        setSelected({ hash: result.id, initialDetails: result });
         list.retry();
       }
       if (action === "control" && "mode" in result) {
@@ -173,7 +184,7 @@ export function DhtPage({
       return true;
     } catch {
       setNotice("copyFailed");
-      setSelected(row.id);
+      setSelected({ hash: row.id });
       return false;
     }
   }
@@ -192,7 +203,7 @@ export function DhtPage({
           className="h-auto min-h-8 max-w-full justify-start p-0 text-left whitespace-normal break-all"
           onClick={() => {
             setNotice(null);
-            setSelected(row.id);
+            setSelected({ hash: row.id });
           }}
         >
           {row.name ?? row.id}
@@ -222,7 +233,7 @@ export function DhtPage({
           variant={row.status === "verified" ? "secondary" : "outline"}
           onClick={() => {
             setNotice(null);
-            setSelected(row.id);
+            setSelected({ hash: row.id });
           }}
         >
           {t(`statuses.${row.status}`)}
@@ -352,10 +363,9 @@ export function DhtPage({
             <Button
               variant="outline"
               size="default"
-              disabled={busy || !runtime?.enabled || runtime.mode === "stopped"}
+              disabled={busy}
               onClick={() => {
                 setFailure(null);
-                setHash("");
                 setQueryOpen(true);
               }}
             >
@@ -388,7 +398,7 @@ export function DhtPage({
           {
             id: "details",
             label: t("details"),
-            onSelect: () => setSelected(row.id),
+            onSelect: () => setSelected({ hash: row.id }),
           },
           { id: "copy", label: t("copy"), onSelect: () => void copy(row) },
           {
@@ -428,55 +438,232 @@ export function DhtPage({
       )}
       {selected && (
         <ObservationDetail
-          hash={selected}
+          key={selected.hash}
+          hash={selected.hash}
+          initialDetails={selected.initialDetails}
           onAccessFailure={onAccessFailure}
           onClose={() => setSelected(null)}
           copy={copy}
         />
       )}
       {queryOpen && (
-        <DetailDialog
-          title={t("query")}
-          onClose={() => {
-            mutation.current?.abort();
+        <DhtQueryDialog
+          csrfToken={session.csrfToken}
+          canQuery={Boolean(runtime?.enabled && runtime.mode !== "stopped")}
+          onAccessFailure={onAccessFailure}
+          onClose={() => setQueryOpen(false)}
+          onDetails={(value, written) => {
             setQueryOpen(false);
-            setFailure(null);
+            setSelected({ hash: value.id, initialDetails: value });
+            if (written) list.retry();
           }}
-        >
-          <form
-            className="flex flex-col gap-4"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void mutate("query", { query: hash });
-            }}
-          >
-            <Field>
-              <FieldLabel htmlFor={queryId}>{t("queryLabel")}</FieldLabel>
-              <Input
-                id={queryId}
-                value={hash}
-                onChange={(event) => setHash(event.target.value)}
-                maxLength={4096}
-                required
-                autoComplete="off"
-                spellCheck={false}
-                aria-describedby={`${queryId}-hint`}
-              />
-              <p
-                id={`${queryId}-hint`}
-                className="text-sm text-muted-foreground"
-              >
-                {t("queryHint")}
-              </p>
-            </Field>
-            {failure && <FieldError>{t(errorKey(failure))}</FieldError>}
-            <Button type="submit" disabled={busy || !hash.trim()}>
-              {t(busy ? "working" : "queryAction")}
-            </Button>
-          </form>
-        </DetailDialog>
+        />
       )}
     </div>
+  );
+}
+
+function DhtQueryDialog({
+  csrfToken,
+  canQuery,
+  onAccessFailure,
+  onClose,
+  onDetails,
+}: {
+  csrfToken: string;
+  canQuery: boolean;
+  onAccessFailure: (failure: AccessFailure) => void;
+  onClose: () => void;
+  onDetails: (value: DhtDetails, written: boolean) => void;
+}) {
+  const { t } = useDhtTranslation();
+  const queryId = useId();
+  const [hash, setHash] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [lookup, setLookup] = useState<
+    "idle" | "loading" | "missing" | "error"
+  >("idle");
+  const [existing, setExisting] = useState<DhtDetails | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const pending = useRef<AbortController | null>(null);
+  const writing = useRef(false);
+  const generation = useRef(0);
+  const canonical = normalizeDhtHash(hash);
+  const callbacks = useRef({ onAccessFailure, onDetails });
+  callbacks.current = { onAccessFailure, onDetails };
+
+  const cancel = useCallback(() => {
+    generation.current++;
+    pending.current?.abort();
+    pending.current = null;
+    writing.current = false;
+  }, []);
+  const failed = useCallback((error: unknown) => {
+    if (error instanceof AdminRequestError) {
+      if (error.kind === "signedOut" || error.kind === "forbidden") {
+        callbacks.current.onAccessFailure(error.kind);
+        return;
+      }
+      setFailure(
+        error.kind === "csrfRejected" || error.kind === "invalid"
+          ? error.kind
+          : (error.code ?? "unavailable"),
+      );
+    } else setFailure("unavailable");
+  }, []);
+
+  const lookupExisting = useCallback(() => {
+    if (!canonical) return;
+    const controller = new AbortController();
+    const operation = ++generation.current;
+    pending.current = controller;
+    setLookup("loading");
+    request<DhtDetails>(
+      `/v1/admin/dht/observations/${canonical}`,
+      controller.signal,
+    )
+      .then((value) => {
+        if (controller.signal.aborted || generation.current !== operation)
+          return;
+        if (value.id !== canonical) throw new Error("DHT hash mismatch");
+        if (["verified", "pending", "fetching"].includes(value.status))
+          callbacks.current.onDetails(value, false);
+        else {
+          setExisting(value);
+          setLookup("idle");
+        }
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted || generation.current !== operation)
+          return;
+        if (error instanceof AdminRequestError && error.kind === "notFound") {
+          setLookup("missing");
+          return;
+        }
+        setLookup("error");
+        failed(error);
+      });
+    return () => {
+      controller.abort();
+      if (pending.current === controller) {
+        pending.current = null;
+        generation.current++;
+      }
+    };
+  }, [canonical, failed]);
+  useEffect(() => lookupExisting(), [lookupExisting]);
+  useEffect(() => () => cancel(), [cancel]);
+
+  async function submit() {
+    if (writing.current || lookup === "loading" || !canQuery) return;
+    cancel();
+    const controller = new AbortController();
+    const operation = ++generation.current;
+    pending.current = controller;
+    writing.current = true;
+    setBusy(true);
+    setFailure(null);
+    try {
+      const value = await dhtWrite<DhtDetails>(
+        "query",
+        { query: hash },
+        csrfToken,
+        controller.signal,
+      );
+      if (!controller.signal.aborted && generation.current === operation)
+        callbacks.current.onDetails(value, true);
+    } catch (error) {
+      if (!controller.signal.aborted && generation.current === operation)
+        failed(error);
+    } finally {
+      if (pending.current === controller && generation.current === operation) {
+        pending.current = null;
+        writing.current = false;
+        setBusy(false);
+      }
+    }
+  }
+
+  return (
+    <DetailDialog
+      title={t("query")}
+      onClose={() => {
+        cancel();
+        onClose();
+      }}
+    >
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void submit();
+        }}
+      >
+        <Field>
+          <FieldLabel htmlFor={queryId}>{t("queryLabel")}</FieldLabel>
+          <Input
+            id={queryId}
+            value={hash}
+            onChange={(event) => {
+              if (
+                canonical === null ||
+                normalizeDhtHash(event.target.value) !== canonical
+              ) {
+                cancel();
+                setBusy(false);
+                setLookup("idle");
+                setExisting(null);
+                setFailure(null);
+              }
+              setHash(event.target.value);
+            }}
+            maxLength={4096}
+            required
+            autoComplete="off"
+            spellCheck={false}
+            aria-describedby={`${queryId}-hint`}
+          />
+          <p id={`${queryId}-hint`} className="text-sm text-muted-foreground">
+            {t("queryHint")}
+          </p>
+        </Field>
+        <p role="status" aria-live="polite" className="text-sm">
+          {lookup === "loading"
+            ? t("queryLookingUp")
+            : lookup === "missing"
+              ? t("queryMissing")
+              : existing
+                ? t("queryExisting", {
+                    status: t(`statuses.${existing.status}`),
+                  })
+                : ""}
+        </p>
+        {!canQuery && (
+          <p className="text-sm text-muted-foreground">{t("queryStopped")}</p>
+        )}
+        {failure && <FieldError>{t(errorKey(failure))}</FieldError>}
+        {lookup === "error" && (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy || !canonical}
+            onClick={() => {
+              cancel();
+              setFailure(null);
+              lookupExisting();
+            }}
+          >
+            {t("queryRetryLookup")}
+          </Button>
+        )}
+        <Button
+          type="submit"
+          disabled={busy || lookup === "loading" || !hash.trim() || !canQuery}
+        >
+          {t(busy ? "working" : "queryAction")}
+        </Button>
+      </form>
+    </DetailDialog>
   );
 }
 
@@ -556,21 +743,47 @@ function RuntimeStatus({ status }: { status: DhtStatus }) {
 
 function ObservationDetail({
   hash,
+  initialDetails,
   onAccessFailure,
   onClose,
   copy,
 }: {
   hash: string;
+  initialDetails?: DhtDetails;
   onAccessFailure: (failure: AccessFailure) => void;
   onClose: () => void;
   copy: (row: DhtObservation) => Promise<boolean>;
 }) {
   const { t } = useDhtTranslation();
   const [copyNotice, setCopyNotice] = useState<string | null>(null);
-  const detail = useResource<DhtDetails>(
-    `/v1/admin/dht/observations/${hash}`,
-    onAccessFailure,
+  const [revision, setRevision] = useState(0);
+  const [resource, setResource] = useState<Resource<DhtDetails>>(
+    initialDetails
+      ? { phase: "ready", value: initialDetails }
+      : { phase: "loading" },
   );
+  useEffect(() => {
+    if (initialDetails && revision === 0) {
+      setResource({ phase: "ready", value: initialDetails });
+      return;
+    }
+    const controller = new AbortController();
+    setResource({ phase: "loading" });
+    request<DhtDetails>(`/v1/admin/dht/observations/${hash}`, controller.signal)
+      .then((value) => {
+        if (!controller.signal.aborted) setResource({ phase: "ready", value });
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        const failure =
+          error instanceof AdminRequestError ? error.kind : "unavailable";
+        if (failure === "signedOut" || failure === "forbidden")
+          onAccessFailure(failure);
+        setResource({ phase: "error", failure });
+      });
+    return () => controller.abort();
+  }, [hash, initialDetails, revision, onAccessFailure]);
+  const detail = { resource, retry: () => setRevision((value) => value + 1) };
   const value =
     detail.resource.phase === "ready" ? detail.resource.value : null;
   const files =

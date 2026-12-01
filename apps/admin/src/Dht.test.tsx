@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 import { setLanguage } from "@assemble/display";
-import { act } from "react";
+import { act, useState } from "react";
 import samples from "../contract/dht.json";
 import { DhtPage } from "./components/dht-page";
 import type { AdminSession } from "./lib/api";
@@ -37,6 +37,46 @@ function json(value: unknown, status = 200) {
     status,
     headers: { "Content-Type": "application/json" },
   });
+}
+
+async function enter(input: HTMLInputElement, value: string) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )?.set?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+async function openQuery(host: HTMLElement) {
+  await click(button(host, "查询哈希"));
+  const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+  return { dialog, input: dialog.querySelector("input") as HTMLInputElement };
+}
+
+function heldResponse() {
+  let resolve!: (value: Response) => void;
+  const promise = new Promise<Response>((accept) => {
+    resolve = accept;
+  });
+  return { promise, resolve };
+}
+
+const detailReads = () =>
+  requests.filter(({ path }) => path.includes("/observations/"));
+const writes = () => requests.filter(({ init }) => init?.method === "POST");
+
+function SessionFixture({
+  register,
+  onAccessFailure,
+}: {
+  register: (replace: (value: AdminSession) => void) => void;
+  onAccessFailure: () => void;
+}) {
+  const [current, setCurrent] = useState(session);
+  register(setCurrent);
+  return <DhtPage session={current} onAccessFailure={onAccessFailure} />;
 }
 function normal(path: string) {
   if (path.endsWith("/status")) return json(samples.status);
@@ -104,6 +144,402 @@ test("Rust and browser samples share metadata and complete translation keys", ()
       )
       .sort();
   expect(keys(en)).toEqual(keys(zh));
+});
+
+test("a pasted known magnet opens the returned files with one read and no enqueue", async () => {
+  const host = await render(
+    <DhtPage session={session} onAccessFailure={() => {}} />,
+  );
+  await waitForText(host, "sample.txt");
+  const { input } = await openQuery(host);
+  await enter(
+    input,
+    `magnet:?xt=urn:btih:${samples.detail.id.toUpperCase()}&tr=https://tracker.example.test/private&dn=ignored`,
+  );
+  await waitForText(
+    document.querySelector('[role="dialog"]') as HTMLElement,
+    "文件清单",
+  );
+  expect(detailReads().map(({ path }) => path)).toEqual([
+    `/v1/admin/dht/observations/${samples.detail.id}`,
+  ]);
+  expect(writes()).toHaveLength(0);
+  const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+  expect(dialog.textContent).toContain(samples.detail.files[0]?.path.join("/"));
+  await click(button(dialog, "刷新"));
+  await waitFor(() => detailReads().length === 2, "人工刷新已有详情");
+  expect(writes()).toHaveLength(0);
+});
+
+test.each(["pending", "fetching"] as const)(
+  "pasting a %s record shows its actual state without another resolution",
+  async (status) => {
+    handle = (path) =>
+      path.includes("/observations/")
+        ? json({ ...samples.detail, status, name: null, files: [] })
+        : normal(path);
+    const host = await render(
+      <DhtPage session={session} onAccessFailure={() => {}} />,
+    );
+    await waitForText(host, "sample.txt");
+    const { input } = await openQuery(host);
+    await enter(input, samples.detail.id);
+    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    await waitForText(dialog, zh.statuses[status]);
+    expect(dialog.textContent).not.toContain("已验证");
+    expect(detailReads()).toHaveLength(1);
+    expect(writes()).toHaveLength(0);
+  },
+);
+
+test.each([true, false])(
+  "stopped DHT still reads existing records and explains why a miss cannot enqueue (enabled=%s)",
+  async (enabled) => {
+    const missing = "b".repeat(40);
+    handle = (path) => {
+      if (path.endsWith("/status"))
+        return json({ ...samples.status, enabled, mode: "stopped" });
+      if (path.endsWith(`/observations/${missing}`)) return json({}, 404);
+      return normal(path);
+    };
+    const host = await render(
+      <DhtPage session={session} onAccessFailure={() => {}} />,
+    );
+    await waitForText(host, "sample.txt");
+    expect(button(host, "查询哈希").disabled).toBe(false);
+    const first = await openQuery(host);
+    await enter(first.input, samples.detail.id);
+    const detail = document.querySelector('[role="dialog"]') as HTMLElement;
+    await waitForText(detail, "文件清单");
+    await click(button(detail, "关闭"));
+    const second = await openQuery(host);
+    await enter(second.input, missing);
+    await waitForText(second.dialog, "尚未收录");
+    expect(second.dialog.textContent).toContain(zh.queryStopped);
+    expect(second.input.value).toBe(missing);
+    expect(button(second.dialog, "查询元数据").disabled).toBe(true);
+    expect(second.dialog.textContent).not.toContain(zh.errors.unavailable);
+    expect(writes()).toHaveLength(0);
+  },
+);
+
+test("a cache miss waits for an explicit CSRF-protected query and uses its returned details", async () => {
+  const missing = "a".repeat(40);
+  handle = (path) => {
+    if (path.endsWith(`/observations/${missing}`)) return json({}, 404);
+    if (path.endsWith("/query"))
+      return json({ ...samples.detail, id: missing, name: "new metadata" });
+    return normal(path);
+  };
+  const host = await render(
+    <DhtPage session={session} onAccessFailure={() => {}} />,
+  );
+  await waitForText(host, "sample.txt");
+  const { input, dialog } = await openQuery(host);
+  await enter(input, missing);
+  await waitForText(dialog, "尚未收录");
+  expect(writes()).toHaveLength(0);
+  expect(button(dialog, "查询元数据").disabled).toBe(false);
+  await click(button(dialog, "查询元数据"));
+  const detail = document.querySelector('[role="dialog"]') as HTMLElement;
+  await waitForText(detail, "new metadata");
+  expect(detail.textContent).toContain("文件清单");
+  expect(detailReads()).toHaveLength(1);
+  expect(writes()).toHaveLength(1);
+  const written = writes()[0];
+  expect(JSON.parse(String(written?.init?.body))).toEqual({ query: missing });
+  expect(new Headers(written?.init?.headers).get("X-CSRF-Token")).toBe(
+    session.csrfToken,
+  );
+});
+
+test("a stopped DHT lookup failure can retry the same hash using only reads", async () => {
+  let attempts = 0;
+  handle = (path) => {
+    if (path.endsWith("/status"))
+      return json({ ...samples.status, mode: "stopped" });
+    if (path.includes("/observations/")) {
+      attempts++;
+      return attempts === 1 ? json({}, 503) : json(samples.detail);
+    }
+    return normal(path);
+  };
+  const host = await render(
+    <DhtPage session={session} onAccessFailure={() => {}} />,
+  );
+  await waitForText(host, "sample.txt");
+  const { dialog, input } = await openQuery(host);
+  await enter(input, samples.detail.id);
+  await waitForText(dialog, zh.errors.unavailable);
+  expect(dialog.textContent).not.toContain("尚未收录");
+  expect(button(dialog, "查询元数据").disabled).toBe(true);
+  expect(detailReads()).toHaveLength(1);
+  await click(button(dialog, zh.queryRetryLookup));
+  const detail = document.querySelector('[role="dialog"]') as HTMLElement;
+  await waitForText(detail, "文件清单");
+  expect(detail.textContent).not.toContain(zh.errors.unavailable);
+  expect(detailReads().map(({ path }) => path)).toEqual([
+    `/v1/admin/dht/observations/${samples.detail.id}`,
+    `/v1/admin/dht/observations/${samples.detail.id}`,
+  ]);
+  expect(writes()).toHaveLength(0);
+});
+
+test.each(["failed", "invalid", "not_found", "deferred"] as const)(
+  "pasting an existing %s record preserves an explicit retry",
+  async (status) => {
+    handle = (path) => {
+      if (path.includes("/observations/"))
+        return json({ ...samples.detail, status, name: null, files: [] });
+      if (path.endsWith("/query"))
+        return json({ ...samples.detail, status: "pending", files: [] });
+      return normal(path);
+    };
+    const host = await render(
+      <DhtPage session={session} onAccessFailure={() => {}} />,
+    );
+    await waitForText(host, "sample.txt");
+    const { dialog, input } = await openQuery(host);
+    await enter(input, samples.detail.id);
+    await waitForText(dialog, `已有记录：${zh.statuses[status]}`);
+    expect(input.value).toBe(samples.detail.id);
+    expect(button(dialog, "查询元数据").disabled).toBe(false);
+    expect(writes()).toHaveLength(0);
+    await click(button(dialog, "查询元数据"));
+    await waitForText(
+      document.querySelector('[role="dialog"]') as HTMLElement,
+      "待解析",
+    );
+    expect(writes()).toHaveLength(1);
+    expect(detailReads()).toHaveLength(1);
+  },
+);
+
+test.each(["loading", "ready"] as const)(
+  "a same-hash retry result replaces a detail GET that is %s without another read",
+  async (getState) => {
+    const posted = heldResponse();
+    const read = heldResponse();
+    const stale = { ...samples.detail, name: "obsolete GET", status: "failed" };
+    handle = (path) => {
+      if (path.includes("/observations?"))
+        return json({
+          items: [{ ...samples.detail, status: "failed" }],
+          total: 1,
+          page: 1,
+          pageSize: 20,
+        });
+      if (path.includes("/observations/")) return read.promise;
+      if (path.endsWith("/query")) return posted.promise;
+      return normal(path);
+    };
+    const host = await render(
+      <DhtPage session={session} onAccessFailure={() => {}} />,
+    );
+    await waitForText(host, "sample.txt");
+    await click(button(host, "重新解析：sample.txt"));
+    await waitFor(() => writes().length === 1, "重试等待 POST 返回");
+    await click(button(host, "sample.txt"));
+    await waitFor(() => detailReads().length === 1, "同一哈希的详情 GET");
+    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    if (getState === "ready") {
+      await act(async () => read.resolve(json(stale)));
+      await waitForText(dialog, "obsolete GET");
+    }
+    await act(async () =>
+      posted.resolve(
+        json({
+          ...samples.detail,
+          name: "retry accepted",
+          status: "pending",
+          files: [],
+        }),
+      ),
+    );
+    await waitForText(dialog, "retry accepted");
+    expect(dialog.textContent).toContain("待解析");
+    expect(dialog.textContent).not.toContain("obsolete GET");
+    expect(detailReads()[0]?.init?.signal?.aborted).toBe(true);
+    if (getState === "loading") {
+      // 即使 GET 忽略取消并最后到达，也不能覆盖 POST 已返回的同哈希新状态。
+      await act(async () => read.resolve(json(stale)));
+      await settle();
+      expect(dialog.textContent).toContain("retry accepted");
+      expect(dialog.textContent).not.toContain("obsolete GET");
+    }
+    expect(detailReads()).toHaveLength(1);
+    expect(writes()).toHaveLength(1);
+  },
+);
+
+test("same-hash magnet edits reuse one lookup and never put tracker hints in its URL", async () => {
+  const reply = heldResponse();
+  handle = (path) =>
+    path.includes("/observations/") ? reply.promise : normal(path);
+  const host = await render(
+    <DhtPage session={session} onAccessFailure={() => {}} />,
+  );
+  await waitForText(host, "sample.txt");
+  const { input } = await openQuery(host);
+  const magnet = `magnet:?xt=urn:btih:${samples.detail.id}`;
+  await enter(input, magnet);
+  await waitFor(() => detailReads().length === 1, "只读查询");
+  await enter(
+    input,
+    `${magnet}&tr=https://tracker.example.test/private&dn=new`,
+  );
+  expect(detailReads()).toHaveLength(1);
+  expect(detailReads()[0]?.init?.signal?.aborted).toBe(false);
+  expect(detailReads()[0]?.path).toBe(
+    `/v1/admin/dht/observations/${samples.detail.id}`,
+  );
+  await act(async () => reply.resolve(json(samples.detail)));
+  await waitForText(
+    document.querySelector('[role="dialog"]') as HTMLElement,
+    "文件清单",
+  );
+  expect(detailReads()).toHaveLength(1);
+  expect(writes()).toHaveLength(0);
+});
+
+test("a conflicting magnet aborts its earlier lookup even if that response ignores cancellation", async () => {
+  const reply = heldResponse();
+  handle = (path) =>
+    path.includes("/observations/") ? reply.promise : normal(path);
+  const host = await render(
+    <DhtPage session={session} onAccessFailure={() => {}} />,
+  );
+  await waitForText(host, "sample.txt");
+  const { input, dialog } = await openQuery(host);
+  const magnet = `magnet:?xt=urn:btih:${samples.detail.id}`;
+  await enter(input, magnet);
+  await waitFor(() => detailReads().length === 1, "首个查询");
+  const conflicting = `${magnet}&xt=urn:btih:${"b".repeat(40)}`;
+  await enter(input, conflicting);
+  expect(detailReads()[0]?.init?.signal?.aborted).toBe(true);
+  await act(async () => reply.resolve(json(samples.detail)));
+  await settle();
+  expect(input.value).toBe(conflicting);
+  expect(dialog.textContent).not.toContain("文件清单");
+  expect(detailReads()).toHaveLength(1);
+  expect(writes()).toHaveLength(0);
+});
+
+test("out-of-order lookup results cannot replace the newer hash", async () => {
+  const first = heldResponse();
+  const second = heldResponse();
+  const nextHash = "b".repeat(40);
+  handle = (path) => {
+    if (path.endsWith(`/observations/${samples.detail.id}`))
+      return first.promise;
+    if (path.endsWith(`/observations/${nextHash}`)) return second.promise;
+    return normal(path);
+  };
+  const host = await render(
+    <DhtPage session={session} onAccessFailure={() => {}} />,
+  );
+  await waitForText(host, "sample.txt");
+  const { input } = await openQuery(host);
+  await enter(input, samples.detail.id);
+  await waitFor(() => detailReads().length === 1, "旧查询");
+  await enter(input, nextHash);
+  await waitFor(() => detailReads().length === 2, "新查询");
+  expect(detailReads()[0]?.init?.signal?.aborted).toBe(true);
+  await act(async () =>
+    second.resolve(json({ ...samples.detail, id: nextHash, name: "newest" })),
+  );
+  const detail = document.querySelector('[role="dialog"]') as HTMLElement;
+  await waitForText(detail, "newest");
+  await act(async () =>
+    first.resolve(json({ ...samples.detail, name: "obsolete metadata" })),
+  );
+  await settle();
+  expect(detail.textContent).toContain("newest");
+  expect(detail.textContent).not.toContain("obsolete metadata");
+  expect(detailReads()).toHaveLength(2);
+  expect(writes()).toHaveLength(0);
+});
+
+test.each(["close", "unmount", "session"] as const)(
+  "a late lookup is ignored after %s",
+  async (action) => {
+    const reply = heldResponse();
+    const denied = mock(() => {});
+    let replace!: (value: AdminSession) => void;
+    handle = (path) =>
+      path.includes("/observations/") ? reply.promise : normal(path);
+    const host = await render(
+      <SessionFixture
+        register={(value) => {
+          replace = value;
+        }}
+        onAccessFailure={denied}
+      />,
+    );
+    await waitForText(host, "sample.txt");
+    const { input, dialog } = await openQuery(host);
+    await enter(input, samples.detail.id);
+    await waitFor(() => detailReads().length === 1, "待返回查询");
+    if (action === "close") await click(button(dialog, "关闭"));
+    else if (action === "unmount") await cleanup();
+    else
+      await act(async () =>
+        replace({
+          ...session,
+          account: { ...session.account, id: "new-admin" },
+          csrfToken: "new-synthetic-csrf",
+        }),
+      );
+    expect(detailReads()[0]?.init?.signal?.aborted).toBe(true);
+    // 传输层未遵守取消并晚到权限错误，也不能影响后来打开的页面或会话。
+    await act(async () => reply.resolve(json({}, 403)));
+    await settle();
+    expect(denied).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(writes()).toHaveLength(0);
+  },
+);
+
+test("editing during an explicit query cancels its late result", async () => {
+  const posted = heldResponse();
+  const oldHash = "a".repeat(40);
+  const nextHash = "b".repeat(40);
+  handle = (path) => {
+    if (path.endsWith(`/observations/${oldHash}`)) return json({}, 404);
+    if (path.endsWith(`/observations/${nextHash}`))
+      return json({ ...samples.detail, id: nextHash, name: "new lookup" });
+    if (path.endsWith("/query")) return posted.promise;
+    return normal(path);
+  };
+  const host = await render(
+    <DhtPage session={session} onAccessFailure={() => {}} />,
+  );
+  await waitForText(host, "sample.txt");
+  const { input, dialog } = await openQuery(host);
+  await enter(input, oldHash);
+  await waitForText(dialog, "尚未收录");
+  await act(async () => {
+    const form = dialog.querySelector("form");
+    form?.dispatchEvent(
+      new Event("submit", { bubbles: true, cancelable: true }),
+    );
+    form?.dispatchEvent(
+      new Event("submit", { bubbles: true, cancelable: true }),
+    );
+  });
+  await waitFor(() => writes().length === 1, "主动查询");
+  await enter(input, nextHash);
+  expect(writes()[0]?.init?.signal?.aborted).toBe(true);
+  const detail = document.querySelector('[role="dialog"]') as HTMLElement;
+  await waitForText(detail, "new lookup");
+  await act(async () =>
+    posted.resolve(json({ ...samples.detail, id: oldHash, name: "old query" })),
+  );
+  await settle();
+  expect(detail.textContent).not.toContain("old query");
+  expect(detail.textContent).toContain("new lookup");
+  expect(detailReads()).toHaveLength(2);
+  expect(writes()).toHaveLength(1);
 });
 
 test("uses shared tables, server search, details and English translations", async () => {

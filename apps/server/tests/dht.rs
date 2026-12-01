@@ -476,3 +476,403 @@ async fn verified_metadata_is_published_atomically_and_a_duplicate_completion_is
     assert!(detail.observation.fetched_at.is_some());
     f.server.stop().await;
 }
+
+async fn query_fixture(enabled: bool) -> Fixture {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = Config::development(dir.path());
+    config.dht.enabled = enabled;
+    config.dht.max_records = 1000;
+    config.dht.bootstrap_hosts.clear();
+    if enabled {
+        let reserve = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        config.dht.listen = reserve.local_addr().unwrap();
+        drop(reserve);
+    }
+    let pool = assemble_server::db::open(dir.path()).await.unwrap();
+    let server = TestServer::start(config, pool).await.unwrap();
+    assemble_server::accounts::create(
+        &server.state.pool,
+        USERNAME,
+        "测试管理员",
+        assemble_server::SecretString::new(PASSWORD),
+    )
+    .await
+    .unwrap();
+    sqlx::query("UPDATE accounts SET email = ?, email_verified_at = 1 WHERE username = ?")
+        .bind(EMAIL)
+        .bind(USERNAME)
+        .execute(&server.state.pool)
+        .await
+        .unwrap();
+    let browser = Browser::new(server.origin.as_str());
+    Fixture {
+        dir,
+        server,
+        browser,
+    }
+}
+
+async fn verified_query_record(f: &Fixture) -> DhtDetails {
+    store::observe(&f.server.state.pool, HASH, true, 1000)
+        .await
+        .unwrap();
+    store::observe(&f.server.state.pool, HASH, false, 1000)
+        .await
+        .unwrap();
+    let hash = store::claim(&f.server.state.pool).await.unwrap().unwrap();
+    assert!(
+        store::finish(
+            &f.server.state.pool,
+            &hash,
+            Ok(Some(assemble_dht::metadata::Metadata {
+                name: "库中解析的标题 <test>".into(),
+                files: vec![
+                    assemble_protocol::dht::DhtFile {
+                        path: vec!["目录".into(), "第一段.bin".into()],
+                        length: 3,
+                    },
+                    assemble_protocol::dht::DhtFile {
+                        path: vec!["第二段.bin".into()],
+                        length: 4,
+                    },
+                ],
+                total_size: 7,
+                piece_length: 16384,
+                private: true,
+                comment: Some("库中的说明".into()),
+                source: Some("库中的来源".into()),
+            }))
+        )
+        .await
+        .unwrap()
+    );
+    sqlx::query("UPDATE dht_observations SET attempts = 3, last_attempt_at = ? WHERE id = ?")
+        .bind(assemble_server::dht::now())
+        .bind(HASH)
+        .execute(&f.server.state.pool)
+        .await
+        .unwrap();
+    store::detail(&f.server.state.pool, HASH)
+        .await
+        .unwrap()
+        .unwrap()
+}
+
+async fn persisted_query_state(f: &Fixture) -> Value {
+    let rows: Vec<String> = sqlx::query_scalar(
+        "SELECT json_array(id,first_seen,last_seen,announce_count,sample_count,status,name,total_size,file_count,fetched_at,attempts,last_error,last_attempt_at,next_attempt_at,piece_length,private,comment,source,files_json) FROM dht_observations ORDER BY id",
+    )
+    .fetch_all(&f.server.state.pool)
+    .await
+    .unwrap();
+    let mode: String = sqlx::query_scalar("SELECT mode FROM dht_control WHERE id = 1")
+        .fetch_one(&f.server.state.pool)
+        .await
+        .unwrap();
+    let audit: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_log")
+        .fetch_one(&f.server.state.pool)
+        .await
+        .unwrap();
+    let metadata_bytes: i64 = sqlx::query_scalar(
+        "SELECT coalesce(sum(length(CAST(files_json AS BLOB))),0) FROM dht_observations WHERE status='verified'",
+    )
+    .fetch_one(&f.server.state.pool)
+    .await
+    .unwrap();
+    let counters = f.server.state.dht.counters.lock().unwrap().clone();
+    json!({
+        "rows": rows,
+        "mode": mode,
+        "auditCount": audit,
+        "metadataBytes": metadata_bytes,
+        "counters": counters
+    })
+}
+
+#[tokio::test]
+async fn verified_queries_read_the_complete_stored_projection_without_a_writer_or_collector() {
+    for enabled in [false, true] {
+        let mut f = query_fixture(enabled).await;
+        let session = owner(&f).await;
+        let expected = verified_query_record(&f).await;
+        // 既有队列与记录总数已超本次配置；读取不能占新任务的预算。
+        sqlx::query("WITH RECURSIVE n(v) AS (SELECT 0 UNION ALL SELECT v+1 FROM n WHERE v<1999) INSERT INTO dht_observations(id,first_seen,last_seen,status) SELECT printf('%040x',v),1,1,'pending' FROM n")
+            .execute(&f.server.state.pool).await.unwrap();
+        let before = persisted_query_state(&f).await;
+        // 持有另一个连接的写事务，证明命中不进入 enqueue_query 的 BEGIN IMMEDIATE。
+        let writer = f
+            .server
+            .state
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .unwrap();
+        let input = format!(
+            "magnet:?xt=urn:btih:{HASH}&dn=input-title-canary&tr=https%3A%2F%2Ftracker.invalid%2Finput-tracker-canary"
+        );
+        let response = write(&f, "query", &session.csrf_token, json!({"query": input}))
+            .timeout(Duration::from_secs(3))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        let detail: DhtDetails = response.json().await.unwrap();
+        assert_eq!(detail, expected);
+        assert_eq!(detail.files.len(), 2);
+        assert_eq!(detail.private, Some(true));
+        let serialized = serde_json::to_string(&detail).unwrap();
+        for forbidden in [
+            "input-title-canary",
+            "input-tracker-canary",
+            "tracker.invalid",
+        ] {
+            assert!(!serialized.contains(forbidden));
+        }
+        let mut url =
+            reqwest::Url::parse(&format!("{}/v1/admin/dht/observations/", f.browser.origin))
+                .unwrap();
+        url.path_segments_mut().unwrap().pop_if_empty().push(&input);
+        let read = f
+            .browser
+            .http
+            .get(url)
+            .header("origin", &f.browser.origin)
+            .timeout(Duration::from_secs(3))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(read.status(), StatusCode::OK);
+        assert_eq!(read.json::<DhtDetails>().await.unwrap(), expected);
+        writer.rollback().await.unwrap();
+        assert_eq!(persisted_query_state(&f).await, before);
+        f.server.stop().await;
+    }
+}
+
+#[tokio::test]
+async fn a_verified_query_keeps_web_administrator_same_origin_and_csrf_checks() {
+    let mut f = fixture().await;
+    verified_query_record(&f).await;
+    assert_eq!(
+        write(&f, "query", "wrong", json!({"query": HASH}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    log_in(&f.browser).await;
+    assert_eq!(
+        write(&f, "query", "wrong", json!({"query": HASH}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    let session = owner(&f).await;
+    assert_eq!(
+        write(&f, "query", "wrong", json!({"query": HASH}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        write(&f, "query", &session.csrf_token, json!({"query": HASH}))
+            .header("origin", "https://other.example")
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    let token = "synthetic-cached-dht-device";
+    assemble_server::devices::register(
+        &f.server.state.pool,
+        &session.account.id,
+        &assemble_protocol::device::NewDevice {
+            name: "测试设备".into(),
+            platform: assemble_protocol::primitives::Platform::Windows,
+        },
+        &assemble_server::secrets::token_digest(token),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        reqwest::Client::new()
+            .post(format!("{}/v1/admin/dht/query", f.browser.origin))
+            .bearer_auth(token)
+            .header("origin", &f.browser.origin)
+            .header("x-csrf-token", &session.csrf_token)
+            .json(&json!({"query": HASH}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    sqlx::query("UPDATE accounts SET email_verified_at = NULL WHERE id = ?")
+        .bind(&session.account.id)
+        .execute(&f.server.state.pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        write(&f, "query", &session.csrf_token, json!({"query": HASH}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    f.server.stop().await;
+}
+
+#[tokio::test]
+async fn unverified_and_unknown_query_misses_still_require_a_running_collector() {
+    let mut f = fixture().await;
+    let session = owner(&f).await;
+    for (index, status) in [
+        "pending",
+        "fetching",
+        "deferred",
+        "failed",
+        "invalid",
+        "not_found",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        sqlx::query("INSERT INTO dht_observations(id,first_seen,last_seen,status) VALUES(?,1,1,?)")
+            .bind(format!("{index:040x}"))
+            .bind(status)
+            .execute(&f.server.state.pool)
+            .await
+            .unwrap();
+    }
+    let before = persisted_query_state(&f).await;
+    for input in (0..6)
+        .map(|index| format!("{index:040x}"))
+        .chain([HASH.into()])
+    {
+        let response = write(&f, "query", &session.csrf_token, json!({"query": input}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        assert_eq!(
+            response.json::<Value>().await.unwrap()["error"]["code"],
+            "DHT_UNAVAILABLE"
+        );
+    }
+    assert_eq!(persisted_query_state(&f).await, before);
+    f.server.stop().await;
+}
+
+#[tokio::test]
+async fn uncached_queries_keep_retry_cooldown_and_queue_and_record_limits() {
+    let mut f = query_fixture(true).await;
+    let session = owner(&f).await;
+    sqlx::query("WITH RECURSIVE n(v) AS (SELECT 0 UNION ALL SELECT v+1 FROM n WHERE v<999) INSERT INTO dht_observations(id,first_seen,last_seen,status) SELECT printf('%040x',v),1,1,'failed' FROM n")
+        .execute(&f.server.state.pool).await.unwrap();
+    let retry = format!("{:040x}", 1);
+    sqlx::query("UPDATE dht_observations SET attempts=3,last_attempt_at=? WHERE id=?")
+        .bind(assemble_server::dht::now())
+        .bind(&retry)
+        .execute(&f.server.state.pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        write(
+            &f,
+            "control",
+            &session.csrf_token,
+            json!({"mode": "collecting"})
+        )
+        .send()
+        .await
+        .unwrap()
+        .status(),
+        StatusCode::OK
+    );
+    wait_running(&f, true).await;
+    let before = persisted_query_state(&f).await;
+    for (query, code) in [
+        (retry, "DHT_RETRY_COOLDOWN"),
+        (HASH.into(), "DHT_RECORD_LIMIT"),
+    ] {
+        let response = write(&f, "query", &session.csrf_token, json!({"query": query}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        assert_eq!(
+            response.json::<Value>().await.unwrap()["error"]["code"],
+            code
+        );
+    }
+    assert_eq!(persisted_query_state(&f).await, before);
+    // 已到队列上限，但所有任务尚未到下次领取时间，后台无法与容量断言抢跑。
+    sqlx::query("UPDATE dht_observations SET status='pending',next_attempt_at=?")
+        .bind(i64::MAX)
+        .execute(&f.server.state.pool)
+        .await
+        .unwrap();
+    sqlx::query("WITH RECURSIVE n(v) AS (SELECT 1000 UNION ALL SELECT v+1 FROM n WHERE v<1999) INSERT INTO dht_observations(id,first_seen,last_seen,status,next_attempt_at) SELECT printf('%040x',v),1,1,'pending',? FROM n")
+        .bind(i64::MAX).execute(&f.server.state.pool).await.unwrap();
+    let before = persisted_query_state(&f).await;
+    let response = write(&f, "query", &session.csrf_token, json!({"query": HASH}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    assert_eq!(
+        response.json::<Value>().await.unwrap()["error"]["code"],
+        "DHT_QUEUE_FULL"
+    );
+    assert_eq!(persisted_query_state(&f).await, before);
+    f.server.stop().await;
+}
+
+#[tokio::test]
+async fn malformed_stored_details_fail_without_requeueing_or_replacing_evidence() {
+    let mut f = fixture().await;
+    let session = owner(&f).await;
+    verified_query_record(&f).await;
+    sqlx::query("UPDATE dht_observations SET files_json='broken-json' WHERE id=?")
+        .bind(HASH)
+        .execute(&f.server.state.pool)
+        .await
+        .unwrap();
+    let before = persisted_query_state(&f).await;
+    let response = write(&f, "query", &session.csrf_token, json!({"query": HASH}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(
+        response.json::<Value>().await.unwrap()["error"]["code"],
+        "INTERNAL"
+    );
+    assert_eq!(persisted_query_state(&f).await, before);
+    f.server.stop().await;
+}
+
+#[test]
+fn shared_query_corpus_matches_the_rust_hash_parser() {
+    let corpus: Value =
+        serde_json::from_str(include_str!("../../admin/contract/dht-query.json")).unwrap();
+    for case in corpus["valid"].as_array().unwrap() {
+        let input = case["input"].as_str().unwrap();
+        let expected = case["hash"].as_str().unwrap();
+        let hash =
+            assemble_dht::parse_hash(input).unwrap_or_else(|_| panic!("valid input: {input:?}"));
+        assert_eq!(assemble_dht::hash_text(&hash), expected, "input: {input:?}");
+    }
+    for case in corpus["invalid"].as_array().unwrap() {
+        let input = case["input"].as_str().unwrap();
+        assert!(assemble_dht::parse_hash(input).is_err(), "input: {input:?}");
+    }
+}
