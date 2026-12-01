@@ -23,3 +23,11 @@
 全量日志位于本机忽略目录 `data/local/dht-cache-final-verify.log`；原生构建回执、浏览器检查回执及合成结果截图位于 `.artifacts/dht-cache/`。它们是本机开发验证，不代表正式服务已发布或 Windows 真机已验收。
 
 本次沿用当前工作分支，未切换分支，未覆盖主检出中另一个会话的改动。用户随后明确授权提交所有剩余改动并推送，整合时一并保留另一个会话的发布文档；本次不包含正式服务部署。
+
+## 推送后的 Windows 检查
+
+首轮推送 `3e84a38` 的服务端镜像通过。Windows 在既有影视导出测试 `scripts/media/export-jarvis.test.ts` 超过 Bun 默认 5 秒时限，随后清理临时目录遇到 `EBUSY`；失败发生在界面与工具测试阶段，尚未执行 Rust 测试。[该次验证](https://github.com/puzzle-fuzzy/Assemble/actions/runs/46635993134)
+
+导出函数直接使用 SQLite 和文件系统，已有 `finally` 关闭数据库，没有外部子进程。补充修复把夹具建表与插入合并为一次同步事务，并在 `finally` 关闭夹具数据库；两项文件集成测试明确设置 30 秒预算。保留私有范围拒绝、损坏图片不能生成完成清单、源库不变及认证关联不导出等断言；正式导出逻辑和 DHT 逻辑不变。
+
+补充修复的导出定向测试 3 项、19 项断言通过；本机重新执行 `bun run verify` 全部通过，用时 147.1 秒。新日志为 `data/local/dht-cache-push-verify.log`。Windows 的最终结果以补充提交对应的 CI 为准。
