@@ -92,6 +92,81 @@ public struct AssembleAPI: Sendable {
         try await act("cancel", on: "schedules", id: id, version: version, as: Schedule.self)
     }
 
+    // ---- 私有生活记录与每日整理 ----
+
+    public func lifeCaptures(after: Int64 = 0, through: Int64? = nil, pageSize: Int = 20) async throws -> LifeCapturePage {
+        guard after >= 0, (1...100).contains(pageSize), through == nil || through! >= after else { throw APIError.invalidRequest }
+        var query = [URLQueryItem(name: "after", value: String(after)), URLQueryItem(name: "pageSize", value: String(pageSize))]
+        if let through { query.append(URLQueryItem(name: "through", value: String(through))) }
+        return try await lifeSend("GET", "/v1/life/captures", query: query, as: LifeCapturePage.self)
+    }
+
+    public func createLifeCapture(_ content: LifeCaptureCreate) async throws -> LifeCapture {
+        guard Self.isID(content.requestId), content.requestId.utf8.count <= 128,
+              LifeOutbox.validText(content.text), content.timezone == "Asia/Shanghai"
+        else { throw APIError.invalidRequest }
+        return try await lifeSend("POST", "/v1/life/captures", body: JSONEncoder().encode(content), as: LifeCapture.self)
+    }
+
+    public func lifeCapture(_ id: String) async throws -> LifeCapture {
+        guard Self.isID(id) else { throw APIError.invalidRequest }
+        return try await lifeSend("GET", "/v1/life/captures/\(id)", as: LifeCapture.self)
+    }
+
+    public func updateLifeCapture(_ id: String, content: LifeCaptureUpdate) async throws -> LifeCapture {
+        guard Self.isID(id), content.version > 0, LifeOutbox.validText(content.text) else { throw APIError.invalidRequest }
+        return try await lifeSend("PUT", "/v1/life/captures/\(id)", body: JSONEncoder().encode(content), as: LifeCapture.self)
+    }
+
+    public func removeLifeCapture(_ id: String, version: Int64) async throws -> LifeCapture {
+        guard Self.isID(id), version > 0 else { throw APIError.invalidRequest }
+        return try await lifeSend("DELETE", "/v1/life/captures/\(id)", body: JSONEncoder().encode(Versioned(version: version)), as: LifeCapture.self)
+    }
+
+    public func lifeReviews() async throws -> LifeReviewList {
+        try await lifeSend("GET", "/v1/life/reviews", as: LifeReviewList.self)
+    }
+
+    public func lifeReview(_ id: String) async throws -> LifeReviewDetail {
+        guard Self.isID(id) else { throw APIError.invalidRequest }
+        return try await lifeSend("GET", "/v1/life/reviews/\(id)", as: LifeReviewDetail.self)
+    }
+
+    public func lifeTasks() async throws -> LifeTaskList {
+        try await lifeSend("GET", "/v1/life/tasks", as: LifeTaskList.self)
+    }
+
+    public func updateLifeTask(_ id: String, content: LifeTaskUpdate) async throws -> LifeTask {
+        guard Self.isID(id), content.version > 0 else { throw APIError.invalidRequest }
+        return try await lifeSend("PUT", "/v1/life/tasks/\(id)", body: JSONEncoder().encode(content), as: LifeTask.self)
+    }
+
+    public func removeLifeTask(_ id: String, version: Int64) async throws {
+        guard Self.isID(id), version > 0 else { throw APIError.invalidRequest }
+        _ = try await perform("DELETE", "/v1/life/tasks/\(id)", body: JSONEncoder().encode(Versioned(version: version)))
+    }
+
+    public func applyLifeProposal(_ id: String, version: Int64, requestId: String) async throws -> LifeProposalApplied {
+        guard Self.isID(id), Self.isID(requestId), requestId.utf8.count <= 128, version > 0 else { throw APIError.invalidRequest }
+        let body = LifeProposalRequest(requestId: requestId, version: version)
+        return try await lifeSend("POST", "/v1/life/proposals/\(id)/apply", body: JSONEncoder().encode(body), as: LifeProposalApplied.self)
+    }
+
+    public func dismissLifeProposal(_ id: String, version: Int64, requestId: String) async throws -> LifeProposal {
+        guard Self.isID(id), Self.isID(requestId), requestId.utf8.count <= 128, version > 0 else { throw APIError.invalidRequest }
+        let body = LifeProposalRequest(requestId: requestId, version: version)
+        return try await lifeSend("POST", "/v1/life/proposals/\(id)/dismiss", body: JSONEncoder().encode(body), as: LifeProposal.self)
+    }
+
+    /// 即时提醒走已存在的日程接口，稳定键来自先落盘的本机意图。
+    public func createImmediateReminder(_ content: LifeReminderContent, requestId: String) async throws -> Reminder {
+        guard Self.isID(requestId), requestId.utf8.count <= 128,
+              LifeOutbox.validSingleLine(content.title),
+              content.notes == nil || LifeOutbox.validText(content.notes!, limit: 4000)
+        else { throw APIError.invalidRequest }
+        return try await lifeSend("POST", "/v1/reminders", body: JSONEncoder().encode(content), idempotencyKey: requestId, as: Reminder.self)
+    }
+
     /// `POST /v1/auth/logout`：撤销这台设备的令牌并删除设备记录。
     public func logout() async throws {
         try await send("POST", "/v1/auth/logout")
@@ -101,6 +176,20 @@ public struct AssembleAPI: Sendable {
 
     private struct Versioned: Encodable {
         let version: Int64
+    }
+
+    private struct LifeProposalRequest: Encodable {
+        let requestId: String
+        let version: Int64
+    }
+
+    private func lifeSend<Response: Decodable>(
+        _ method: String, _ path: String, body: Data? = nil,
+        query: [URLQueryItem] = [], idempotencyKey: String? = nil, as type: Response.Type
+    ) async throws -> Response {
+        let (data, _) = try await perform(method, path, body: body, query: query, idempotencyKey: idempotencyKey)
+        guard let value = try? JSONDecoder().decode(type, from: data) else { throw APIError.badResponse }
+        return value
     }
 
     private func act<Response: Decodable>(
@@ -155,8 +244,12 @@ public struct AssembleAPI: Sendable {
         _ = try await perform(method, path, body: body)
     }
 
-    private func perform(_ method: String, _ path: String, body: Data?) async throws -> (Data, Int) {
-        var request = URLRequest(url: origin.appending(path: path))
+    private func perform(
+        _ method: String, _ path: String, body: Data?,
+        query: [URLQueryItem] = [], idempotencyKey: String? = nil
+    ) async throws -> (Data, Int) {
+        let base = origin.appending(path: path)
+        var request = URLRequest(url: query.isEmpty ? base : base.appending(queryItems: query))
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let body {
@@ -166,6 +259,7 @@ public struct AssembleAPI: Sendable {
         if let token {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
+        if let idempotencyKey { request.setValue(idempotencyKey, forHTTPHeaderField: "Idempotency-Key") }
 
         let data: Data
         let response: URLResponse

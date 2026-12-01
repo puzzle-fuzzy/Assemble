@@ -97,7 +97,7 @@ async fn debug_and_trace_do_not_log_requests_results_or_untrusted_names() {
                 .as_array()
                 .unwrap()
                 .len(),
-            35
+            56
         );
         // 参数提取就会失败，不访问系统钥匙串或真实服务。
         send(
@@ -212,6 +212,10 @@ async fn tool(client: &Client, name: &str, arguments: Value) -> rmcp::model::Cal
 }
 
 #[tokio::test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "同一全局诊断订阅器核对所有入口与成功私有正文，不能拆成并行全局订阅测试"
+)]
 async fn every_registered_tool_has_one_safe_paired_summary_and_results_stay_in_the_protocol() {
     use assemble_mcp::session::{Session, Stored};
     use assemble_store::secret::MemorySecretStore;
@@ -236,7 +240,7 @@ async fn every_registered_tool_has_one_safe_paired_summary_and_results_stay_in_t
     let store = Arc::new(MemorySecretStore::new());
     let client = connected(fixture.server.origin.clone(), store.clone()).await;
     let listed = client.list_tools(None).await.unwrap().tools;
-    assert_eq!(listed.len(), 35);
+    assert_eq!(listed.len(), 56);
     // 每个具名工具都过同一入口；即使参数或登录失败也有摘要。本次只用内存钥匙串。
     for entry in &listed {
         let result = tool(&client, &entry.name, json!({"private-argument":SENTINEL})).await;
@@ -272,6 +276,44 @@ async fn every_registered_tool_has_one_safe_paired_summary_and_results_stay_in_t
     // 同样的敏感正文会作为正常结果返回调用方，诊断不能抄写它。
     let planner = tool(&client, "assemble_planner", json!({})).await;
     assert!(serde_json::to_string(&planner).unwrap().contains(SENTINEL));
+    let captured = tool(
+        &client,
+        "assemble_life_capture_create",
+        json!({
+            "requestId":"safe-log-capture", "text":SENTINEL,
+            "recordedAt":"2026-12-01T17:00:00+08:00", "timezone":"Asia/Shanghai"
+        }),
+    )
+    .await;
+    assert_ne!(captured.is_error, Some(true));
+    let value: Value = serde_json::to_value(&captured).unwrap();
+    let captured: Value =
+        serde_json::from_str(value["content"][0]["text"].as_str().unwrap()).unwrap();
+    let claim = tool(
+        &client,
+        "assemble_life_review_claim",
+        json!({"requestId":"safe-log-review", "manual":true}),
+    )
+    .await;
+    assert_ne!(claim.is_error, Some(true));
+    let value: Value = serde_json::to_value(&claim).unwrap();
+    let claim: Value = serde_json::from_str(value["content"][0]["text"].as_str().unwrap()).unwrap();
+    let id = &claim["claim"]["review"]["id"];
+    let fence = &claim["claim"]["lease"]["fence"];
+    let inputs = tool(
+        &client,
+        "assemble_life_review_inputs",
+        json!({"id":id,"fence":fence}),
+    )
+    .await;
+    assert_ne!(inputs.is_error, Some(true));
+    assert!(serde_json::to_string(&inputs).unwrap().contains(SENTINEL));
+    let result = tool(&client, "assemble_life_review_submit", json!({
+        "id":id,"fence":fence,"requestId":"safe-log-submit",
+        "result":{"facts":[{"text":SENTINEL,"sourceIds":[captured["id"]]}],"suggestions":[],"questions":[]}
+    })).await;
+    assert_ne!(result.is_error, Some(true));
+    assert!(serde_json::to_string(&result).unwrap().contains(SENTINEL));
     client.cancel().await.unwrap();
 
     let text = String::from_utf8(capture.0.lock().unwrap().clone()).unwrap();
@@ -287,7 +329,7 @@ async fn every_registered_tool_has_one_safe_paired_summary_and_results_stay_in_t
                 .push(fields.clone());
         }
     }
-    assert_eq!(calls.len(), 38);
+    assert_eq!(calls.len(), 63);
     for pair in calls.values() {
         assert_eq!(pair.len(), 2);
         assert_eq!(pair[0]["event"], "tool_started");
@@ -306,6 +348,6 @@ async fn every_registered_tool_has_one_safe_paired_summary_and_results_stay_in_t
             .values()
             .filter(|pair| pair[1]["outcome"] == "success")
             .count(),
-        2
+        6
     );
 }

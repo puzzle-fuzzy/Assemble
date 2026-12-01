@@ -2,8 +2,8 @@
 //!
 //! - **改动带着版本号。** 修改、改状态、删除都要带上看到时的那个版本；对不上就拒绝，
 //!   并给一个稳定的错误码。两台设备各改各的，不会悄悄互相覆盖。
-//! - **新建可以带幂等键。** 请求超时之后拿同一个键重试，拿回的是原来那一条，不会建出两条。
-//!   这是助手写入时最要紧的一条：它重试一次，不该让日历上多出一条。
+//! - **新建可以带稳定键。** 相同键与首次归一化内容才可重放；改内容、换操作或旧键缺少
+//!   原始指纹会明确冲突。原记录已删除时不复活，省略键则每次新建。
 //! - **任何一处改动，整份名单推给这个账户的所有设备。** 不做增量合并：
 //!   日程、提醒、未读通知加起来很小，整份推过去，各端直接替换。
 //! - **通知落在数据库里，不只是推一把。** 事件流可能断；设备重新连上时拉一次名单，
@@ -30,6 +30,7 @@ use assemble_protocol::schedule::Planner;
 use axum::Json;
 use axum::extract::State;
 use axum::http::header::HeaderMap;
+use sha2::{Digest, Sha256};
 use sqlx::SqliteExecutor;
 
 use crate::auth::Identity;
@@ -197,24 +198,69 @@ fn is_mutation_key(text: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
 }
 
-/// 这个账户用这个键建过的那一条。
+/// 只摘要已经清理并按实际落库毫秒归一的内容，不把原文写进回执或日志。
+pub fn request_fingerprint(content: &impl serde::Serialize) -> Result<String, ApiError> {
+    let bytes = serde_json::to_vec(&(1, content))
+        .map_err(|_| ApiError::internal("planner request fingerprint unavailable"))?;
+    Ok(assemble_protocol::primitives::to_hex(&Sha256::digest(
+        bytes,
+    )))
+}
+
+/// 一个键属于整个账户，不能换成另一种创建操作，也不能悄悄换内容。
 pub async fn mutated<'e, E>(
     executor: E,
     account_id: &str,
     key: &str,
     resource: &str,
-) -> Result<Option<String>, sqlx::Error>
+    fingerprint: &str,
+) -> Result<Option<String>, ApiError>
 where
     E: SqliteExecutor<'e, Database = sqlx::Sqlite>,
 {
-    sqlx::query_scalar::<_, String>(
-        "SELECT resource_id FROM planner_mutations WHERE account_id = ? AND key = ? AND resource = ?",
+    let prior: Option<(String, String, Option<String>)> = sqlx::query_as(
+        "SELECT resource, resource_id, fingerprint FROM planner_mutations WHERE account_id = ? AND key = ?",
     )
     .bind(account_id)
     .bind(key)
-    .bind(resource)
     .fetch_optional(executor)
-    .await
+    .await?;
+    let Some((kind, id, recorded)) = prior else {
+        return Ok(None);
+    };
+    if kind != resource {
+        return Err(ApiError::conflict(
+            "PLANNER_REQUEST_CONFLICT",
+            "the request key belongs to another operation",
+        ));
+    }
+    let Some(recorded) = recorded else {
+        return Err(ApiError::conflict(
+            "PLANNER_REQUEST_LEGACY",
+            "the original request content was not recorded; inspect the existing resource before starting a new action",
+        ));
+    };
+    if recorded != fingerprint {
+        return Err(ApiError::conflict(
+            "PLANNER_REQUEST_CONFLICT",
+            "the request key was used for different content",
+        ));
+    }
+    Ok(Some(id))
+}
+
+/// 写锁拿到之后再核验；等锁期间撤销的设备不能继续写入或重放。
+pub async fn revalidate_write(
+    executor: impl SqliteExecutor<'_, Database = sqlx::Sqlite>,
+    identity: &Identity,
+) -> Result<(), ApiError> {
+    let allowed: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM devices d JOIN accounts a ON a.id=d.account_id WHERE d.id=? AND d.account_id=? AND a.suspended_at IS NULL)")
+        .bind(&identity.device_id).bind(&identity.account_id).fetch_one(executor).await?;
+    if allowed {
+        Ok(())
+    } else {
+        Err(ApiError::unauthorized())
+    }
 }
 
 /// 记下一个用过的键。
@@ -224,14 +270,16 @@ pub async fn remember(
     key: &str,
     resource: &str,
     resource_id: &str,
+    fingerprint: &str,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "INSERT INTO planner_mutations (account_id, key, resource, resource_id) VALUES (?, ?, ?, ?)",
+        "INSERT INTO planner_mutations (account_id, key, resource, resource_id, fingerprint) VALUES (?, ?, ?, ?, ?)",
     )
     .bind(account_id)
     .bind(key)
     .bind(resource)
     .bind(resource_id)
+    .bind(fingerprint)
     .execute(executor)
     .await?;
     Ok(())

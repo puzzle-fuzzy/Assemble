@@ -16,8 +16,8 @@ use sqlx::SqliteExecutor;
 
 use super::notifications;
 use super::{
-    idempotency_key, invalid_state, mutated, not_acceptable, parse, publish, remember, spelling,
-    time, version_conflict,
+    idempotency_key, invalid_state, mutated, not_acceptable, parse, publish, remember,
+    request_fingerprint, revalidate_write, spelling, time, version_conflict,
 };
 use crate::audit::{self, actions};
 use crate::auth::Identity;
@@ -140,6 +140,18 @@ async fn insert(
     Ok(())
 }
 
+/// 提案与效果映射由调用方在同一事务内保存；这里只验证并插入真实的初始日程。
+pub(crate) async fn insert_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    id: &str,
+    identity: &Identity,
+    content: &ScheduleContent,
+    now: i64,
+) -> Result<(), ApiError> {
+    let content = content.cleaned().ok_or_else(|| not_acceptable(RESOURCE))?;
+    insert(&mut **tx, id, identity, &content, now).await
+}
+
 /// 整份替换内容，版本号加一。
 async fn write(
     executor: impl SqliteExecutor<'_, Database = sqlx::Sqlite>,
@@ -179,7 +191,7 @@ fn same_moments(before: &ScheduleContent, after: &ScheduleContent) -> bool {
         && before.remind_before == after.remind_before
 }
 
-/// `POST /v1/schedules`：新建一条日程。带了 `Idempotency-Key` 而且这个键用过，拿回原来那一条。
+/// `POST /v1/schedules`：同一稳定键仅重放首次内容，不改写或复活原记录。
 pub async fn create(
     State(state): State<Shared>,
     identity: Identity,
@@ -191,26 +203,43 @@ pub async fn create(
         return Err(not_acceptable(RESOURCE));
     };
     let key = idempotency_key(&headers)?;
-    if let Some(key) = &key
-        && let Some(existing) = mutated(&state.pool, &identity.account_id, key, RESOURCE).await?
-    {
-        let row = load(&state.pool, &identity.account_id, &existing).await?;
-        return Ok((StatusCode::OK, Json(row.view())).into_response());
-    }
+    let fingerprint = request_fingerprint(&(
+        RESOURCE,
+        &content.title,
+        &content.location,
+        content.start_at.as_millis(),
+        content.end_at.map(Timestamp::as_millis),
+        spelling(&content.repeat),
+        content.repeat_until.map(Timestamp::as_millis),
+        content.remind_before,
+        &content.notes,
+    ))?;
 
-    let id = crate::secrets::random_id().map_err(|error| ApiError::internal(error.to_string()))?;
+    let id = crate::secrets::random_id()
+        .map_err(|_| ApiError::internal("schedule identifier unavailable"))?;
     let now = Timestamp::now().as_millis();
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    revalidate_write(&mut *tx, &identity).await?;
     // 两个请求带着同一个键同时到：以事务里看到的为准，只认先到的那个。
     if let Some(key) = &key
-        && let Some(existing) = mutated(&mut *tx, &identity.account_id, key, RESOURCE).await?
+        && let Some(existing) =
+            mutated(&mut *tx, &identity.account_id, key, RESOURCE, &fingerprint).await?
     {
-        let row = load(&state.pool, &identity.account_id, &existing).await?;
+        let row = load(&mut *tx, &identity.account_id, &existing).await?;
+        tx.commit().await?;
         return Ok((StatusCode::OK, Json(row.view())).into_response());
     }
-    insert(&mut *tx, &id, &identity, &content, now).await?;
+    insert_in_tx(&mut tx, &id, &identity, &content, now).await?;
     if let Some(key) = &key {
-        remember(&mut *tx, &identity.account_id, key, RESOURCE, &id).await?;
+        remember(
+            &mut *tx,
+            &identity.account_id,
+            key,
+            RESOURCE,
+            &id,
+            &fingerprint,
+        )
+        .await?;
     }
     tx.commit().await?;
     let row = load(&state.pool, &identity.account_id, &id).await?;

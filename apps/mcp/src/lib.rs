@@ -21,11 +21,13 @@
 // 测试代码以可读性优先，不套用库代码的严格检查。
 #![cfg_attr(test, allow(clippy::pedantic))]
 
+pub mod agenda;
 pub mod browser;
 pub mod config;
 mod diagnostics;
 pub mod downloads;
 pub mod drive;
+pub mod life;
 pub mod origin;
 pub mod planning;
 pub mod server;

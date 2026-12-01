@@ -1,0 +1,512 @@
+{
+  "capture": {
+    "createdAt": "2026-12-01T08:00:01.000Z",
+    "deletedAt": null,
+    "id": "capture-1",
+    "occurredAt": "2026-12-01T07:30:00.000Z",
+    "recordedAt": "2026-12-01T08:00:00.000Z",
+    "sequence": 3,
+    "text": "今天完成了方案。明天发出去。\n地点：杭州。🐟",
+    "timezone": "Asia/Shanghai",
+    "updatedAt": "2026-12-01T08:05:00.000Z",
+    "version": 2
+  },
+  "captureCreate": {
+    "occurredAt": "2026-12-01T07:30:00.000Z",
+    "recordedAt": "2026-12-01T08:00:00.000Z",
+    "requestId": "phone-capture-1",
+    "text": "今天完成了方案。明天发出去。\n地点：杭州。🐟",
+    "timezone": "Asia/Shanghai"
+  },
+  "capturePages": [
+    {
+      "items": [
+        {
+          "createdAt": "2026-12-01T08:00:01.000Z",
+          "deletedAt": null,
+          "id": "capture-1",
+          "occurredAt": "2026-12-01T07:30:00.000Z",
+          "recordedAt": "2026-12-01T08:00:00.000Z",
+          "sequence": 3,
+          "text": "今天完成了方案。明天发出去。\n地点：杭州。🐟",
+          "timezone": "Asia/Shanghai",
+          "updatedAt": "2026-12-01T08:05:00.000Z",
+          "version": 2
+        }
+      ],
+      "nextAfter": 3,
+      "through": 4
+    },
+    {
+      "items": [
+        {
+          "createdAt": "2026-12-01T08:00:01.000Z",
+          "deletedAt": "2026-12-01T09:00:00.000Z",
+          "id": "capture-deleted",
+          "occurredAt": "2026-12-01T07:30:00.000Z",
+          "recordedAt": "2026-12-01T08:00:00.000Z",
+          "sequence": 4,
+          "text": "",
+          "timezone": "Asia/Shanghai",
+          "updatedAt": "2026-12-01T08:05:00.000Z",
+          "version": 2
+        }
+      ],
+      "nextAfter": null,
+      "through": 4
+    }
+  ],
+  "captureUpdate": {
+    "occurredAt": "2026-12-01T07:30:00.000Z",
+    "text": "今天完成了方案。明天发出去。\n地点：杭州。🐟",
+    "version": 1
+  },
+  "claims": [
+    {
+      "claim": null
+    },
+    {
+      "claim": {
+        "lease": {
+          "expiresAt": "2026-12-01T10:05:01.000Z",
+          "fence": 7
+        },
+        "review": {
+          "attempt": 1,
+          "createdAt": "2026-12-01T10:00:01.000Z",
+          "dueAt": "2026-12-01T10:00:00.000Z",
+          "errorCode": null,
+          "id": "review-daily",
+          "inputThrough": 4,
+          "manual": false,
+          "slotDate": "2026-12-01",
+          "status": "running",
+          "updatedAt": "2026-12-01T10:00:03.000Z",
+          "version": 3
+        }
+      }
+    }
+  ],
+  "inputs": {
+    "items": [
+      {
+        "capture": {
+          "createdAt": "2026-12-01T08:00:01.000Z",
+          "deletedAt": null,
+          "id": "capture-1",
+          "occurredAt": "2026-12-01T07:30:00.000Z",
+          "recordedAt": "2026-12-01T08:00:00.000Z",
+          "sequence": 3,
+          "text": "今天完成了方案。明天发出去。\n地点：杭州。🐟",
+          "timezone": "Asia/Shanghai",
+          "updatedAt": "2026-12-01T08:05:00.000Z",
+          "version": 2
+        },
+        "position": 1
+      }
+    ],
+    "nextAfter": null,
+    "through": 4
+  },
+  "lease": {
+    "expiresAt": "2026-12-01T10:05:01.000Z",
+    "fence": 7
+  },
+  "proposalApplied": {
+    "proposal": {
+      "action": {
+        "content": {
+          "dueAt": null,
+          "notes": "核对附件，不虚构具体时刻",
+          "plannedDate": "2026-12-02",
+          "title": "发出方案"
+        },
+        "kind": "task"
+      },
+      "actionId": "action-1",
+      "id": "proposal-1",
+      "reviewId": "review-daily",
+      "status": "applied",
+      "version": 2
+    },
+    "resourceId": "task-1",
+    "resourceKind": "task"
+  },
+  "proposalApply": {
+    "requestId": "accept-proposal-1",
+    "version": 2
+  },
+  "reviewClaimInputs": [
+    {
+      "manual": false,
+      "requestId": "daily-trigger-1",
+      "slotDate": null
+    },
+    {
+      "manual": true,
+      "requestId": "manual-trigger-1",
+      "slotDate": "2026-12-01"
+    }
+  ],
+  "reviewDetails": [
+    {
+      "proposals": [
+        {
+          "action": {
+            "content": {
+              "dueAt": null,
+              "notes": "核对附件，不虚构具体时刻",
+              "plannedDate": "2026-12-02",
+              "title": "发出方案"
+            },
+            "kind": "task"
+          },
+          "actionId": "action-0",
+          "id": "proposal-0",
+          "reviewId": "review-daily",
+          "status": "pending",
+          "version": 2
+        },
+        {
+          "action": {
+            "content": {
+              "dueAt": null,
+              "notes": "核对附件，不虚构具体时刻",
+              "plannedDate": "2026-12-02",
+              "title": "发出方案"
+            },
+            "kind": "task"
+          },
+          "actionId": "action-1",
+          "id": "proposal-1",
+          "reviewId": "review-daily",
+          "status": "applied",
+          "version": 2
+        },
+        {
+          "action": {
+            "content": {
+              "dueAt": null,
+              "notes": "核对附件，不虚构具体时刻",
+              "plannedDate": "2026-12-02",
+              "title": "发出方案"
+            },
+            "kind": "task"
+          },
+          "actionId": "action-2",
+          "id": "proposal-2",
+          "reviewId": "review-daily",
+          "status": "dismissed",
+          "version": 2
+        },
+        {
+          "action": {
+            "content": {
+              "dueAt": null,
+              "notes": "核对附件，不虚构具体时刻",
+              "plannedDate": "2026-12-02",
+              "title": "发出方案"
+            },
+            "kind": "task"
+          },
+          "actionId": "action-3",
+          "id": "proposal-3",
+          "reviewId": "review-daily",
+          "status": "invalidated",
+          "version": 2
+        }
+      ],
+      "result": {
+        "facts": [
+          {
+            "sourceIds": [
+              "capture-1"
+            ],
+            "text": "已完成方案，明天需发出。"
+          }
+        ],
+        "questions": [
+          "方案需要发给谁？"
+        ],
+        "suggestions": [
+          {
+            "action": {
+              "content": {
+                "dueAt": null,
+                "notes": "核对附件，不虚构具体时刻",
+                "plannedDate": "2026-12-02",
+                "title": "发出方案"
+              },
+              "kind": "task"
+            },
+            "actionId": "action-0",
+            "sourceIds": [
+              "capture-1"
+            ]
+          },
+          {
+            "action": {
+              "content": {
+                "dueAt": "2026-12-02T00:00:00.000Z",
+                "notes": "明确提醒请求的样本",
+                "title": "出门前核对材料"
+              },
+              "kind": "reminder"
+            },
+            "actionId": "action-1",
+            "sourceIds": [
+              "capture-1"
+            ]
+          },
+          {
+            "action": {
+              "content": {
+                "endAt": "2026-12-04T08:00:00.000Z",
+                "remindBefore": 30,
+                "repeat": "none",
+                "startAt": "2026-12-04T07:00:00.000Z",
+                "title": "约定的会面"
+              },
+              "kind": "schedule"
+            },
+            "actionId": "action-2",
+            "sourceIds": [
+              "capture-1"
+            ]
+          }
+        ]
+      },
+      "review": {
+        "attempt": 1,
+        "createdAt": "2026-12-01T10:00:01.000Z",
+        "dueAt": "2026-12-01T10:00:00.000Z",
+        "errorCode": null,
+        "id": "review-daily",
+        "inputThrough": 4,
+        "manual": false,
+        "slotDate": "2026-12-01",
+        "status": "completed",
+        "updatedAt": "2026-12-01T10:00:03.000Z",
+        "version": 3
+      }
+    },
+    {
+      "proposals": [],
+      "result": null,
+      "review": {
+        "attempt": 1,
+        "createdAt": "2026-12-01T10:00:01.000Z",
+        "dueAt": "2026-12-01T10:00:00.000Z",
+        "errorCode": null,
+        "id": "review-daily",
+        "inputThrough": 4,
+        "manual": false,
+        "slotDate": "2026-12-01",
+        "status": "invalidated",
+        "updatedAt": "2026-12-01T10:00:03.000Z",
+        "version": 3
+      }
+    }
+  ],
+  "reviewFailureInputs": [
+    {
+      "errorCode": "externalUnavailable",
+      "fence": 7
+    },
+    {
+      "errorCode": "invalidResult",
+      "fence": 7
+    },
+    {
+      "errorCode": "cancelled",
+      "fence": 7
+    }
+  ],
+  "reviewSubmit": {
+    "fence": 7,
+    "requestId": "submit-daily-1",
+    "result": {
+      "facts": [
+        {
+          "sourceIds": [
+            "capture-1"
+          ],
+          "text": "已完成方案，明天需发出。"
+        }
+      ],
+      "questions": [
+        "方案需要发给谁？"
+      ],
+      "suggestions": [
+        {
+          "action": {
+            "content": {
+              "dueAt": null,
+              "notes": "核对附件，不虚构具体时刻",
+              "plannedDate": "2026-12-02",
+              "title": "发出方案"
+            },
+            "kind": "task"
+          },
+          "actionId": "action-0",
+          "sourceIds": [
+            "capture-1"
+          ]
+        },
+        {
+          "action": {
+            "content": {
+              "dueAt": "2026-12-02T00:00:00.000Z",
+              "notes": "明确提醒请求的样本",
+              "title": "出门前核对材料"
+            },
+            "kind": "reminder"
+          },
+          "actionId": "action-1",
+          "sourceIds": [
+            "capture-1"
+          ]
+        },
+        {
+          "action": {
+            "content": {
+              "endAt": "2026-12-04T08:00:00.000Z",
+              "remindBefore": 30,
+              "repeat": "none",
+              "startAt": "2026-12-04T07:00:00.000Z",
+              "title": "约定的会面"
+            },
+            "kind": "schedule"
+          },
+          "actionId": "action-2",
+          "sourceIds": [
+            "capture-1"
+          ]
+        }
+      ]
+    }
+  },
+  "reviews": {
+    "items": [
+      {
+        "attempt": 1,
+        "createdAt": "2026-12-01T10:00:01.000Z",
+        "dueAt": "2026-12-01T10:00:00.000Z",
+        "errorCode": null,
+        "id": "review-daily",
+        "inputThrough": 4,
+        "manual": false,
+        "slotDate": "2026-12-01",
+        "status": "queued",
+        "updatedAt": "2026-12-01T10:00:03.000Z",
+        "version": 3
+      },
+      {
+        "attempt": 1,
+        "createdAt": "2026-12-01T10:00:01.000Z",
+        "dueAt": "2026-12-01T10:00:00.000Z",
+        "errorCode": null,
+        "id": "review-daily",
+        "inputThrough": 4,
+        "manual": false,
+        "slotDate": "2026-12-01",
+        "status": "running",
+        "updatedAt": "2026-12-01T10:00:03.000Z",
+        "version": 3
+      },
+      {
+        "attempt": 1,
+        "createdAt": "2026-12-01T10:00:01.000Z",
+        "dueAt": "2026-12-01T10:00:00.000Z",
+        "errorCode": null,
+        "id": "review-daily",
+        "inputThrough": 4,
+        "manual": false,
+        "slotDate": "2026-12-01",
+        "status": "completed",
+        "updatedAt": "2026-12-01T10:00:03.000Z",
+        "version": 3
+      },
+      {
+        "attempt": 1,
+        "createdAt": "2026-12-01T10:00:01.000Z",
+        "dueAt": "2026-12-01T10:00:00.000Z",
+        "errorCode": "externalUnavailable",
+        "id": "review-daily",
+        "inputThrough": 4,
+        "manual": false,
+        "slotDate": "2026-12-01",
+        "status": "failed",
+        "updatedAt": "2026-12-01T10:00:03.000Z",
+        "version": 3
+      },
+      {
+        "attempt": 1,
+        "createdAt": "2026-12-01T10:00:01.000Z",
+        "dueAt": "2026-12-01T10:00:00.000Z",
+        "errorCode": null,
+        "id": "review-daily",
+        "inputThrough": 4,
+        "manual": false,
+        "slotDate": "2026-12-01",
+        "status": "invalidated",
+        "updatedAt": "2026-12-01T10:00:03.000Z",
+        "version": 3
+      },
+      {
+        "attempt": 1,
+        "createdAt": "2026-12-01T10:00:01.000Z",
+        "dueAt": "2026-12-01T10:00:00.000Z",
+        "errorCode": null,
+        "id": "review-manual",
+        "inputThrough": 4,
+        "manual": true,
+        "slotDate": "2026-12-01",
+        "status": "completed",
+        "updatedAt": "2026-12-01T10:00:03.000Z",
+        "version": 3
+      }
+    ]
+  },
+  "taskCreate": {
+    "dueAt": null,
+    "notes": "核对附件，不虚构具体时刻",
+    "plannedDate": "2026-12-02",
+    "requestId": "task-create-1",
+    "title": "发出方案"
+  },
+  "taskUpdate": {
+    "dueAt": null,
+    "notes": "核对附件，不虚构具体时刻",
+    "plannedDate": "2026-12-02",
+    "status": "done",
+    "title": "发出方案",
+    "version": 1
+  },
+  "tasks": {
+    "items": [
+      {
+        "createdAt": "2026-12-01T08:00:01.000Z",
+        "dueAt": null,
+        "id": "task-1",
+        "notes": "核对附件，不虚构具体时刻",
+        "plannedDate": "2026-12-02",
+        "status": "open",
+        "title": "发出方案",
+        "updatedAt": "2026-12-01T08:05:00.000Z",
+        "version": 1
+      },
+      {
+        "createdAt": "2026-12-01T08:00:01.000Z",
+        "dueAt": null,
+        "id": "task-1",
+        "notes": "核对附件，不虚构具体时刻",
+        "plannedDate": "2026-12-02",
+        "status": "done",
+        "title": "发出方案",
+        "updatedAt": "2026-12-01T08:05:00.000Z",
+        "version": 2
+      }
+    ]
+  }
+}

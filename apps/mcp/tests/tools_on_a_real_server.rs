@@ -236,6 +236,10 @@ async fn a_schedule_lives_through_create_edit_finish_reopen_and_delete() {
 }
 
 #[tokio::test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "沿同一提醒生命周期连续核对到点、已读、关闭和删除，保留实际时序"
+)]
 async fn reminders_fire_get_read_and_are_closed() {
     let world = world().await;
     let call = world.call();
@@ -245,6 +249,7 @@ async fn reminders_fire_get_read_and_are_closed() {
     let created = tools::create_reminder(
         &call,
         &ReminderInput {
+            request_id: None,
             title: " 取快递 ".into(),
             due: due.to_rfc3339_opts(chrono::SecondsFormat::Secs, false),
             notes: Some("驿站楼下".into()),
@@ -303,6 +308,7 @@ async fn reminders_fire_get_read_and_are_closed() {
     let second = tools::create_reminder(
         &call,
         &ReminderInput {
+            request_id: None,
             title: "给妈妈打电话".into(),
             due: tomorrow_nine(),
             notes: None,

@@ -18,6 +18,7 @@
 pub mod client;
 pub mod error;
 pub mod events;
+mod life;
 pub mod login;
 pub mod magnets;
 pub mod media;

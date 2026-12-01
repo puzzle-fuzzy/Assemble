@@ -320,6 +320,11 @@ async fn an_idempotency_key_creates_only_one_schedule() {
         .await
         .unwrap();
     let again = pc
+        .create_schedule(&train(), Some("call-1"), &pc.options())
+        .await
+        .unwrap();
+    assert_eq!(again, first);
+    let changed = pc
         .create_schedule(
             &ScheduleContent {
                 title: "内容都不一样了".into(),
@@ -329,8 +334,8 @@ async fn an_idempotency_key_creates_only_one_schedule() {
             &pc.options(),
         )
         .await
-        .unwrap();
-    assert_eq!(again, first);
+        .unwrap_err();
+    assert_eq!(changed, http(409, "PLANNER_REQUEST_CONFLICT"));
     assert_eq!(planner_of(&pc).await.schedules.len(), 1);
 
     // 不带键就是两条；键不同也是两条。
@@ -352,6 +357,149 @@ async fn an_idempotency_key_creates_only_one_schedule() {
         http(400, "INVALID_REQUEST")
     );
     assert_eq!(planner_of(&pc).await.schedules.len(), 3);
+}
+
+#[tokio::test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "同一稳定键连续验证并发、原始内容重放、修改与删除，保留事务行为的因果关系"
+)]
+async fn request_fingerprints_preserve_original_intent_and_never_resurrect_deleted_resources() {
+    let fixture = fixture().await;
+    let pc = register(&fixture, 'p', "本机", Platform::Macos).await;
+    let payload = train();
+    let opts = pc.options();
+    let (one, two) = tokio::join!(
+        pc.create_schedule(&payload, Some("parallel"), &opts),
+        pc.create_schedule(&payload, Some("parallel"), &opts)
+    );
+    let first = one.unwrap();
+    assert_eq!(first, two.unwrap());
+    let clean = ScheduleContent {
+        title: "火车".into(),
+        ..payload.clone()
+    };
+    assert_eq!(
+        pc.create_schedule(&clean, Some("parallel"), &pc.options())
+            .await
+            .unwrap(),
+        first
+    );
+    let edited = pc
+        .update_schedule(
+            &first.id,
+            &ScheduleUpdate {
+                version: 1,
+                content: ScheduleContent {
+                    title: "已修改".into(),
+                    ..clean.clone()
+                },
+            },
+            &pc.options(),
+        )
+        .await
+        .unwrap();
+    // 原请求重放读取当前资源，不拿当前内容补造首次指纹。
+    assert_eq!(
+        pc.create_schedule(&payload, Some("parallel"), &pc.options())
+            .await
+            .unwrap(),
+        edited
+    );
+    assert_eq!(
+        pc.create_schedule(&edited.content, Some("parallel"), &pc.options())
+            .await
+            .unwrap_err(),
+        http(409, "PLANNER_REQUEST_CONFLICT")
+    );
+    pc.delete_schedule(&first.id, edited.version, &pc.options())
+        .await
+        .unwrap();
+    assert_eq!(
+        pc.create_schedule(&payload, Some("parallel"), &pc.options())
+            .await
+            .unwrap_err(),
+        http(404, "NOT_FOUND")
+    );
+    assert_eq!(planner_of(&pc).await.schedules, []);
+
+    let content = ReminderContent {
+        title: " 收件 ".into(),
+        due_at: soon(1, 0),
+        notes: None,
+    };
+    let reminder = pc
+        .create_reminder(&content, Some("reminder-stable"), &pc.options())
+        .await
+        .unwrap();
+    assert_eq!(
+        pc.create_reminder(
+            &ReminderContent {
+                title: "收件".into(),
+                ..content.clone()
+            },
+            Some("reminder-stable"),
+            &pc.options()
+        )
+        .await
+        .unwrap(),
+        reminder
+    );
+    assert_eq!(
+        pc.create_reminder(
+            &ReminderContent {
+                title: "不同内容".into(),
+                ..content.clone()
+            },
+            Some("reminder-stable"),
+            &pc.options()
+        )
+        .await
+        .unwrap_err(),
+        http(409, "PLANNER_REQUEST_CONFLICT")
+    );
+    assert_eq!(
+        pc.create_schedule(&payload, Some("reminder-stable"), &pc.options())
+            .await
+            .unwrap_err(),
+        http(409, "PLANNER_REQUEST_CONFLICT")
+    );
+    pc.delete_reminder(&reminder.id, reminder.version, &pc.options())
+        .await
+        .unwrap();
+    assert_eq!(
+        pc.create_reminder(&content, Some("reminder-stable"), &pc.options())
+            .await
+            .unwrap_err(),
+        http(404, "NOT_FOUND")
+    );
+}
+
+#[tokio::test]
+async fn legacy_request_keys_are_not_backfilled_or_silently_reused() {
+    let fixture = fixture().await;
+    let pc = register(&fixture, 'p', "本机", Platform::Macos).await;
+    let first = pc
+        .create_schedule(&train(), Some("legacy"), &pc.options())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE planner_mutations SET fingerprint=NULL WHERE key='legacy'")
+        .execute(&fixture.server.state.pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        pc.create_schedule(&train(), Some("legacy"), &pc.options())
+            .await
+            .unwrap_err(),
+        http(409, "PLANNER_REQUEST_LEGACY")
+    );
+    let original: (String, Option<String>) =
+        sqlx::query_as("SELECT resource_id, fingerprint FROM planner_mutations WHERE key='legacy'")
+            .fetch_one(&fixture.server.state.pool)
+            .await
+            .unwrap();
+    assert_eq!(original, (first.id, None));
+    assert_eq!(planner_of(&pc).await.schedules.len(), 1);
 }
 
 #[tokio::test]

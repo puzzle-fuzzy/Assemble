@@ -29,6 +29,7 @@ pub mod drive_tree;
 pub mod error;
 pub mod events;
 pub mod health;
+pub mod life;
 pub mod login;
 pub mod magnets;
 pub mod media;

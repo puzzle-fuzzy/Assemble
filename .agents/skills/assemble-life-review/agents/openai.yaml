@@ -1,0 +1,4 @@
+interface:
+  display_name: "Assemble 每日整理"
+  short_description: "读取私有生活记录并整理每日回顾，生成可追溯的待办和日程提案"
+  default_prompt: "使用 $assemble-life-review 整理 Assemble 中待处理的生活记录，保存每日回顾与建议。"

@@ -16,8 +16,8 @@ use sqlx::SqliteExecutor;
 
 use super::notifications;
 use super::{
-    idempotency_key, invalid_state, mutated, not_acceptable, parse, publish, remember, time,
-    version_conflict,
+    idempotency_key, invalid_state, mutated, not_acceptable, parse, publish, remember,
+    request_fingerprint, revalidate_write, time, version_conflict,
 };
 use crate::audit::{self, actions};
 use crate::auth::Identity;
@@ -89,41 +89,21 @@ pub async fn get(
     ))
 }
 
-/// `POST /v1/reminders`：新建一条提醒。带了 `Idempotency-Key` 而且这个键用过，拿回原来那一条。
-pub async fn create(
-    State(state): State<Shared>,
-    identity: Identity,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Result<Response, ApiError> {
-    let input: ReminderContent = http::read_json(&body)?;
-    let Some(content) = input.cleaned() else {
-        return Err(not_acceptable(RESOURCE));
-    };
-    let key = idempotency_key(&headers)?;
-    if let Some(key) = &key
-        && let Some(existing) = mutated(&state.pool, &identity.account_id, key, RESOURCE).await?
-    {
-        let row = load(&state.pool, &identity.account_id, &existing).await?;
-        return Ok((StatusCode::OK, Json(row.view())).into_response());
-    }
-
-    let id = crate::secrets::random_id().map_err(|error| ApiError::internal(error.to_string()))?;
-    let now = Timestamp::now().as_millis();
-    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
-    // 两个请求带着同一个键同时到：以事务里看到的为准，只认先到的那个。
-    if let Some(key) = &key
-        && let Some(existing) = mutated(&mut *tx, &identity.account_id, key, RESOURCE).await?
-    {
-        let row = load(&state.pool, &identity.account_id, &existing).await?;
-        return Ok((StatusCode::OK, Json(row.view())).into_response());
-    }
+/// 提案效果与授权回执由调用方在同一事务内保存；不自行提交或推送。
+pub(crate) async fn insert_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    id: &str,
+    identity: &Identity,
+    content: &ReminderContent,
+    now: i64,
+) -> Result<(), ApiError> {
+    let content = content.cleaned().ok_or_else(|| not_acceptable(RESOURCE))?;
     sqlx::query(
         "INSERT INTO reminders \
          (id, account_id, title, due_at, notes, status, version, created_by, created_at, updated_at) \
          VALUES (?, ?, ?, ?, ?, 'scheduled', 1, ?, ?, ?)",
     )
-    .bind(&id)
+    .bind(id)
     .bind(&identity.account_id)
     .bind(&content.title)
     .bind(content.due_at.as_millis())
@@ -131,10 +111,51 @@ pub async fn create(
     .bind(&identity.device_name)
     .bind(now)
     .bind(now)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
+    Ok(())
+}
+
+/// `POST /v1/reminders`：带稳定键的新建必须与首次内容相同；已删除的原记录不会重建。
+pub async fn create(
+    State(state): State<Shared>,
+    identity: Identity,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, ApiError> {
+    let input: ReminderContent = http::read_json(&body)?;
+    let content = input.cleaned().ok_or_else(|| not_acceptable(RESOURCE))?;
+    let key = idempotency_key(&headers)?;
+    let fingerprint = request_fingerprint(&(
+        RESOURCE,
+        &content.title,
+        content.due_at.as_millis(),
+        &content.notes,
+    ))?;
+    let id = crate::secrets::random_id()
+        .map_err(|_| ApiError::internal("reminder identifier unavailable"))?;
+    let now = Timestamp::now().as_millis();
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    revalidate_write(&mut *tx, &identity).await?;
+    if let Some(key) = &key
+        && let Some(existing) =
+            mutated(&mut *tx, &identity.account_id, key, RESOURCE, &fingerprint).await?
+    {
+        let row = load(&mut *tx, &identity.account_id, &existing).await?;
+        tx.commit().await?;
+        return Ok((StatusCode::OK, Json(row.view())).into_response());
+    }
+    insert_in_tx(&mut tx, &id, &identity, &content, now).await?;
     if let Some(key) = &key {
-        remember(&mut *tx, &identity.account_id, key, RESOURCE, &id).await?;
+        remember(
+            &mut *tx,
+            &identity.account_id,
+            key,
+            RESOURCE,
+            &id,
+            &fingerprint,
+        )
+        .await?;
     }
     tx.commit().await?;
     let row = load(&state.pool, &identity.account_id, &id).await?;

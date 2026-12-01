@@ -82,6 +82,7 @@ final class PairingFlowUITests: XCTestCase {
         // 先验同步与排程，再建立即将到点的提醒，避免测试动作吃掉通知的等待窗口。
         try await verifySyncFailureAndRecovery()
         try await verifyPendingRequestsAndRelaunch()
+        try await verifyLifeCaptureReviewAndImmediateReminder(token: desktop)
 
         // 登录之后再放一条到点的提醒：它得在"打开到点提醒"之后才到点，并且安排在服务端刚查完之后——
         // 这样等测试点开横幅时，名单里它已经被标成"已到点"了。真人多是通知响了一会儿才点，走的就是这条路
@@ -199,6 +200,63 @@ final class PairingFlowUITests: XCTestCase {
         try await waitFor("the recovered home view has no stale sync error") {
             !self.element("home.syncFailure").exists
         }
+    }
+
+    /// 使用公开业务接口和真实界面；整理结果是明确的合成夹具，不冒充一次模型分析。
+    private func verifyLifeCaptureReviewAndImmediateReminder(token: String) async throws {
+        let stamp = UUID().uuidString.prefix(8)
+        let note = "iOS life capture \(stamp)"
+        app.tabBars.buttons["随手记"].tap()
+        let field = element("life.capture.text")
+        XCTAssertTrue(field.waitForExistence(timeout: 15))
+        field.tap()
+        field.typeText(note)
+        app.buttons["life.capture.save"].tap()
+        let capture = try await web.waitForLifeCapture(token: token, text: note)
+        let captureID = try XCTUnwrap(capture["id"] as? String)
+        let rowID = "life.capture.\(captureID)"
+        try await waitFor("the confirmed capture is shown after persistence and upload", timeout: 35) { self.element(rowID).exists }
+        try reveal(rowID)
+        element(rowID).tap()
+        XCTAssertTrue(app.staticTexts[note].waitForExistence(timeout: 15))
+        keepScreenshot("LIFE-01-真实文字创建与服务端回读")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        let reminderTitle = "iOS immediate \(stamp)"
+        app.buttons["life.immediate"].tap()
+        let title = element("life.reminder.title")
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        title.tap()
+        title.typeText(reminderTitle)
+        app.buttons["life.reminder.save"].tap()
+        let reminders = try await web.waitForLifeReminder(token: token, title: reminderTitle)
+        XCTAssertEqual(reminders.count, 1, "one stable immediate intent creates one server reminder")
+        keepScreenshot("LIFE-02-即时提醒通过真实接口保存")
+
+        let taskTitle = "iOS reviewed task \(stamp)"
+        let reviewID = try await web.createSyntheticLifeReview(token: token, captureID: captureID, taskTitle: taskTitle)
+        app.swipeDown()
+        let reviewRow = "life.review.\(reviewID)"
+        try await waitFor("the saved review reaches the iOS list", timeout: 40) { self.element(reviewRow).exists }
+        try reveal(reviewRow)
+        element(reviewRow).tap()
+        let apply = app.buttons["采纳"].firstMatch
+        XCTAssertTrue(apply.waitForExistence(timeout: 20))
+        if !apply.isHittable { app.swipeUp() }
+        apply.tap()
+        XCTAssertTrue(app.staticTexts["已采纳"].waitForExistence(timeout: 20))
+        let tasks = try await web.lifeTasks(token: token)
+        XCTAssertEqual(tasks.filter { $0["title"] as? String == taskTitle }.count, 1)
+        keepScreenshot("LIFE-03-回顾建议采纳为一条待办")
+
+        let source = app.buttons["查看原始记录"].firstMatch
+        if !source.isHittable { app.swipeDown() }
+        XCTAssertTrue(source.waitForExistence(timeout: 10))
+        source.tap()
+        XCTAssertTrue(app.staticTexts[note].waitForExistence(timeout: 15), "review findings can reopen their authenticated original capture")
+        keepScreenshot("LIFE-04-回顾来源返回原始文字")
+        app.tabBars.buttons["日程"].tap()
+        XCTAssertTrue(app.buttons["home.account"].waitForExistence(timeout: 10))
     }
 
     private func verifyPendingRequestsAndRelaunch() async throws {
@@ -537,6 +595,57 @@ final class WebSide: @unchecked Sendable {
 
     func planner(token: String) async throws -> [String: Any] {
         try await call("GET", "/v1/planner", token: token)
+    }
+
+    func waitForLifeCapture(token: String, text: String) async throws -> [String: Any] {
+        let deadline = Date().addingTimeInterval(35)
+        repeat {
+            let page = try await call("GET", "/v1/life/captures?pageSize=100", token: token)
+            if let value = (page["items"] as? [[String: Any]])?.first(where: { $0["text"] as? String == text }) { return value }
+            try await Task.sleep(for: .milliseconds(200))
+        } while Date() < deadline
+        throw Failure(description: "the iOS capture was not confirmed by the real service")
+    }
+
+    func waitForLifeReminder(token: String, title: String) async throws -> [[String: Any]] {
+        let deadline = Date().addingTimeInterval(35)
+        repeat {
+            let values = (try await planner(token: token))["reminders"] as? [[String: Any]] ?? []
+            let found = values.filter { $0["title"] as? String == title }
+            if !found.isEmpty { return found }
+            try await Task.sleep(for: .milliseconds(200))
+        } while Date() < deadline
+        throw Failure(description: "the iOS immediate reminder was not confirmed by the real service")
+    }
+
+    func lifeTasks(token: String) async throws -> [[String: Any]] {
+        (try await call("GET", "/v1/life/tasks", token: token))["items"] as? [[String: Any]] ?? []
+    }
+
+    func createSyntheticLifeReview(token: String, captureID: String, taskTitle: String) async throws -> String {
+        let claimed = try await call("POST", "/v1/life/reviews/claim", token: token, body: [
+            "requestId": "ios-ui-" + UUID().uuidString.lowercased(), "manual": true,
+        ])
+        let claim = try XCTUnwrap(claimed["claim"] as? [String: Any])
+        let review = try XCTUnwrap(claim["review"] as? [String: Any])
+        let id = try XCTUnwrap(review["id"] as? String)
+        let lease = try XCTUnwrap(claim["lease"] as? [String: Any])
+        let fence = try XCTUnwrap(lease["fence"] as? NSNumber).int64Value
+        let inputs = try await call("GET", "/v1/life/reviews/\(id)/inputs?fence=\(fence)&pageSize=100", token: token)
+        let original = (inputs["items"] as? [[String: Any]])?.compactMap { $0["capture"] as? [String: Any] } ?? []
+        XCTAssertTrue(original.contains { $0["id"] as? String == captureID })
+        _ = try await call("POST", "/v1/life/reviews/\(id)/result", token: token, body: [
+            "requestId": "ios-result-" + UUID().uuidString.lowercased(), "fence": fence,
+            "result": [
+                "facts": [["text": "A recorded test event", "sourceIds": [captureID]]],
+                "questions": [],
+                "suggestions": [[
+                    "actionId": "ios-ui-task", "sourceIds": [captureID],
+                    "action": ["kind": "task", "content": ["title": taskTitle]],
+                ]],
+            ],
+        ])
+        return id
     }
 
     /// 放一条马上到点的"探针"，等服务端把它标成通知，回那一次巡检的时刻（毫秒）。

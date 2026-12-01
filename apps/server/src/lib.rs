@@ -31,6 +31,7 @@ pub mod github;
 pub mod http;
 pub mod identity_templates;
 pub mod identity_web;
+pub mod life;
 pub mod magnets;
 pub mod mail;
 pub mod maintenance;
@@ -109,6 +110,7 @@ pub async fn run_server() -> Result<(), StartupError> {
     maintenance::start(Arc::clone(&state), stop.clone());
     // 看一眼到点的日程与提醒。第一轮在一个间隔之后：停机期间到点的提醒那时补发。
     planner::tick::start(Arc::clone(&state), stop.clone());
+    life::start(Arc::clone(&state), stop.clone());
     http::serve((*state.config).clone(), state, stop).await?;
     tracing::info!("server stopped");
     Ok(())

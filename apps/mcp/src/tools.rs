@@ -8,7 +8,7 @@
 //! - **时间必须带时区。** "明天 9:00"在不同时区是不同的时刻；换算是助手的事，这里不猜。
 //! - **版本号要对得上。** 改、取消、删除都带着名单里给出的版本号。别处改过时，这里自己
 //!   按标识读取完整当前记录，交给助手重新判断，不自动重试覆盖。
-//! - **新建带幂等键。** 同一次调用重试不会建出两条。
+//! - **跨调用重试要带稳定请求标识。** 省略标识兼容旧调用，每次调用生成新键。
 //! - **撞车只提示，不拦。** 两件事挨得近，有时就是有意的。
 
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -302,6 +302,8 @@ pub(crate) fn explain(error: &ClientError) -> Failure {
     match error {
         ClientError::InvalidRequest => Failure::Rejected("内容不合规则，没有保存。".into()),
         ClientError::Http { status: 401, .. } => Failure::LoggedOut,
+        ClientError::Http { remote_code, .. } if remote_code.as_deref() == Some("PLANNER_REQUEST_CONFLICT") => Failure::Rejected("requestId 已用于不同内容或操作；不要换键自动重试，请先核对原请求和当前记录。".into()),
+        ClientError::Http { remote_code, .. } if remote_code.as_deref() == Some("PLANNER_REQUEST_LEGACY") => Failure::Rejected("这个旧 requestId 没有保存首次内容，不能安全重放；请先读取原记录，确认需要新建后才使用新标识。".into()),
         ClientError::Http { remote_code, .. }
             if remote_code.as_deref() == Some(VERSION_CONFLICT) =>
         {
@@ -396,6 +398,9 @@ impl From<RepeatInput> for Repeat {
 #[serde(deny_unknown_fields)]
 #[schemars(deny_unknown_fields)]
 pub struct ScheduleInput {
+    /// 跨调用重试沿用同一标识与相同内容；省略时每次调用都是一次新建。
+    #[serde(default, rename = "requestId")]
+    pub request_id: Option<String>,
     /// 标题，比如"火车"或"周会"。
     pub title: String,
     /// 开始时间：带时区的 ISO 8601，比如 2026-11-26T09:00:00+08:00。
@@ -456,6 +461,9 @@ pub struct ScheduleChanges {
 #[serde(deny_unknown_fields)]
 #[schemars(deny_unknown_fields)]
 pub struct ReminderInput {
+    /// 跨调用重试沿用同一标识与相同内容；省略时每次调用都是一次新建。
+    #[serde(default, rename = "requestId")]
+    pub request_id: Option<String>,
     /// 标题，比如"取快递"。
     pub title: String,
     /// 到点时间：带时区的 ISO 8601，比如 2026-11-26T09:00:00+08:00。
@@ -616,6 +624,24 @@ static SUBMISSIONS: AtomicU32 = AtomicU32::new(0);
 fn submission_key() -> String {
     let sequence = SUBMISSIONS.fetch_add(1, Ordering::Relaxed);
     format!("mcp-{}-{sequence}", Timestamp::now().as_millis())
+}
+
+fn request_key(given: Option<&str>) -> Result<String, Failure> {
+    match given {
+        None => Ok(submission_key()),
+        Some(key)
+            if !key.is_empty()
+                && key.len() <= 128
+                && key.bytes().all(|byte| {
+                    byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-')
+                }) =>
+        {
+            Ok(key.to_owned())
+        }
+        Some(_) => Err(Failure::Rejected(
+            "requestId 必须是 1 至 128 个英文字母、数字或 ._-；重试沿用原标识与相同内容。".into(),
+        )),
+    }
 }
 
 /// 改一项的三个选择：没提（原样保留）、给了空串（去掉）、给了新的值。
@@ -876,19 +902,20 @@ fn with_hint(body: &str, hint: &str) -> String {
 
 /// 新建一条日程。撞车只提示，不拦。
 pub async fn create_schedule(call: &Call<'_>, input: &ScheduleInput) -> Result<String, Failure> {
+    let key = request_key(input.request_id.as_deref())?;
     let content = resolve(None, input.parse()?)?;
     let planner = call.planner().await?;
+    let saved = call
+        .client()
+        .create_schedule(&content, Some(&key), &call.options())
+        .await
+        .map_err(|error| explain(&error))?;
     let hint = planning::conflict_text(&planning::conflicts(
         &content,
         &planner.schedules,
         call.now,
-        None,
+        Some(&saved.id),
     ));
-    let saved = call
-        .client()
-        .create_schedule(&content, Some(&submission_key()), &call.options())
-        .await
-        .map_err(|error| explain(&error))?;
     let saved_text = planning::saved_text(call.now, &saved);
     Ok(with_hint(&saved_text, &hint))
 }
@@ -995,6 +1022,7 @@ pub async fn delete_schedule(call: &Call<'_>, id: &str, version: i64) -> Result<
 
 /// 新建一条提醒。
 pub async fn create_reminder(call: &Call<'_>, input: &ReminderInput) -> Result<String, Failure> {
+    let key = request_key(input.request_id.as_deref())?;
     let due_at = planning::parse_time(&input.due)
         .map_err(|problem| Failure::Rejected(problem.message("到点时间")))?;
     // 新建时"去掉"和"没提"是一回事：都是没有备注。
@@ -1005,7 +1033,7 @@ pub async fn create_reminder(call: &Call<'_>, input: &ReminderInput) -> Result<S
     let content = reminder_checked(&input.title, due_at, notes)?;
     let saved = call
         .client()
-        .create_reminder(&content, Some(&submission_key()), &call.options())
+        .create_reminder(&content, Some(&key), &call.options())
         .await
         .map_err(|error| explain(&error))?;
     Ok(format!(
@@ -1457,6 +1485,7 @@ mod tests {
             create_reminder(
                 &call,
                 &ReminderInput {
+                    request_id: None,
                     title: "取快递".into(),
                     due: "1899-01-01T00:00:00Z".into(),
                     notes: None
@@ -1536,6 +1565,23 @@ mod tests {
                     .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
             );
         }
+    }
+
+    #[test]
+    fn explicit_request_ids_are_stable_and_invalid_ids_do_not_fall_back() {
+        assert_eq!(request_key(Some("stable-1._")).unwrap(), "stable-1._");
+        for key in ["", "含中文", "space key", "path/key"] {
+            assert!(request_key(Some(key)).is_err());
+        }
+        assert!(request_key(Some(&"x".repeat(129))).is_err());
+        assert_ne!(request_key(None).unwrap(), request_key(None).unwrap());
+        let old: ReminderInput = serde_json::from_value(
+            serde_json::json!({"title":"旧调用","due":"2026-12-02T09:00:00+08:00"}),
+        )
+        .unwrap();
+        assert!(old.request_id.is_none());
+        let new: ReminderInput = serde_json::from_value(serde_json::json!({"requestId":"stable","title":"新调用","due":"2026-12-02T09:00:00+08:00"})).unwrap();
+        assert_eq!(new.request_id.as_deref(), Some("stable"));
     }
 
     #[test]

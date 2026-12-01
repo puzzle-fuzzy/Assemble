@@ -20,7 +20,28 @@ use tokio_util::sync::CancellationToken;
 
 use support::*;
 
-const TOOLS: [&str; 35] = [
+const TOOLS: [&str; 56] = [
+    "assemble_planner_query",
+    "assemble_planner_unhandled",
+    "assemble_life_capture_create",
+    "assemble_life_capture_list",
+    "assemble_life_capture_get",
+    "assemble_life_capture_update",
+    "assemble_life_capture_remove",
+    "assemble_life_review_claim",
+    "assemble_life_review_heartbeat",
+    "assemble_life_review_inputs",
+    "assemble_life_review_submit",
+    "assemble_life_review_fail",
+    "assemble_life_review_retry",
+    "assemble_life_review_list",
+    "assemble_life_review_get",
+    "assemble_life_task_create",
+    "assemble_life_task_list",
+    "assemble_life_task_update",
+    "assemble_life_task_remove",
+    "assemble_life_proposal_apply",
+    "assemble_life_proposal_dismiss",
     "assemble_drive_trash_list",
     "assemble_drive_trash_restore",
     "assemble_drive_list",
@@ -145,6 +166,10 @@ async fn signed_up_assistant(fixture: &Fixture) -> (Arc<MemorySecretStore>, Stri
 }
 
 #[tokio::test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "同一次工具清单核对名称、schema兼容与安全标注，避免拆散一份注册契约"
+)]
 async fn the_client_is_told_what_this_is_and_which_tools_exist() {
     let fixture = fixture().await;
     let client = connected(
@@ -169,6 +194,43 @@ async fn the_client_is_told_what_this_is_and_which_tools_exist() {
         .collect();
     names.sort();
     assert_eq!(names, sorted_tools());
+    for name in ["assemble_schedule_create", "assemble_reminder_create"] {
+        let schema = &listed
+            .iter()
+            .find(|tool| tool.name == name)
+            .unwrap()
+            .input_schema;
+        assert!(schema["properties"].get("requestId").is_some());
+        assert!(
+            !schema["required"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("requestId")),
+            "旧调用仍可省略稳定标识"
+        );
+    }
+    for name in [
+        "assemble_life_capture_create",
+        "assemble_life_review_claim",
+        "assemble_life_review_submit",
+        "assemble_life_task_create",
+        "assemble_life_proposal_apply",
+        "assemble_life_proposal_dismiss",
+    ] {
+        let schema = &listed
+            .iter()
+            .find(|tool| tool.name == name)
+            .unwrap()
+            .input_schema;
+        assert!(
+            schema["required"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("requestId")),
+            "{name}"
+        );
+        assert_eq!(schema["additionalProperties"], false);
+    }
     // 每个工具都说得清自己是干什么的、要什么参数。
     for tool in &listed {
         assert!(

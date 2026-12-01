@@ -40,6 +40,7 @@ final class AppModel {
     private let now: @Sendable () -> Int64
     private let deviceName: String
     private let defaults: UserDefaults?
+    let life: LifeModel
     private let deliveredLimit = 2_000
 
     // ---- 状态 ----
@@ -91,7 +92,8 @@ final class AppModel {
         scheduler: NotificationScheduling,
         deviceName: String,
         now: @escaping @Sendable () -> Int64,
-        defaults: UserDefaults?
+        defaults: UserDefaults?,
+        lifeOutbox: LifeOutbox? = nil
     ) {
         self.origin = origin
         self.api = api
@@ -100,10 +102,13 @@ final class AppModel {
         self.deviceName = deviceName
         self.now = now
         self.defaults = defaults
+        life = LifeModel(api: api, origin: origin, outbox: lifeOutbox, now: now)
         let key = origin.absoluteString
         remindersEnabled = defaults?.bool(forKey: "assemble.reminders.\(key)") ?? false
         delivered = Set(defaults?.stringArray(forKey: "assemble.delivered.\(key)") ?? [])
         fingerprints = defaults?.dictionary(forKey: "assemble.fingerprints.\(key)") as? [String: String] ?? [:]
+        life.authenticationFailed = { [weak self] in await self?.forgetSession(explained: Words.sessionExpired) }
+        life.plannerChanged = { [weak self] in await self?.refresh() }
     }
 
     /// 正式运行：服务地址在构建时定下，登录存系统钥匙串，提醒用系统通知。
@@ -119,7 +124,10 @@ final class AppModel {
             scheduler: SystemNotificationScheduler(),
             deviceName: UIDeviceSpelling.current,
             now: { Int64(Date().timeIntervalSince1970 * 1000) },
-            defaults: .standard
+            defaults: .standard,
+            lifeOutbox: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first.map {
+                LifeOutbox(directory: $0.appendingPathComponent("life-outbox", isDirectory: true))
+            }
         )
     }
 
@@ -145,6 +153,7 @@ final class AppModel {
                 log.info("a stored session was found; reading the list")
                 session = saved
                 phase = .signedIn
+                life.activate(accountID: saved.account.id, token: saved.token)
                 let mine = generation
                 // 冷启动也先核查系统；不能等名单网络请求结束后才知道权限已被改过。
                 await checkNotifications(mine: mine)
@@ -173,12 +182,14 @@ final class AppModel {
         guard mine == generation, phase == .signedIn else { return }
         await refresh()
         guard mine == generation, phase == .signedIn else { return }
+        life.resume()
         startLoop()
     }
 
     func didEnterBackground() {
         loop?.cancel()
         loop = nil
+        life.pause()
     }
 
     /// 回到前台之后每三十秒读一次名单；离开前台就停。
@@ -189,6 +200,7 @@ final class AppModel {
                 try? await Task.sleep(for: .seconds(30))
                 guard let self, !Task.isCancelled else { return }
                 await self.refresh()
+                self.life.refreshSoon()
             }
         }
     }
@@ -272,6 +284,7 @@ final class AppModel {
             queueNotificationCleanup()
         }
         self.session = session
+        life.activate(accountID: session.account.id, token: session.token)
         phase = .signedIn
         problem = nil
         planner = nil
@@ -764,6 +777,7 @@ final class AppModel {
         pairingTask = nil
         loop = nil
         session = nil
+        life.deactivate()
         planner = nil
         focus = nil
         pendingOpen = nil

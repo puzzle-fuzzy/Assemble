@@ -51,7 +51,23 @@
 
 ## 接入与升级
 
-Rust 客户端方法为 `Client::planner_agenda`、`Client::unhandled_reminders`，校验参数后发具名 GET 请求；409、400 和 422 原样交给调用方，不自动拼页或覆盖冲突。Q2 未增加今天／本周／历史页面、桌面查询命令或 MCP 查询工具，它们属于 Q3。
+Rust 客户端方法为 `Client::planner_agenda`、`Client::unhandled_reminders`，校验参数后发具名 GET 请求；409、400 和 422 原样交给调用方，不自动拼页或覆盖冲突。Q3 已接入具名 MCP 查询工具；Mac 桌面的今天／本周／历史查询界面尚未实现，不能由 MCP 接线推导它已经可用。
+
+### MCP 查询
+
+`assemble_planner_query` 接受与时间窗接口一致的 camelCase 参数 `from`、`until`、`kind`、`scheduleStatus`、`reminderStatus`、`order`、`pageSize`、`cursor`。`assemble_planner_unhandled` 接受固定 `through` 以及 `order`、`pageSize`、`cursor`。时间必须带偏移且精确到整毫秒；工具拒绝亚毫秒或闰秒被静默归一化。完整工具清单见 [MCP 说明](../../apps/mcp/README.md)。
+
+工具返回真实 DTO 的 JSON，保留规范化 `query`、`readAt`、字符串 `revision`、`entries` 和可选 `nextCursor`，不自动拼页。继续使用同一筛选、边界、顺序和页大小，原样传回游标；未耗尽游标不能声称查询完整或没有冲突。收到 `QUERY_STALE` 要丢弃已拼接页并重新查询，`INVALID_CURSOR` 从首页重查，`QUERY_TOO_COMPLEX` 缩短窗口或增加筛选。未处理查询翻页时固定 `through`，不在每一页重新取现在时间。
+
+`assemble_planner` 保留近期工作名单语义；完整历史按窗口查询，备注和完整当前内容按 `assemble_schedule_get`／`assemble_reminder_get` 回读。过去日程场次按当前重复规则展开，不代表实际参加、完成或过去规则的历史重建。读取不标通知已读、不改状态、不补发提醒。
+
+### MCP 新建的稳定请求标识
+
+`assemble_schedule_create`、`assemble_reminder_create` 接受可选 `requestId`，通过 `Idempotency-Key` 交给服务端。跨调用重试必须保持同一标识与首次归一化内容；省略仍兼容旧调用，但每次工具调用生成新键，不能保证跨调用去重。标识为 1 至 128 个 ASCII 字母、数字或 `._-`，无效值明确拒绝。
+
+迁移 `0025_planner_request_fingerprints.sql` 增加首次内容指纹：同键同内容返回原资源当前状态，同键换内容或创建种类返回 `PLANNER_REQUEST_CONFLICT`；原记录删除后返回找不到，不会复活。旧账本没有原始内容指纹时保留 `NULL` 并返回 `PLANNER_REQUEST_LEGACY`，不根据当前资源回填；先回读原记录，明确需要另一项新建后才使用新键。修改和删除仍按真实版本核验，不靠换键绕过冲突。
+
+2026-12-01 的本机验收包括 MCP 全包 73 项与服务端 planner 18 项测试。真实 MCP 协议测试覆盖历史查询、分页修订、失效后重查、显式新建重放和内容冲突；验收摘要仅记命令、范围、数量与结果，不保存查询正文或生活原文。该证据不代表 Mac 查询界面、正式部署或真实每日执行已验收。
 
 迁移 `0021_planner_agenda.sql` 增加账户修订列、真实行变更触发器和查询索引，不修改旧迁移。已有数据的初始查询修订号为 `"0"`，内容、版本及历史时间保留；后续真实变更才推进。`/v1/planner` 与 `PlannerChanged` 同样携带修订号，各端样本同步更新；桌面 SSE 仍只作失效信号后重新读取，独立的 `snapshotRevision` 顺序不变。
 

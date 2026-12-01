@@ -5,6 +5,7 @@ import SwiftUI
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
+    @State private var selectedTab = "planner"
 
     var body: some View {
         Group {
@@ -16,9 +17,15 @@ struct RootView: View {
             case .signedOut:
                 SignInView()
             case .signedIn:
-                NavigationStack {
-                    HomeView()
+                TabView(selection: $selectedTab) {
+                    NavigationStack { HomeView() }
+                        .tabItem { Label(Words.schedules, systemImage: "calendar") }
+                        .tag("planner")
+                    NavigationStack { LifeView() }
+                        .tabItem { Label(Words.life, systemImage: "square.and.pencil") }
+                        .tag("life")
                 }
+                .id(model.account?.id)
             }
         }
         .task {
@@ -38,9 +45,13 @@ struct RootView: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .assembleNotificationTapped)) { note in
+            selectedTab = "planner"
             if let id = note.userInfo?["id"] as? String {
                 model.open(notificationID: id)
             }
+        }
+        .onChange(of: model.focus) { _, focus in
+            if focus != nil { selectedTab = "planner" }
         }
     }
 }
