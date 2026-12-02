@@ -20,10 +20,28 @@ pub mod codes {
     pub const FILE_TOO_LARGE: &str = "FILE_TOO_LARGE";
     /// 内容与声明的摘要不一致，或长度与声明的不符。
     pub const HASH_MISMATCH: &str = "HASH_MISMATCH";
-    /// 云盘空间不够，或者服务端的内容总量已经到了上限。
+    /// 旧码。账户容量配额取消之前（决策 0020）用它回答“空间不够”，只为认得旧服务的回答而保留。
     ///
     /// 两种情形回答同一个码：对发文件的一方来说下一步是一样的——删掉一些东西再试。
     pub const QUOTA_EXCEEDED: &str = "QUOTA_EXCEEDED";
+    /// 服务器磁盘余量不够。没有账户配额，只看实际磁盘和在途的写入。
+    pub const STORAGE_FULL: &str = "STORAGE_FULL";
+    /// 续传上传的会话已过期，不能继续；重新开一个会话。
+    pub const UPLOAD_EXPIRED: &str = "UPLOAD_EXPIRED";
+    /// 续传上传的会话已被取消。
+    pub const UPLOAD_CANCELLED: &str = "UPLOAD_CANCELLED";
+    /// 续传上传的会话已经完成，不能再传。
+    pub const UPLOAD_FINISHED: &str = "UPLOAD_FINISHED";
+    /// 会话建立之后，上传目标（目录或文件）变了或者不能用了。
+    pub const UPLOAD_TARGET_CHANGED: &str = "UPLOAD_TARGET_CHANGED";
+    /// 这一片的序号、长度或摘要与会话里记的对不上。
+    pub const UPLOAD_PART_CONFLICT: &str = "UPLOAD_PART_CONFLICT";
+    /// 同一个请求标识带着不同的内容。
+    pub const UPLOAD_REQUEST_CONFLICT: &str = "UPLOAD_REQUEST_CONFLICT";
+    /// 完成会话时分片还没有到齐。
+    pub const UPLOAD_INCOMPLETE: &str = "UPLOAD_INCOMPLETE";
+    /// 上传会话、分片或并发的数量到了保护上限。
+    pub const UPLOAD_LIMIT: &str = "UPLOAD_LIMIT";
     /// 一次发送已不在可以执行这个操作的状态（比如已经送达又来拒绝）。
     pub const SEND_STATE_CONFLICT: &str = "SEND_STATE_CONFLICT";
     /// 用户名或密码不对。两个原因用同一个码，不透露哪一个错了。

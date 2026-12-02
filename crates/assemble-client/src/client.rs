@@ -109,14 +109,14 @@ pub struct TransferProgress {
 impl TransferProgress {
     /// 0 到 1 之间的完成比例；总量为零时为 1。
     pub fn fraction(self) -> f64 {
-        if self.total == 0 {
-            1.0
-        } else {
-            // 文件不超过 100 MB，两个数都放得进 u32，再转 f64 不会丢精度。
-            let transferred = u32::try_from(self.transferred).unwrap_or(u32::MAX);
-            let total = u32::try_from(self.total).unwrap_or(u32::MAX);
-            (f64::from(transferred) / f64::from(total)).clamp(0.0, 1.0)
+        if self.transferred >= self.total {
+            return 1.0;
         }
+        // 文件大小上限低于 2^53，实际传输的字节数可以精确转换。公开方法也接受更大的
+        // u64 值，若转换把两个数舍入成同一个值，仍然只在传完时返回 1。
+        #[expect(clippy::cast_precision_loss)]
+        let fraction = self.transferred as f64 / self.total as f64;
+        fraction.min(1.0_f64.next_down())
     }
 }
 

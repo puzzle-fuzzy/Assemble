@@ -42,6 +42,10 @@ impl Checkpoint {
     pub fn offset(&self) -> u64 {
         (self.parts.len() as u64 * CHUNK_BYTES).min(self.size)
     }
+    /// 这份文件最多有几片，由大小推出。有效性检查和清理共用它，两边不会各说各话。
+    fn part_limit(&self) -> u64 {
+        self.size.div_ceil(CHUNK_BYTES)
+    }
     fn valid(&self) -> bool {
         self.size <= MAX_BYTES
             && self.name == safe_file_name(&self.name)
@@ -51,7 +55,7 @@ impl Checkpoint {
                 .staging
                 .strip_prefix(".assemble-resume-")
                 .is_some_and(|v| v.len() == 32 && v.bytes().all(|b| b.is_ascii_hexdigit()))
-            && self.parts.len() as u64 <= self.size.div_ceil(CHUNK_BYTES)
+            && self.parts.len() as u64 <= self.part_limit()
             && self
                 .parts
                 .iter()
@@ -217,21 +221,32 @@ impl Checkpoint {
             Err(TransferError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
             result => result?,
         };
-        let mut entries = tokio::fs::read_dir(&root).await?;
-        while let Some(entry) = entries.next_entry().await? {
-            let name = entry.file_name();
-            let Some(index) = name
-                .to_str()
-                .and_then(|s| s.strip_suffix(".chunk"))
-                .and_then(|s| s.parse::<usize>().ok())
-            else {
-                return Err(invalid());
-            };
-            let metadata = tokio::fs::symlink_metadata(entry.path()).await?;
-            if index > 100 || !plain(&metadata) || !metadata.is_file() {
-                return Err(invalid());
+        // 上限跟着文件大小走。这里曾经写死 100：那时单文件刚过 100 MB；2026-11-30 放开
+        // 大小上限后漏改，超过 101 MiB 的下载清理不掉，分片留在接收位置、清理一直重试。
+        // 追加时先落盘、后记账，最后一片之后最多还能有一片没记账的，序号仍小于这个上限。
+        let limit = usize::try_from(self.part_limit()).unwrap_or(usize::MAX);
+        // 先完整核验，再流式删除，避免越界片出现较晚时已经删掉其他片；两轮不保存路径名单。
+        // 删除轮仍重验链接与文件类型。此处只保证输入核验失败不删除，普通 I/O 错误不回滚；
+        // 外部并发修改目录也不在原子性保证内。
+        for removing in [false, true] {
+            let mut entries = tokio::fs::read_dir(&root).await?;
+            while let Some(entry) = entries.next_entry().await? {
+                let name = entry.file_name();
+                let Some(index) = name
+                    .to_str()
+                    .and_then(|s| s.strip_suffix(".chunk"))
+                    .and_then(|s| s.parse::<usize>().ok())
+                else {
+                    return Err(invalid());
+                };
+                let metadata = tokio::fs::symlink_metadata(entry.path()).await?;
+                if index >= limit || !plain(&metadata) || !metadata.is_file() {
+                    return Err(invalid());
+                }
+                if removing {
+                    tokio::fs::remove_file(entry.path()).await?;
+                }
             }
-            tokio::fs::remove_file(entry.path()).await?;
         }
         tokio::fs::remove_dir(root).await?;
         Ok(())
@@ -242,6 +257,15 @@ impl Checkpoint {
 pub async fn sweep(
     directory: &Path,
     protected: &[(PathBuf, String)],
+) -> Result<u32, TransferError> {
+    sweep_older_than(directory, protected, std::time::Duration::from_hours(24)).await
+}
+
+/// 最小年龄拆出来是给测试用的：改文件的修改时间在各平台上做法不一样，测试传零。
+async fn sweep_older_than(
+    directory: &Path,
+    protected: &[(PathBuf, String)],
+    min_age: std::time::Duration,
 ) -> Result<u32, TransferError> {
     let directory = validate_directory(directory).await.map_err(|_| invalid())?;
     let mut entries = tokio::fs::read_dir(&directory).await?;
@@ -263,15 +287,16 @@ pub async fn sweep(
                 .modified()
                 .ok()
                 .and_then(|t| t.elapsed().ok())
-                .is_none_or(|age| age < std::time::Duration::from_hours(24))
+                .is_none_or(|age| age < min_age)
         {
             continue;
         }
+        // 没人引用的目录不知道原来多大：按上限放行。目录名已经说明它是这里的暂存。
         let candidate = Checkpoint {
             directory: directory.clone(),
             staging: name,
             name: "orphan".into(),
-            size: 0,
+            size: MAX_BYTES,
             sha256: digest(b""),
             parts: vec![],
         };
@@ -391,5 +416,83 @@ mod tests {
         cp.staging = "../other".into();
         assert!(cp.cleanup().await.is_err());
         assert!(!root.join("a").exists());
+    }
+    /// 手写一份检查点：片数和大小由调用方给，片文件只占名字，不真写 1 MiB。
+    /// `seq` 只用来让每次的暂存目录名不一样。
+    fn staged(root: &Path, seq: u8, parts: usize, size: u64) -> (Checkpoint, PathBuf) {
+        let checkpoint = Checkpoint {
+            directory: root.to_path_buf(),
+            staging: format!(".assemble-resume-{seq:032x}"),
+            name: "big.bin".into(),
+            size,
+            sha256: digest(b""),
+            parts: vec![digest(b"x"); parts],
+        };
+        assert!(checkpoint.valid());
+        let staging = root.join(&checkpoint.staging);
+        std::fs::create_dir(&staging).unwrap();
+        for index in 0..parts {
+            std::fs::write(staging.join(format!("{index}.chunk")), b"x").unwrap();
+        }
+        (checkpoint, staging)
+    }
+    #[tokio::test]
+    async fn cleanup_rejects_a_late_invalid_entry_before_removing_any_parts() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let (checkpoint, staging) = staged(&root, 1, 7, 7 * CHUNK_BYTES);
+        std::fs::write(staging.join("7.chunk"), b"unconfirmed").unwrap();
+        // 不假定目录排序，核对所有片的内容。APFS 实测最高片号出现在合法片之后，
+        // 旧的一边核验一边删除循环在这个真实目录上会先删合法片，再遇到越界片。
+        assert!(matches!(
+            checkpoint.cleanup().await,
+            Err(TransferError::HashMismatch)
+        ));
+        for index in 0..7 {
+            assert_eq!(
+                std::fs::read(staging.join(format!("{index}.chunk"))).unwrap(),
+                b"x"
+            );
+        }
+        assert_eq!(
+            std::fs::read(staging.join("7.chunk")).unwrap(),
+            b"unconfirmed"
+        );
+    }
+    #[tokio::test]
+    async fn cleanup_follows_the_size_and_sweeps_big_orphans() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        // 超过 101 片的检查点也要清得掉：2026-11-30 放开文件大小上限后，这里曾只认到第 100 片。
+        let (big, staging) = staged(&root, 1, 150, 150 * CHUNK_BYTES);
+        big.cleanup().await.unwrap();
+        assert!(!staging.exists());
+        // 最后一片之后还没记账的那一片也在清理之列：追加时先落盘、后记账。
+        let (in_flight, staging) = staged(&root, 2, 2, 3 * CHUNK_BYTES);
+        std::fs::write(staging.join("2.chunk"), b"half").unwrap();
+        in_flight.cleanup().await.unwrap();
+        assert!(!staging.exists());
+        // 片号超出大小推出的上限：照旧拒绝，目录原样留着。
+        let (small, staging) = staged(&root, 3, 2, 2 * CHUNK_BYTES);
+        std::fs::write(staging.join("2.chunk"), b"x").unwrap();
+        assert!(matches!(
+            small.cleanup().await,
+            Err(TransferError::HashMismatch)
+        ));
+        assert_eq!(std::fs::read_dir(&staging).unwrap().count(), 3);
+        // 刚建的目录不够一天：正式的清扫不碰它。
+        assert_eq!(sweep(&root, &[]).await.unwrap(), 0);
+        assert!(staging.exists());
+        // 没人引用、放够久的孤儿：不知道原来的大小，也要能整目录删掉。
+        let orphan_home = tempfile::tempdir().unwrap();
+        let orphan_root = std::fs::canonicalize(orphan_home.path()).unwrap();
+        let (_orphan, staging) = staged(&orphan_root, 4, 150, 150 * CHUNK_BYTES);
+        assert_eq!(
+            sweep_older_than(&orphan_root, &[], std::time::Duration::ZERO)
+                .await
+                .unwrap(),
+            1
+        );
+        assert!(!staging.exists());
     }
 }

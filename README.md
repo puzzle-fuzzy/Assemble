@@ -165,10 +165,12 @@ apps/desktop/           桌面端（Tauri 2）
   src/                  界面（React + Vite + Tailwind + shadcn）
   contract/             Rust 与界面共用的状态样本，两侧各自对着它校验
   src-tauri/            应用壳：窗口、托盘、生命周期与具名命令
-apps/mcp/               给助手用的入口 assemble-mcp：标准输入输出上的 MCP 服务端，日程、提醒与私人备忘录工具
+apps/mcp/               给助手用的入口 assemble-mcp：标准输入输出上的 MCP 服务端，57 个具名工具（完整清单见 apps/mcp/README.md）
 apps/admin/             同源网页管理端：概览、用户、设备、登录记录与共享影视维护
-apps/ios/               iOS 应用第一期（SwiftUI）：日程与提醒、本地通知、扫码登录；核心包 AssembleCore 不依赖界面
+apps/ios/               iOS 应用（SwiftUI）：日程与提醒、随手记、本地通知、扫码登录；核心包 AssembleCore 不依赖界面
 apps/media-web/         同源 /movies/ 影视展示站：海报墙与详情，只读
+apps/releases-web/      同源 /download/ 产品下载页：各平台的实际发布状态与安装包
+apps/browser-extension/ Chrome 开发插件：检测当前页的视频，经本机桥接交给桌面端下载
 packages/media/         影视共享类型、校验、浏览器适配、业务组件与中英字典
 packages/ui/            各界面共用的 shadcn 基础组件、主题与字体
 packages/display/       各界面共用的国际化、外观偏好与启动脚本
@@ -176,20 +178,23 @@ crates/
   assemble-protocol     服务端 ⇄ 桌面端 ⇄ 界面的类型，只有这一份
   assemble-client       桌面端与助手入口访问服务端的唯一出口：HTTP、事件流、回环登录
   assemble-transfer     流式摘要、同目录暂存、校验后原子发布
-  assemble-device       落盘的边界：接收目录、文件名、右键菜单的参数
-  assemble-store        本机设置文件、系统钥匙串
+  assemble-device       落盘的边界：接收目录、文件名、续传检查点、右键菜单的参数
+  assemble-store        本机设置文件、系统钥匙串、限大小的本机日志
   assemble-schedule     日程出现规则（服务端、桌面端与助手入口共用）
+  assemble-download     网络下载：M3U8、抖音、磁力队列，以及给浏览器插件和助手用的本机回环桥接
+  assemble-dht          有界的 DHT 节点与元数据校验，只观测、不下载内容
+  assemble-remote       远程桌面：输入规则、Noise 加密、画质策略与可选的原生采集
 scripts/
   verify/run.ts         一键验证
   acceptance/           macOS 上的真实验收：起环境、等登录、自动核对
-  release/              生成图标
+  release/              打包、本地签名、发布预检与发布
 deploy/                 正式服务用的：Dockerfile、compose、配置模板、nginx 片段、送镜像的脚本
 .github/workflows/      持续集成：验证、服务端镜像、安装包
 rust-toolchain.toml     钉住的 Rust 版本
 docs/                   架构、决策、路线图、运行手册
 ```
 
-依赖方向是单向的：应用依赖基础库，基础库不依赖应用；`assemble-protocol` 只依赖 `serde`，位于最底层。
+依赖方向是单向的：应用依赖基础库，基础库不依赖应用；`assemble-protocol` 只依赖 `serde`、`chrono` 和 `url`，位于最底层。
 
 ## 不可破坏的边界
 

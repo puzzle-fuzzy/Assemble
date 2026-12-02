@@ -644,7 +644,7 @@ fn refusal(error: &ClientError) -> Option<TransferFailure> {
             status: 413,
         } if matches!(
             remote_code.as_deref(),
-            Some(codes::QUOTA_EXCEEDED | "STORAGE_FULL")
+            Some(codes::QUOTA_EXCEEDED | codes::STORAGE_FULL)
         ) =>
         {
             Some(TransferFailure::QuotaExceeded)
@@ -662,13 +662,13 @@ fn refusal(error: &ClientError) -> Option<TransferFailure> {
         ClientError::Http {
             remote_code: Some(code),
             ..
-        } if code == "UPLOAD_TARGET_CHANGED" => Some(TransferFailure::DestinationChanged),
+        } if code == codes::UPLOAD_TARGET_CHANGED => Some(TransferFailure::DestinationChanged),
         ClientError::Http {
             remote_code: Some(code),
             ..
         } if matches!(
             code.as_str(),
-            "UPLOAD_EXPIRED" | "UPLOAD_CANCELLED" | "UPLOAD_FINISHED"
+            codes::UPLOAD_EXPIRED | codes::UPLOAD_CANCELLED | codes::UPLOAD_FINISHED
         ) =>
         {
             Some(TransferFailure::UploadExpired)

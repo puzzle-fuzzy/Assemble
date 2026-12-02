@@ -6,6 +6,7 @@ use crate::{
 };
 use assemble_protocol::{
     drive_tree::{ROOT, TreeFile},
+    error::codes,
     primitives::{Timestamp, is_sha256_hex, is_valid_id},
     uploads::{self as wire, Create, FolderRevision, Part, Phase, Upload},
 };
@@ -85,14 +86,14 @@ impl Row {
         decode(
             self.input_json
                 .as_deref()
-                .ok_or_else(|| conflict("UPLOAD_CANCELLED"))?,
+                .ok_or_else(|| conflict(codes::UPLOAD_CANCELLED))?,
         )
     }
     fn receiving(&self) -> Result<(), ApiError> {
         match self.state.as_str() {
             "receiving" => Ok(()),
-            "expired" => Err(conflict("UPLOAD_EXPIRED")),
-            _ => Err(conflict("UPLOAD_FINISHED")),
+            "expired" => Err(conflict(codes::UPLOAD_EXPIRED)),
+            _ => Err(conflict(codes::UPLOAD_FINISHED)),
         }
     }
 }
@@ -166,10 +167,10 @@ async fn location(
     let mut parent = (input.parent_id != ROOT).then_some(input.parent_id.as_str());
     while let Some(id) = parent {
         if chain.len() >= assemble_protocol::drive_tree::MAX_DEPTH {
-            return Err(conflict("UPLOAD_TARGET_CHANGED"));
+            return Err(conflict(codes::UPLOAD_TARGET_CHANGED));
         }
         let Some((id, next, version)) = folders.iter().find(|(fid, _, _)| fid == id) else {
-            return Err(conflict("UPLOAD_TARGET_CHANGED"));
+            return Err(conflict(codes::UPLOAD_TARGET_CHANGED));
         };
         chain.push(FolderRevision {
             id: id.clone(),
@@ -179,7 +180,7 @@ async fn location(
     }
     chain.reverse();
     if chain != input.location {
-        return Err(conflict("UPLOAD_TARGET_CHANGED"));
+        return Err(conflict(codes::UPLOAD_TARGET_CHANGED));
     }
     Ok(())
 }
@@ -225,10 +226,10 @@ async fn create(
     if let Some(id) = old {
         let row = current(&state, &identity, &id).await?;
         if row.input_json.is_none() {
-            return Err(conflict("UPLOAD_CANCELLED"));
+            return Err(conflict(codes::UPLOAD_CANCELLED));
         }
         if row.input()? != input {
-            return Err(conflict("UPLOAD_REQUEST_CONFLICT"));
+            return Err(conflict(codes::UPLOAD_REQUEST_CONFLICT));
         }
         if row.state == "receiving" {
             precheck(&state, &identity, &input, &id).await?;
@@ -251,7 +252,7 @@ async fn create(
         || global >= wire::GLOBAL_LIMIT
         || receipts >= wire::REQUEST_LIMIT
     {
-        return Err(conflict("UPLOAD_LIMIT"));
+        return Err(conflict(codes::UPLOAD_LIMIT));
     }
     capacity::reserve(
         &mut tx,
@@ -291,7 +292,7 @@ async fn part(
     let _permit = state.uploads.requests.try_acquire().map_err(|_| {
         ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
-            "UNAVAILABLE",
+            codes::UNAVAILABLE,
             "upload workers are busy",
         )
     })?;
@@ -318,7 +319,7 @@ async fn part(
     .map_err(|_| {
         ApiError::new(
             StatusCode::REQUEST_TIMEOUT,
-            "UNAVAILABLE",
+            codes::UNAVAILABLE,
             "upload part timed out",
         )
     })?
@@ -328,7 +329,7 @@ async fn part(
     {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
-            "HASH_MISMATCH",
+            codes::HASH_MISMATCH,
             "part content does not match",
         ));
     }
@@ -343,7 +344,7 @@ async fn part(
         .as_ref()
         .is_some_and(|(size, sha)| u64::try_from(*size).ok() != Some(length) || sha != &digest)
     {
-        return Err(conflict("UPLOAD_PART_CONFLICT"));
+        return Err(conflict(codes::UPLOAD_PART_CONFLICT));
     }
     let directory = state.uploads.directory(&id);
     tokio::fs::create_dir_all(&directory).await?;
@@ -351,7 +352,7 @@ async fn part(
     if old.is_some() {
         match tokio::fs::read(&path).await {
             Ok(stored) if stored == bytes => return Ok(Json(view(&state, &row).await?)),
-            Ok(_) => return Err(conflict("UPLOAD_PART_CONFLICT")),
+            Ok(_) => return Err(conflict(codes::UPLOAD_PART_CONFLICT)),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(e.into()),
         }
@@ -360,7 +361,7 @@ async fn part(
     persist_part(&directory, index, &bytes).await?;
     let now = Timestamp::now().as_millis();
     if now >= row.expires_at {
-        return Err(conflict("UPLOAD_EXPIRED"));
+        return Err(conflict(codes::UPLOAD_EXPIRED));
     }
     let expires = (now + wire::IDLE_MILLIS).min(row.created_at + wire::LIFETIME_MILLIS);
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
@@ -393,7 +394,7 @@ async fn complete(
     let _permit = state.uploads.completions.try_acquire().map_err(|_| {
         ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
-            "UNAVAILABLE",
+            codes::UNAVAILABLE,
             "upload completion workers are busy",
         )
     })?;
@@ -410,7 +411,7 @@ async fn complete(
     if uploaded.parts.len()
         != usize::try_from(wire::part_count(input.size).unwrap_or(0)).unwrap_or(0)
     {
-        return Err(conflict("UPLOAD_INCOMPLETE"));
+        return Err(conflict(codes::UPLOAD_INCOMPLETE));
     }
     state.uploads.headroom(input.size.saturating_mul(2)).await?;
     let directory = state.uploads.directory(&id);
@@ -431,21 +432,21 @@ async fn complete(
             }
             size += u64::try_from(count).unwrap_or(u64::MAX);
             if size > part.size {
-                return Err(conflict("UPLOAD_PART_CONFLICT"));
+                return Err(conflict(codes::UPLOAD_PART_CONFLICT));
             }
             part_hash.update(&buffer[..count]);
             hash.update(&buffer[..count]);
             output.write_all(&buffer[..count]).await?;
         }
         if size != part.size || hex(&part_hash.finalize()) != part.sha256 {
-            return Err(conflict("UPLOAD_PART_CONFLICT"));
+            return Err(conflict(codes::UPLOAD_PART_CONFLICT));
         }
         total += size;
     }
     if total != input.size || hex(&hash.finalize()) != input.sha256 {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
-            "HASH_MISMATCH",
+            codes::HASH_MISMATCH,
             "complete content does not match",
         ));
     }
@@ -495,7 +496,7 @@ async fn record(
         return Ok(());
     }
     if phase != "receiving" {
-        return Err(conflict("UPLOAD_FINISHED"));
+        return Err(conflict(codes::UPLOAD_FINISHED));
     }
     capacity::commit_check(
         &mut tx,
@@ -509,7 +510,7 @@ async fn record(
     .await?;
     location(&mut tx, &identity.account_id, input).await?;
     if Timestamp::now().as_millis() >= row.expires_at {
-        return Err(conflict("UPLOAD_EXPIRED"));
+        return Err(conflict(codes::UPLOAD_EXPIRED));
     }
     let now = Timestamp::now();
     let id = random()?;
@@ -593,7 +594,7 @@ async fn cancel_request(
                 .fetch_one(&mut *tx)
                 .await?;
         if count >= wire::REQUEST_LIMIT {
-            return Err(conflict("UPLOAD_LIMIT"));
+            return Err(conflict(codes::UPLOAD_LIMIT));
         }
         let id = random()?;
         let now = Timestamp::now().as_millis();

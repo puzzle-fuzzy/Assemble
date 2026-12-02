@@ -153,6 +153,18 @@ security find-identity -p codesigning | grep "Assemble Local Signing"
 codesign -dv --verbose=2 /Applications/Assemble.app 2>&1 | grep -E "Authority|Signature"
 ```
 
+macOS 上 `bun run build` 的应用包其实签两次，第一次更早：脚本先看钥匙串里有没有这张证书，有就把它交给 `tauri build`，打包工具生成应用包之后、打 DMG 之前先签好，所以 DMG 里装的应用也是签过名的。不能等构建结束再给应用包补签了事：那时 DMG 已经打好了，里面是没签名的应用（2026-12-01 的发布靠手工重制 DMG 才绕过去）。构建之后单独再打一次 DMG 也不行：`tauri bundle` 会用原始编译产物重新生成一份没签名的应用包再拿去打包（2026-12-02 实测，连续两次抓到）。核对 DMG 里的应用：
+
+```sh
+mnt=$(mktemp -d /tmp/assemble-dmg.XXXXXX)
+hdiutil attach -readonly -nobrowse -quiet -mountpoint "$mnt" target/release/bundle/dmg/Assemble_<版本>_aarch64.dmg
+codesign --verify --strict --deep "$mnt/Assemble.app"
+codesign -dvvv "$mnt/Assemble.app" 2>&1 | grep -E "Authority|Sealed"
+hdiutil detach "$mnt" -quiet
+```
+
+要看到本地证书的名字和 `Sealed Resources version=2`；只看到 `Signature=adhoc` 或者报 `code has no resources`，就是里面装的应用没签名。
+
 在一台新的 Mac 上做一张。证书只能本人做：中间那一步之后，`codesign` 第一次用这把钥匙时系统会弹框，要本人点"始终允许"并输一次开机密码，没有绕开的办法（给钥匙串改访问名单要的也是这个密码）。
 
 ```sh

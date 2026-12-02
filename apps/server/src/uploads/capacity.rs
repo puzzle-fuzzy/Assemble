@@ -1,12 +1,13 @@
 //! 新旧上传共用的事务准入；预留只计一次，已确认分片不重复扣除物理空间。
 use crate::{auth::Identity, error::ApiError, http::Shared};
+use assemble_protocol::error::codes;
 use axum::http::StatusCode;
 use sqlx::{Sqlite, Transaction};
 
 pub(crate) fn full() -> ApiError {
     ApiError::new(
         StatusCode::PAYLOAD_TOO_LARGE,
-        "STORAGE_FULL",
+        codes::STORAGE_FULL,
         "server disk space is insufficient",
     )
 }

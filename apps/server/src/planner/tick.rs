@@ -17,7 +17,7 @@ use assemble_schedule::occurrences::Recurrence;
 use tokio_util::sync::CancellationToken;
 
 use super::notifications::schedule_body;
-use super::publish;
+use super::publish_at;
 use super::reminders::ReminderRow;
 use super::schedules::ScheduleRow;
 use crate::http::Shared;
@@ -101,11 +101,11 @@ pub async fn run_once(state: &Shared, now: Timestamp) -> Result<Report, sqlx::Er
         }
     }
 
-    // ---- 推送：每个动过的账户发一份整名单 ----
+    // ---- 推送：每个动过的账户发一份整名单，按这一轮的时刻算 ----
     touched.sort();
     touched.dedup();
     for account_id in touched {
-        publish(&state.hub, &state.pool, &account_id).await;
+        publish_at(&state.hub, &state.pool, &account_id, now).await;
     }
     Ok(report)
 }

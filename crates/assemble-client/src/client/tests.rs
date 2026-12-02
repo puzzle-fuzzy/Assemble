@@ -1821,6 +1821,46 @@ fn progress_fractions_are_bounded() {
         .fraction(),
         1.0
     );
+    assert_eq!(
+        TransferProgress {
+            transferred: 1 << 32,
+            total: 100
+        }
+        .fraction(),
+        1.0
+    );
+    // 超过 4 GiB 的文件：5 GiB 传完 1 GiB 是 0.2，不再提前显示到 100%。
+    assert_eq!(
+        TransferProgress {
+            transferred: 1 << 30,
+            total: 5 << 30
+        }
+        .fraction(),
+        0.2
+    );
+    assert_eq!(
+        TransferProgress {
+            transferred: (1 << 32) + 1,
+            total: (1 << 32) + 1
+        }
+        .fraction(),
+        1.0
+    );
+    // 相差一个字节的大文件，也要与已经完成的传输区分开。
+    for total in [
+        (1 << 32) + 1,
+        assemble_protocol::primitives::MAX_FILE_SIZE,
+        u64::MAX,
+    ] {
+        assert!(
+            TransferProgress {
+                transferred: total - 1,
+                total
+            }
+            .fraction()
+                < 1.0
+        );
+    }
     assert_eq!(TRANSFER_STALL, Duration::from_secs(60));
     assert_eq!(DEFAULT_TIMEOUT, Duration::from_secs(15));
 }

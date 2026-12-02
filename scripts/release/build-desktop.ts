@@ -10,14 +10,25 @@
 //   bun scripts/release/build-desktop.ts --version
 //                                      只打印这个提交会用的版本号
 //
-// 签名（`bun run sign:mac`）排在构建之后：只签发布目录里的应用包，调试构建那里没有东西可签。
+// macOS 上应用包有两次签名。第一次在打包的时候：钥匙串里有本地证书，就把它交给 `tauri build`，
+// 打包工具生成应用包之后、打 DMG 之前先签好，DMG 里装的才是签过名的应用。第二次是构建之后的
+// `bun run sign:mac`：签发布目录里的应用包、assemble-mcp 和浏览器桥接程序。
+//
+// 不能等构建结束再给应用包补签了事：那时 DMG 已经打好了，里面装的还是没签名的应用
+// （2026-12-01 的发布靠手工重制 DMG 才绕过去）。构建之后单独再打一次 DMG 也不行：
+// `tauri bundle` 会用原始编译产物重新生成一份没签名的应用包再拿去打包（2026-12-02 实测）。
+//
 // 自动更新用的签名不在这里：那是发布时的事，见 scripts/release/stage.ts。
 
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildReceiptIdentity, writeBuildReceipt } from "./build-receipt.ts";
-import { targetDirectory } from "./sign-mac.ts";
+import {
+  identitiesNamed,
+  LOCAL_IDENTITY,
+  targetDirectory,
+} from "./sign-mac.ts";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 
@@ -55,31 +66,58 @@ export function buildVersion(environment: Environment, count: number): string {
   return override;
 }
 
-/** 交给 tauri build 的参数：版本经 `--config` 并进配置，其余原样转交。 */
+/**
+ * 交给 tauri build 的参数：版本经 `--config` 并进配置，其余原样转交。
+ * 给了 `signingIdentity` 时，同一份 `--config` 里还带着 macOS 的签名身份。
+ * 加固运行时关掉：和 `bun run sign:mac` 用同一组签名选项，两种方式签出来的包才一个样。
+ */
 export function buildArguments(
   version: string,
   forwarded: readonly string[],
+  signingIdentity?: string,
 ): string[] {
+  const config =
+    signingIdentity === undefined
+      ? { version }
+      : {
+          version,
+          bundle: { macOS: { signingIdentity, hardenedRuntime: false } },
+        };
   return [
     "x",
     "tauri",
     "build",
     "--config",
-    JSON.stringify({ version }),
+    JSON.stringify(config),
     ...forwarded,
   ];
 }
 
-function runGit(args: string[]): string {
-  const result = spawnSync("git", args, {
+/**
+ * 钥匙串里那张本地证书能不能用来在打包时签名。签名身份清单里一行长这样：
+ *   2) 9756FFD1… "Assemble Local Signing" (CSSMERR_TP_NOT_TRUSTED)
+ * 有两个同名身份时 codesign 无从选择，这里当作没有：随后的签名脚本会报出来。
+ */
+export function localSigningIdentity(listing: string): string | undefined {
+  return identitiesNamed(listing, LOCAL_IDENTITY) === 1
+    ? LOCAL_IDENTITY
+    : undefined;
+}
+
+function capture(program: string, args: string[]): string {
+  const result = spawnSync(program, args, {
     cwd: root,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "inherit"],
   });
   if (result.status !== 0 || typeof result.stdout !== "string") {
-    throw new Error(`git ${args.join(" ")} failed (${result.status})`);
+    throw new Error(`${program} ${args.join(" ")} failed (${result.status})`);
   }
   return result.stdout;
+}
+
+function runGit(args: string[]): string {
+  return capture("git", args);
 }
 
 if (import.meta.main) {
@@ -106,11 +144,23 @@ if (import.meta.main) {
     ASSEMBLE_BUILD_COMMIT: commit,
     ...(receipt ? { ASSEMBLE_SERVER_ORIGIN: receipt.serverOrigin } : {}),
   };
-  const build = spawnSync("bun", buildArguments(version, forwarded), {
-    cwd: join(root, "apps/desktop"),
-    stdio: "inherit",
-    env: environment,
-  });
+  // 钥匙串里有本地证书才把它交给打包工具；没有就照旧，签名脚本随后会说一声跳过。
+  // 调试构建不进发布目录，不需要签。
+  const signingIdentity =
+    process.platform === "darwin" && !forwarded.includes("--debug")
+      ? localSigningIdentity(
+          capture("security", ["find-identity", "-p", "codesigning"]),
+        )
+      : undefined;
+  const build = spawnSync(
+    "bun",
+    buildArguments(version, forwarded, signingIdentity),
+    {
+      cwd: join(root, "apps/desktop"),
+      stdio: "inherit",
+      env: environment,
+    },
+  );
   if (build.status !== 0) process.exit(build.status ?? 1);
   // 签名脚本只认发布目录里的应用包；调试构建在别处，没有什么可签，不去动上一次的发布构建。
   if (forwarded.includes("--debug")) process.exit(0);

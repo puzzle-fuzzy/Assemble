@@ -23,7 +23,8 @@
     "**/.artifacts": true,
     "**/PRODUCT.md": true,
     "**/.codegraph": true,
-    "**/.cargo": true
+    "**/.cargo": true,
+    "**/.agents": true
   },
   "editor.cursorSmoothCaretAnimation": "on",
   "workbench.tree.indent": 10,

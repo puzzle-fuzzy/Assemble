@@ -2039,6 +2039,57 @@ async fn recovery_restart_preserves_download_parts_and_never_auto_resumes_or_dup
 }
 
 #[tokio::test]
+async fn a_big_download_checkpoint_is_cleaned_instead_of_retried_forever() {
+    let f = fixture().await;
+    // 不真传 150 MiB：检查点按 150 片的大小登记，片文件只占名字。
+    let source = pick(&f.dir, "占位.bin", b"abc").await;
+    let login = f.state().session_cancel();
+    let epoch = *f.state().session_changes().borrow();
+    let remote = f
+        .state()
+        .client
+        .drive_upload(&source.name(), &source, TransferOptions::new(&login), None)
+        .await
+        .unwrap();
+    let id = f.state().fetch_from_drive(&remote);
+    let inbox = assemble_device::resolve(None, &f.dir.path().join("Downloads"))
+        .await
+        .unwrap();
+    let mut checkpoint = assemble_device::resume::Checkpoint::create(
+        &inbox.directory,
+        &remote.name,
+        150 * assemble_device::resume::CHUNK_BYTES,
+        &remote.sha256,
+    )
+    .await
+    .unwrap();
+    checkpoint.parts = vec![assemble_transfer::hash::digest(b"x"); 150];
+    let staging = inbox.directory.join(&checkpoint.staging);
+    for index in 0..150 {
+        std::fs::write(staging.join(format!("{index}.chunk")), b"x").unwrap();
+    }
+    // 和后台任务一样：先把这件活领出来，记录进入"进行中"，检查点才登记得上。
+    assert_eq!(
+        f.state().transfer_session(epoch, &login, |r| {
+            r.begin_receive(&id);
+            r.remember_download(&id, checkpoint.clone())
+        }),
+        Some(true)
+    );
+    super::cloud_downloads::cleanup(&f.state(), &id).await;
+    let kept = f
+        .state()
+        .transfer_session(epoch, &login, |r| r.download_checkpoint(&id))
+        .unwrap();
+    assert!(
+        kept.is_none(),
+        "a checkpoint that can be cleaned must not stay queued for retry"
+    );
+    assert!(!staging.exists());
+    f.finish().await;
+}
+
+#[tokio::test]
 async fn recovery_write_failure_blocks_work_but_never_keeps_account_data_visible_after_logout() {
     let f = fixture().await;
     let history = attach_recovery(&f);

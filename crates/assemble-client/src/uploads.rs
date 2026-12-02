@@ -2,6 +2,7 @@
 use crate::{Client, ClientError, OutgoingFile, RequestOptions, TransferProgress};
 use assemble_protocol::{
     drive_tree::TreeFile,
+    error::codes,
     primitives::is_valid_id,
     uploads::{self as wire, Create, Phase, Upload},
 };
@@ -224,9 +225,9 @@ impl Client {
                 status: 409,
                 remote_code: Some(
                     if upload.phase == Phase::Expired {
-                        "UPLOAD_EXPIRED"
+                        codes::UPLOAD_EXPIRED
                     } else {
-                        "UPLOAD_CANCELLED"
+                        codes::UPLOAD_CANCELLED
                     }
                     .into(),
                 ),

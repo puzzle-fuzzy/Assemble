@@ -138,7 +138,14 @@ async fn planner_of_after(
 
 /// 一处改动之后，把整份名单推给这个账户的所有设备。
 pub async fn publish(hub: &Hub, pool: &sqlx::SqlitePool, account_id: &str) {
-    let planner = match planner_of(pool, account_id, Timestamp::now()).await {
+    publish_at(hub, pool, account_id, Timestamp::now()).await;
+}
+
+/// 名单按 `now` 这一刻算。调度那一轮把它自己的时刻传进来：推出去的名单和这一轮生成的通知
+/// 对应同一刻，测试里用固定的时间也不依赖真实时钟。2026-12-02 夹具里写死的日期满了七天，
+/// 用真实时钟算的名单里不再有那一轮刚生成的通知。
+pub async fn publish_at(hub: &Hub, pool: &sqlx::SqlitePool, account_id: &str, now: Timestamp) {
+    let planner = match planner_of(pool, account_id, now).await {
         Ok(planner) => planner,
         Err(error) => {
             // 改动已经落盘，只是没能推出去：设备下次对账时会拉到。记下来，不让调用方失败。
