@@ -115,7 +115,7 @@ test("仓库里的每一对中英字典都登记在上面的名单里", async ()
       cwd: fileURLToPath(root),
       onlyFiles: true,
     }))
-      found.push(path);
+      found.push(path.replaceAll("\\", "/"));
   }
   // 新加一组字典时把它登记进来：没有登记的那一对就没有人核对。
   expect(found.sort()).toEqual([...registered].sort());
