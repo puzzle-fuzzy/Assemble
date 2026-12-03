@@ -33,6 +33,7 @@ import {
   Monitor,
   NotebookPen,
   Settings2,
+  TextCursorInput,
   UserRound,
 } from "lucide-react";
 import { useRef } from "react";
@@ -40,6 +41,7 @@ import { downloadText } from "@/lib/download-i18n";
 import { uiText, useDesktopTranslation } from "@/lib/i18n";
 import { memoText } from "@/lib/memo-i18n";
 import { remoteText } from "@/lib/remote-i18n";
+import { sharedTextText } from "@/lib/shared-text-i18n";
 import type { SessionView } from "@/lib/types";
 
 export function desktopModules() {
@@ -49,6 +51,7 @@ export function desktopModules() {
     { id: "downloads", label: downloadText("title"), icon: Download },
     { id: "media", label: uiText("moviesAndTV"), icon: Film },
     { id: "memos", label: memoText("title"), icon: NotebookPen },
+    { id: "sharedText", label: sharedTextText("title"), icon: TextCursorInput },
     { id: "remote", label: remoteText("title"), icon: Monitor },
     {
       id: "planner",

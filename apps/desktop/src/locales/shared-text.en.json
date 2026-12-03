@@ -1,0 +1,13 @@
+{
+  "title": "Shared text",
+  "loading": "Loading…",
+  "saving": "Syncing…",
+  "synced": "Synced",
+  "offline": "Cannot connect. Retrying when the connection returns.",
+  "offlineDraft": "Not synced. Your input is retained; retrying when the connection returns.",
+  "tooLong": "Text exceeds 64 KiB. The full input is retained in the editor; shorten it to sync.",
+  "conflict": "The other device changed this text. Your input is retained. Choose which text to use.",
+  "otherText": "View the other text",
+  "keepMine": "Keep my text",
+  "useOther": "Use the other text"
+}

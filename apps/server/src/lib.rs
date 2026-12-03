@@ -47,6 +47,7 @@ pub mod remote;
 pub mod request_log;
 pub mod secrets;
 pub mod sends;
+pub mod shared_text;
 mod sites;
 pub mod source;
 pub mod storage;

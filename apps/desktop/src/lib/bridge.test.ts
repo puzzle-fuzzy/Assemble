@@ -81,6 +81,7 @@ const {
   memoBridge,
   remoteBridge,
   run,
+  sharedTextBridge,
   toBridgeError,
 } = await import("@/lib/bridge");
 const { messageFor } = await import("@/lib/messages");
@@ -442,6 +443,32 @@ describe("桥接", () => {
     await expect(memoBridge.copy("memo-1", cancelled.signal)).rejects.toThrow();
     expect(calls).toHaveLength(count);
   });
+  test("共享文本读写绑定同一个原窗口设备，并保留版本冲突", async () => {
+    const text = sharedTextBridge("device-1");
+    const empty = { text: "", version: 0 };
+    respondWith = empty;
+    expect(await text.get()).toEqual(empty);
+    expect(calls.at(-1)).toEqual({
+      command: "shared_text_get",
+      args: { deviceId: "device-1" },
+    });
+
+    const input = { text: "中文\n\tEmoji 🙂", version: 0 };
+    const saved = { ...input, version: 1 };
+    respondWith = saved;
+    expect(await text.put(input)).toEqual(saved);
+    expect(calls.at(-1)).toEqual({
+      command: "shared_text_put",
+      args: { deviceId: "device-1", input },
+    });
+    respondWith = { ...input, version: "1" };
+    await expect(text.get()).rejects.toBeInstanceOf(BridgeError);
+    rejectWith = { code: "VERSION_CONFLICT", message: "the text changed" };
+    await expect(text.put(input)).rejects.toMatchObject({
+      code: "VERSION_CONFLICT",
+    });
+  });
+
   test("下载只通过具名命令传来源，文件操作只传任务标识", async () => {
     const preview = {
       id: "p",

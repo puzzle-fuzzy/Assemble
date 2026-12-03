@@ -1802,6 +1802,55 @@ fn memo_call<R: tauri::Runtime>(state: &AppState<R>) -> Result<MediaCall, Comman
     Ok(MediaCall::new(state))
 }
 
+async fn shared_text_for_device<R: tauri::Runtime>(
+    state: &AppState<R>,
+    device_id: &str,
+    input: Option<&assemble_protocol::shared_text::SharedText>,
+) -> Result<assemble_protocol::shared_text::SharedText, CommandError> {
+    // 旧页面的调用可能在切换账号后才到 Rust；先核对它原来的设备，再绑定取消令牌。
+    let owner = state
+        .planner_session()
+        .filter(|owner| owner.device_id == device_id && state.planner_current(owner))
+        .ok_or_else(|| CommandError::local("CANCELLED", "the account session changed"))?;
+    let options = RequestOptions {
+        cancel: &owner.cancel,
+        timeout: Some(std::time::Duration::from_secs(6)),
+    };
+    let result = match input {
+        Some(text) => state.client.put_shared_text(text, &options).await,
+        None => state.client.shared_text(&options).await,
+    };
+    if !state.planner_current(&owner) {
+        return Err(CommandError::local(
+            "CANCELLED",
+            "the account session changed",
+        ));
+    }
+    result.map_err(|error| {
+        if error.is_unauthorized() {
+            session::revoked(state);
+        }
+        CommandError::from(&error)
+    })
+}
+
+#[tauri::command]
+pub async fn shared_text_get(
+    app: AppHandle,
+    device_id: String,
+) -> Result<assemble_protocol::shared_text::SharedText, CommandError> {
+    shared_text_for_device(&app.state::<AppState>(), &device_id, None).await
+}
+
+#[tauri::command]
+pub async fn shared_text_put(
+    app: AppHandle,
+    device_id: String,
+    input: assemble_protocol::shared_text::SharedText,
+) -> Result<assemble_protocol::shared_text::SharedText, CommandError> {
+    shared_text_for_device(&app.state::<AppState>(), &device_id, Some(&input)).await
+}
+
 #[tauri::command]
 pub async fn memo_list(app: AppHandle, query: MemoQuery) -> Result<MemoList, CommandError> {
     let state = app.state::<AppState>();

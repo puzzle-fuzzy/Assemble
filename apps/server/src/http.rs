@@ -156,6 +156,7 @@ pub fn router(state: Shared) -> Router {
         .merge(admin_routes())
         .merge(crate::media::routes())
         .merge(crate::memos::routes())
+        .merge(crate::shared_text::routes())
         .merge(crate::life::routes())
         .merge(crate::drive_preview::routes())
         .merge(drive_routes())

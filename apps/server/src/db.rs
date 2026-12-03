@@ -296,6 +296,7 @@ mod tests {
                 "reminders",
                 "schedules",
                 "sends",
+                "shared_text",
                 "static_site_versions",
                 "static_sites",
                 "system_notification_reads",

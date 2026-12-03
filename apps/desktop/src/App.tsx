@@ -16,6 +16,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -65,6 +66,7 @@ import {
   mediaBridge,
   memoBridge,
   remoteBridge,
+  sharedTextBridge,
   toBridgeError,
 } from "@/lib/bridge";
 import { formatBuildInfo } from "@/lib/build-info";
@@ -80,6 +82,8 @@ import { messageFor } from "@/lib/messages";
 import { noticeText } from "@/lib/notice-text";
 import type { RemoteBridge } from "@/lib/remote";
 import { remoteText } from "@/lib/remote-i18n";
+import type { SharedTextBridge } from "@/lib/shared-text";
+import { sharedTextText } from "@/lib/shared-text-i18n";
 import {
   formatSize,
   formatSpace,
@@ -99,6 +103,7 @@ import type {
 import { updateStatus } from "@/lib/update-text";
 import { cn } from "@/lib/utils";
 import { RemoteBanner, RemotePage } from "@/RemotePage";
+import { SharedTextPage } from "@/SharedTextPage";
 import { UploadControls } from "@/UploadControls";
 
 const MemosPage = lazy(() =>
@@ -119,6 +124,7 @@ export interface AppProps {
   mediaBridge?: MediaBridge;
   memoBridge?: MemoBridge;
   remoteBridge?: RemoteBridge;
+  sharedTextBridge?: SharedTextBridge;
 }
 
 const LOGIN_TIMEOUT_MESSAGE = "等待浏览器登录超时，请重试。";
@@ -128,6 +134,7 @@ export function App({
   mediaBridge: mediaSource = mediaBridge,
   memoBridge: memoSource = memoBridge,
   remoteBridge: remoteSource = remoteBridge,
+  sharedTextBridge: sharedTextOverride,
 }: AppProps) {
   useDesktopTranslation();
   const { resolvedTheme } = useDisplayPreferences();
@@ -161,6 +168,12 @@ export function App({
   const phase = snapshot?.session.phase;
   const accountId =
     snapshot?.session.phase === "signedIn" ? snapshot.session.account.id : null;
+  const deviceId =
+    snapshot?.session.phase === "signedIn" ? snapshot.session.device.id : null;
+  const sharedTextSource = useMemo(
+    () => sharedTextOverride ?? (deviceId ? sharedTextBridge(deviceId) : null),
+    [sharedTextOverride, deviceId],
+  );
   const currentMediaLocation =
     section === "media" && mediaLocation?.accountKey === accountId
       ? mediaLocation
@@ -544,6 +557,19 @@ export function App({
                   />
                 </section>
               ) : null}
+              {accountId && deviceId && sharedTextSource && (
+                <section
+                  id="view-sharedText"
+                  aria-label={sharedTextText("title")}
+                  hidden={section !== "sharedText"}
+                >
+                  <SharedTextPage
+                    key={`${accountId}:${deviceId}`}
+                    source={sharedTextSource}
+                    active={section === "sharedText"}
+                  />
+                </section>
+              )}
               {section === "memos" ? (
                 <section id="view-memos" aria-label={memoText("title")}>
                   <Suspense

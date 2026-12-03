@@ -45,6 +45,7 @@ import {
   isRemoteSession,
   type RemoteBridge,
 } from "@/lib/remote";
+import { isSharedText, type SharedTextBridge } from "@/lib/shared-text";
 import type {
   LaunchState,
   ReminderContent,
@@ -538,6 +539,14 @@ export const memoBridge: MemoBridge = {
     signal?.throwIfAborted();
   },
 };
+
+export function sharedTextBridge(deviceId: string): SharedTextBridge {
+  return {
+    get: () => mediaInvoke("shared_text_get", { deviceId }, isSharedText),
+    put: (input) =>
+      mediaInvoke("shared_text_put", { deviceId, input }, isSharedText),
+  };
+}
 
 export const remoteBridge: RemoteBridge = {
   audio: (id, after) =>

@@ -27,6 +27,7 @@ pub mod ranges;
 pub mod remote;
 pub mod remote_host;
 mod remote_secure;
+mod shared_text;
 mod sites;
 pub mod uploads;
 

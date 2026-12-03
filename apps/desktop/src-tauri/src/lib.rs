@@ -178,6 +178,8 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync +
         commands::remote_clipboard,
         commands::remote_audio,
         commands::remote_fullscreen,
+        commands::shared_text_get,
+        commands::shared_text_put,
         commands::memo_list,
         commands::memo_get,
         commands::open_record_location,

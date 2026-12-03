@@ -67,6 +67,12 @@ const DICTIONARIES = [
     "memos.en.json",
   ],
   [
+    "桌面·共享文本",
+    "apps/desktop/src/locales/",
+    "shared-text.zh-CN.json",
+    "shared-text.en.json",
+  ],
+  [
     "桌面·日程同步",
     "apps/desktop/src/locales/",
     "planner-sync.zh-CN.json",
