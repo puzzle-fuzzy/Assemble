@@ -172,6 +172,7 @@
     "PANEL_UNAVAILABLE": "The send panel could not be opened. Try again.",
     "DEVICE_OFFLINE": "The other device just went offline. The file cannot be sent.",
     "NO_DRAFT": "There are no files ready to send. Select them again.",
+    "DRAFT_CHANGED": "The selected files have changed. Review the list and choose a destination again.",
     "NOT_RETRYABLE": "This transfer cannot be retried. Select the file again.",
     "ONLY_FOLDERS": "Only files can be sent, not folders.",
     "QUOTA_EXCEEDED": "The server disk has insufficient free space. Delete some files and try again.",

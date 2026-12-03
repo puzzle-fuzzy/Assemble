@@ -48,6 +48,99 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("发送面板", () => {
+  test("进度中收到新草稿时取消旧批次自动收起，等用户重新选择目标", async () => {
+    const source = new FakeBridge(
+      snapshot({
+        phase: "signedIn",
+        draft: { id: "draft-1", files: [{ name: "先发送.txt", size: 1 }] },
+        devices: [DEVICE, { ...OTHER, online: true }],
+      }),
+    );
+    source.sentAs = ["t1"];
+    const view = await render(<SendPanel bridge={source} />);
+    await settle();
+    await click(devices(view.host)[0]);
+    const complete = transfer({
+      id: "t1",
+      direction: "out",
+      phase: "waiting",
+      progress: 1,
+    });
+    await push(source, snapshot({ phase: "signedIn", transfers: [complete] }));
+    expect(text(view.host)).toContain("已发送");
+    await push(
+      source,
+      snapshot({
+        phase: "signedIn",
+        transfers: [complete],
+        draft: {
+          id: "draft-2",
+          files: [
+            { name: "后来整批.txt", size: 2 },
+            { name: "说明.txt", size: 3 },
+          ],
+        },
+        devices: [DEVICE, { ...OTHER, online: true }],
+      }),
+    );
+    expect(text(view.host)).toContain("后来整批.txt");
+    expect(text(view.host)).toContain("说明.txt");
+    expect(text(view.host)).not.toContain("已发送");
+    await wait(1700);
+    expect(source.calls).toEqual(["sendToDevice:device-2"]);
+    source.sentAs = ["t2", "t3"];
+    await click(destinations(view.host)[0]);
+    expect(source.calls).toEqual(["sendToDevice:device-2", "sendToDrive"]);
+    expect(source.lastSendDraftId).toBe("draft-2");
+  });
+
+  test("旧发送回执迟到不能盖掉新草稿或启动旧批次的收起计时", async () => {
+    const source = new FakeBridge(
+      snapshot({
+        phase: "signedIn",
+        draft: { id: "draft-1", files: [{ name: "旧批次.txt", size: 1 }] },
+        devices: [DEVICE, { ...OTHER, online: true }],
+      }),
+    );
+    let finish: ((ids: string[]) => void) | undefined;
+    source.sendToDevice = (deviceId: string, draftId: string) => {
+      source.calls.push(`sendToDevice:${deviceId}`);
+      source.lastSendDraftId = draftId;
+      return new Promise<string[]>((resolve) => {
+        finish = resolve;
+      });
+    };
+    const view = await render(<SendPanel bridge={source} />);
+    await settle();
+    await click(devices(view.host)[0]);
+    expect(devices(view.host)[0].disabled).toBe(true);
+    await push(
+      source,
+      snapshot({
+        phase: "signedIn",
+        draft: { id: "draft-2", files: [{ name: "新批次.txt", size: 2 }] },
+        transfers: [
+          transfer({
+            id: "t1",
+            direction: "out",
+            phase: "waiting",
+            progress: 1,
+          }),
+        ],
+        devices: [DEVICE, { ...OTHER, online: true }],
+      }),
+    );
+    expect(devices(view.host)[0].disabled).toBe(false);
+    await act(async () => {
+      finish?.(["t1"]);
+    });
+    await settle();
+    expect(text(view.host)).toContain("新批次.txt");
+    expect(text(view.host)).not.toContain("已发送");
+    await wait(1700);
+    expect(source.calls).toEqual(["sendToDevice:device-2"]);
+  });
+
   test("发送后的指标与主窗口同义，等对方接收时不显示上传旧速率", async () => {
     const source = new FakeBridge(
       snapshot({
@@ -249,6 +342,7 @@ describe("发送面板", () => {
     expect(text(view.host)).toContain("已存到云盘");
     await wait(1700);
     expect(source.calls).toContain("closeSendPanel");
+    expect(source.closeSendOnlyIfIdle).toBe(true);
   });
 
   test("点一台在线设备就发过去，传完后自动收起", async () => {

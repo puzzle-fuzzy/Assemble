@@ -7,7 +7,7 @@ import { Alert, AlertDescription } from "@assemble/ui/alert";
 import { DisplayPreferencesMenu } from "@assemble/ui/display-preferences";
 import { Item, ItemContent, ItemTitle } from "@assemble/ui/item";
 import { ArrowRight, Cloud, File, Monitor } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
@@ -33,15 +33,26 @@ export interface SendPanelProps {
 /** 全部发完之后，让结果停留这么久再收起面板。 */
 const LINGER_MS = 1500;
 
+interface Round {
+  source: Bridge;
+  scope: string | null;
+  draftId: string | null;
+  sent: string[] | null;
+  problem: string | null;
+  pending: boolean;
+}
+
+function emptyRound(
+  source: Bridge,
+  scope: string | null,
+  draftId: string | null,
+): Round {
+  return { source, scope, draftId, sent: null, problem: null, pending: false };
+}
+
 export function SendPanel({ bridge: source = bridge }: SendPanelProps) {
   useDesktopTranslation();
   const { snapshot, loadError } = useSnapshot(source);
-  // 发起之后盯着的那几条传输。
-  const [sent, setSent] = useState<string[] | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
-  const [closing, setClosing] = useState(false);
-
   // 逐个分支再判断一次"登录了没有"，类型才知道会话里有这台设备自己。
   const signedIn = snapshot?.session.phase === "signedIn";
   const thisDevice =
@@ -49,6 +60,28 @@ export function SendPanel({ bridge: source = bridge }: SendPanelProps) {
       ? snapshot.session.device.id
       : null;
   const draft = snapshot?.draft ?? null;
+  const scope =
+    signedIn && snapshot.session.phase === "signedIn"
+      ? `${snapshot.session.account.id}:${snapshot.session.device.id}`
+      : null;
+  const [round, setRound] = useState(() =>
+    emptyRound(source, scope, draft?.id ?? null),
+  );
+  const operation = useRef(0);
+  const latest = useRef({ source, scope, draftId: draft?.id ?? null });
+  latest.current = { source, scope, draftId: draft?.id ?? null };
+  const current =
+    round.source === source &&
+    round.scope === scope &&
+    (draft === null || draft.id === round.draftId);
+  // 新草稿先在本次渲染接管界面，不能等 effect 才隐藏旧批次或取消自动收起。
+  const visible = current
+    ? round
+    : emptyRound(source, scope, draft?.id ?? null);
+  const { sent, pending, problem } = visible;
+  useEffect(() => {
+    if (!current) setRound(emptyRound(source, scope, draft?.id ?? null));
+  }, [current, source, scope, draft?.id]);
   const others = signedIn
     ? snapshot.devices.filter((device) => device.id !== thisDevice)
     : [];
@@ -65,6 +98,7 @@ export function SendPanel({ bridge: source = bridge }: SendPanelProps) {
     [sent, snapshot],
   );
   const outcome = verdict(mine);
+  const closing = sent !== null && outcome === "delivered";
   const panelTitle = sent
     ? outcome === "failed"
       ? uiText("someFilesWereNotSent")
@@ -76,42 +110,79 @@ export function SendPanel({ bridge: source = bridge }: SendPanelProps) {
 
   // 全部传完而且没有一个失败：停一会儿让用户看清，然后收起。
   useEffect(() => {
-    if (outcome !== "delivered") return;
-    setClosing(true);
-    const timer = setTimeout(() => void source.closeSendPanel(), LINGER_MS);
+    if (!sent || outcome !== "delivered") return;
+    const mine = operation.current;
+    const timer = setTimeout(() => {
+      const observed = latest.current;
+      if (
+        mine === operation.current &&
+        observed.source === source &&
+        observed.scope === scope &&
+        observed.draftId === null
+      ) {
+        void source.closeSendPanel(true);
+      }
+    }, LINGER_MS);
     return () => clearTimeout(timer);
-  }, [outcome, source]);
+  }, [outcome, source, scope, sent]);
+
+  function stillCurrent(mine: number, context: Round): boolean {
+    const observed = latest.current;
+    return (
+      mine === operation.current &&
+      observed.source === context.source &&
+      observed.scope === context.scope &&
+      (observed.draftId === null || observed.draftId === context.draftId)
+    );
+  }
 
   // 云盘不是一个设备：在面板里它排在设备名单的最前面，永远可以选。
   async function sendTo(destination: string | "drive") {
-    setPending(true);
-    setProblem(null);
+    if (
+      !draft ||
+      !scope ||
+      latest.current.source !== source ||
+      latest.current.scope !== scope ||
+      latest.current.draftId !== draft.id
+    )
+      return;
+    const mine = ++operation.current;
+    const context = emptyRound(source, scope, draft.id);
+    setRound({ ...context, pending: true });
     try {
-      setSent(
+      const ids =
         destination === "drive"
-          ? await source.sendToDrive()
-          : await source.sendToDevice(destination),
-      );
+          ? await source.sendToDrive(draft.id)
+          : await source.sendToDevice(destination, draft.id);
+      if (stillCurrent(mine, context)) setRound({ ...context, sent: ids });
     } catch (error: unknown) {
-      setProblem(toBridgeError(error).code);
-    } finally {
-      setPending(false);
+      if (stillCurrent(mine, context)) {
+        setRound({ ...context, problem: toBridgeError(error).code });
+      }
     }
   }
 
   async function retryFailed() {
-    setPending(true);
-    setProblem(null);
+    const attempt = ++operation.current;
+    const context = visible;
+    setRound({ ...context, pending: true, problem: null });
     try {
       for (const transfer of mine) {
+        if (!stillCurrent(attempt, context)) return;
         if (transfer.phase === "failed" && transfer.retryable) {
           await source.retryTransfer(transfer.id);
         }
       }
+      if (stillCurrent(attempt, context))
+        setRound({ ...context, pending: false, problem: null });
     } catch (error: unknown) {
-      setProblem(toBridgeError(error).code);
-    } finally {
-      setPending(false);
+      if (stillCurrent(attempt, context)) {
+        setRound({
+          ...context,
+          pending: false,
+          problem: toBridgeError(error).code,
+        });
+      }
     }
   }
 
@@ -176,8 +247,14 @@ export function SendPanel({ bridge: source = bridge }: SendPanelProps) {
             className="flex flex-col gap-3"
             aria-label={uiText("selectedFiles")}
           >
-            {draft.files.map((file) => (
-              <li key={file.name} className="flex items-start gap-3 py-1">
+            {draft.files.map((file, index) => (
+              <li
+                key={`${draft.id}:${
+                  // biome-ignore lint/suspicious/noArrayIndexKey: 每个草稿版本的顺序固定，同名同大小的文件仍可各自显示。
+                  index
+                }`}
+                className="flex items-start gap-3 py-1"
+              >
                 <File
                   aria-hidden
                   className="mt-0.5 size-5 shrink-0 text-muted-foreground"
@@ -258,7 +335,13 @@ export function SendPanel({ bridge: source = bridge }: SendPanelProps) {
                 key={transfer.id}
                 transfer={transfer}
                 source={source}
-                onError={setProblem}
+                onError={(code) =>
+                  setRound((current) =>
+                    current === visible
+                      ? { ...current, problem: code }
+                      : current,
+                  )
+                }
               />
             ))}
           </ul>

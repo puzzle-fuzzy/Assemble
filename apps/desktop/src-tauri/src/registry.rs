@@ -15,6 +15,7 @@
 //!
 //! 文件在本机的位置只记在这里；交给界面的 [`TransferView`] 里没有它。
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -1306,6 +1307,40 @@ impl Registry {
         };
         self.draft = Some(draft);
         view
+    }
+
+    /// 系统可能逐个转交同一次选择的文件，按原始路径合并，先到的保留在前。
+    /// 路径只在 Rust 内比较，不按文件名去重，也不把原始路径交给界面。
+    pub fn append_draft(&mut self, files: Vec<OutgoingFile>) -> Option<DraftView> {
+        let mut seen: HashSet<PathBuf> = self
+            .draft
+            .iter()
+            .flat_map(|draft| &draft.files)
+            .map(|file| file.path.clone())
+            .collect();
+        let added: Vec<_> = files
+            .into_iter()
+            .filter(|file| seen.insert(file.path.clone()))
+            .collect();
+        if added.is_empty() {
+            return self.draft_view();
+        }
+        let mut files = self.draft.take().map_or_else(Vec::new, |draft| draft.files);
+        files.extend(added);
+        // 名单增加后更新标识，让仍在确认旧名单的界面明确重读。
+        Some(self.set_draft(files))
+    }
+
+    pub fn draft_id(&self) -> Option<&str> {
+        self.draft.as_ref().map(|draft| draft.id.as_str())
+    }
+
+    /// 恢复账户历史会替换整张记录表，但进程里的旧界面仍可能确认先前的草稿。
+    pub fn preserve_draft_sequence<T>(&mut self, restore: impl FnOnce(&mut Self) -> T) -> T {
+        let next = self.next_draft;
+        let result = restore(self);
+        self.next_draft = self.next_draft.max(next);
+        result
     }
 
     /// 发送面板关掉了：挑好的文件不再留着。

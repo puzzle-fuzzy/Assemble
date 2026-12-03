@@ -392,6 +392,54 @@ fn a_draft_shows_names_and_sizes_but_never_a_location() {
 }
 
 #[test]
+fn appending_a_draft_deduplicates_paths_and_invalidates_only_changed_lists() {
+    let mut registry = Registry::default();
+    assert!(registry.append_draft(Vec::new()).is_none());
+    let first = file("first.txt", 10, &"a".repeat(64));
+    let mut same_name_elsewhere = first.clone();
+    same_name_elsewhere.path = PathBuf::from("/another/directory/first.txt");
+    let second = file("second.txt", 20, &"b".repeat(64));
+
+    let initial = registry
+        .append_draft(vec![first.clone(), first.clone()])
+        .unwrap();
+    assert_eq!(initial.files.len(), 1);
+    let unchanged = registry.append_draft(vec![first.clone()]).unwrap();
+    assert_eq!(unchanged.id, initial.id);
+    let merged = registry
+        .append_draft(vec![
+            second.clone(),
+            first.clone(),
+            same_name_elsewhere.clone(),
+            second.clone(),
+        ])
+        .unwrap();
+    assert_ne!(merged.id, initial.id);
+    assert_eq!(
+        registry.draft.as_ref().unwrap().files,
+        vec![first.clone(), second.clone(), same_name_elsewhere.clone()]
+    );
+    assert_eq!(merged.files[0].name, merged.files[2].name);
+    assert_eq!(registry.append_draft(Vec::new()).unwrap().id, merged.id);
+    let ids = registry.queue_draft(Destination::Drive);
+    let queued_files: Vec<_> = ids
+        .iter()
+        .map(|id| {
+            registry
+                .transfers
+                .iter()
+                .find(|record| record.id() == id)
+                .unwrap()
+                .outgoing()
+                .unwrap()
+                .file
+                .clone()
+        })
+        .collect();
+    assert_eq!(queued_files, vec![first, second, same_name_elsewhere]);
+}
+
+#[test]
 fn queuing_a_draft_turns_each_file_into_a_record_and_consumes_the_draft() {
     let mut registry = Registry::default();
     let (first, second) = queued(&mut registry);

@@ -121,11 +121,11 @@ export interface Bridge {
   /** 挑要发送的文件，然后打开发送面板。位置由系统选择器直接交给 Rust，不经过界面。 */
   startSend(): Promise<Snapshot>;
   /** 把挑好的文件发给一台设备。返回每一条传输的标识，面板据此盯着进度。 */
-  sendToDevice(deviceId: string): Promise<string[]>;
+  sendToDevice(deviceId: string, draftId: string): Promise<string[]>;
   /** 把挑好的文件存进云盘。返回每一条传输的标识。 */
-  sendToDrive(): Promise<string[]>;
+  sendToDrive(draftId: string): Promise<string[]>;
   /** 关掉发送面板。挑好却没发的文件不再留着。 */
-  closeSendPanel(): Promise<void>;
+  closeSendPanel(ifIdle?: boolean): Promise<void>;
   /** 向服务端要一份最新的云盘名单。 */
   driveRefresh(): Promise<Snapshot>;
   /** 挑几个文件存进云盘。位置由系统选择器直接交给 Rust，不经过界面。 */
@@ -313,9 +313,10 @@ export const bridge: Bridge = {
   revealReceived: (transferId) =>
     invoke<void>("reveal_received", { transferId }),
   startSend: () => checked(() => invoke<unknown>("start_send")),
-  sendToDevice: (deviceId) =>
-    ids(() => invoke<unknown>("send_to_device", { deviceId })),
-  sendToDrive: () => ids(() => invoke<unknown>("send_to_drive")),
+  sendToDevice: (deviceId, draftId) =>
+    ids(() => invoke<unknown>("send_to_device", { deviceId, draftId })),
+  sendToDrive: (draftId) =>
+    ids(() => invoke<unknown>("send_to_drive", { draftId })),
   driveRefresh: () => checked(() => invoke<unknown>("drive_refresh")),
   driveUpload: () => checked(() => invoke<unknown>("drive_upload")),
   driveDownload: (fileId) =>
@@ -372,7 +373,8 @@ export const bridge: Bridge = {
     checked(() => invoke<unknown>("drive_rename", { fileId, name })),
   driveDelete: (fileId) =>
     checked(() => invoke<unknown>("drive_delete", { fileId })),
-  closeSendPanel: () => invoke<void>("close_send_panel"),
+  closeSendPanel: (ifIdle) =>
+    invoke<void>("close_send_panel", ifIdle === undefined ? {} : { ifIdle }),
   openMain: () => invoke<void>("open_main"),
   openPublicMedia: () => invoke<void>("open_public_media"),
   openRecordLocation: (resource, id, label) =>

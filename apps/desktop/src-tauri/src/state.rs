@@ -156,6 +156,13 @@ pub enum SessionView {
     },
 }
 
+/// 确认发送时必须仍是用户看到的那份名单，不能消费后台刚追加的新草稿。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DraftQueueError {
+    Missing,
+    Changed,
+}
+
 impl SessionView {
     /// 这台设备自己的标识；没登录时为 `None`。
     pub fn device_id(&self) -> Option<&str> {
@@ -579,6 +586,7 @@ pub struct AppState<R: tauri::Runtime = tauri::Wry> {
     stored_session_key: SecretKey,
     view: Mutex<View>,
     snapshot_order: snapshot_order::Publisher,
+    pub(crate) send_window_lock: tokio::sync::Mutex<()>,
     /// 正在进行的登录尝试；没有时为 `None`。
     sign_in: Mutex<Option<SignIn>>,
     /// 当前这一次登录的后台任务。退出登录或重新登录时取消，换上新的。
@@ -634,6 +642,7 @@ impl<R: tauri::Runtime> AppState<R> {
             ),
             view,
             snapshot_order: snapshot_order::Publisher::default(),
+            send_window_lock: tokio::sync::Mutex::new(()),
             sign_in: Mutex::new(None),
             session_cancel: Mutex::new(CancellationToken::new()),
             session_epoch,
@@ -752,7 +761,11 @@ impl<R: tauri::Runtime> AppState<R> {
         let mut recovery = self.recovery.lock().unwrap_or_else(PoisonError::into_inner);
         let ((), changed) = revise(&self.view, |view| {
             if let SessionView::SignedIn { account, device } = &session {
-                if history.restore(&account.id, &mut view.registry).is_err() {
+                if view
+                    .registry
+                    .preserve_draft_sequence(|registry| history.restore(&account.id, registry))
+                    .is_err()
+                {
                     tracing::warn!("the transfer history could not be restored");
                 }
                 if recovery
@@ -1049,6 +1062,11 @@ impl<R: tauri::Runtime> AppState<R> {
 
     /// 改动传输记录表；有变化才推送给界面。返回改动函数的结果。
     fn registry<T>(&self, change: impl FnOnce(&mut Registry) -> T) -> T {
+        self.registry_view(|view| change(&mut view.registry))
+    }
+
+    /// 会话归属、草稿版本与传输变更共用同一视图锁；持久化保持既有锁顺序。
+    fn registry_view<T>(&self, change: impl FnOnce(&mut View) -> T) -> T {
         let mut history = self
             .transfer_history
             .lock()
@@ -1056,7 +1074,7 @@ impl<R: tauri::Runtime> AppState<R> {
         let mut recovery = self.recovery.lock().unwrap_or_else(PoisonError::into_inner);
         let (result, changed) = revise(&self.view, |view| {
             let before = view.registry.clone();
-            let result = change(&mut view.registry);
+            let result = change(view);
             view.registry.refresh_metrics(Instant::now());
             if recovery.active() && recovery.persist(&view.registry).is_err() {
                 view.registry = before;
@@ -1559,16 +1577,56 @@ impl<R: tauri::Runtime> AppState<R> {
         self.registry(|registry| registry.set_draft(files));
     }
 
+    /// 文件读取可能跨过退出或换账户：核对与追加在同一锁内完成。
+    pub fn append_draft_for(&self, device_id: &str, files: Vec<OutgoingFile>) -> bool {
+        self.registry_view(|view| {
+            if view.session.device_id() != Some(device_id) {
+                return false;
+            }
+            view.registry.append_draft(files);
+            true
+        })
+    }
+
+    pub fn has_draft(&self) -> bool {
+        self.view
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .registry
+            .draft_id()
+            .is_some()
+    }
+
     /// 发送面板关掉了：挑好的文件不再留着。
     pub fn drop_draft(&self) {
         self.registry(Registry::drop_draft);
     }
 
     /// 把草稿里的文件发往某处：一台设备，或者云盘。返回每一条记录的标识。
+    #[cfg(test)]
     pub fn queue_draft(&self, destination: Destination) -> Vec<String> {
         let ids = self.registry(|registry| registry.queue_draft(destination));
         self.transfers_changed.notify_one();
         ids
+    }
+
+    /// 比较用户确认的标识与消费草稿不能分开加锁，追加新文件会使旧确认失效。
+    pub fn queue_visible_draft(
+        &self,
+        destination: Destination,
+        draft_id: &str,
+    ) -> Result<Vec<String>, DraftQueueError> {
+        let result = self.registry_view(|view| {
+            let current = view.registry.draft_id().ok_or(DraftQueueError::Missing)?;
+            if current != draft_id {
+                return Err(DraftQueueError::Changed);
+            }
+            Ok(view.registry.queue_draft(destination))
+        });
+        if result.is_ok() {
+            self.transfers_changed.notify_one();
+        }
+        result
     }
 
     /// 排队去云盘里取一个文件回来。
@@ -1736,6 +1794,84 @@ mod tests {
             platform: "macos".into(),
             online,
         }
+    }
+
+    #[test]
+    fn draft_appends_require_the_owner_and_queuing_requires_the_visible_version() {
+        struct Quiet;
+        impl Notifier for Quiet {
+            fn received(&self, _: i32, _: &str, _: &str, _: bool) {}
+            fn reminder(&self, _: i32, _: &str, _: &str) {}
+        }
+        let app = tauri::test::mock_app();
+        let state = AppState::new(
+            app.handle().clone(),
+            Client::new(ServerOrigin::development()).unwrap(),
+            None,
+            Settings::default(),
+            std::env::temp_dir().join("assemble-draft-test-downloads"),
+            Arc::new(Quiet),
+        );
+        app.manage(state);
+        let state = app.state::<AppState<tauri::test::MockRuntime>>();
+        let signed_in = |id: &str| SessionView::SignedIn {
+            account: AccountView {
+                id: "draft-test-account".into(),
+                username: "draft-test".into(),
+                display_name: "Draft test".into(),
+                email: None,
+                avatar_url: None,
+            },
+            device: device(id, "Draft test", true),
+        };
+        let file = |name: &str| OutgoingFile {
+            path: std::env::temp_dir().join(name),
+            size: 1,
+            sha256: "a".repeat(64),
+        };
+        assert!(!state.append_draft_for("first-device", vec![file("first.txt")]));
+        assert!(!state.has_draft());
+        state.set_session(signed_in("first-device"));
+        assert!(state.append_draft_for("first-device", vec![file("first.txt")]));
+        let first_id = state.snapshot().draft.unwrap().id;
+        assert!(state.append_draft_for("first-device", vec![file("second.txt")]));
+        let merged = state.snapshot().draft.unwrap();
+        assert_ne!(merged.id, first_id);
+        assert_eq!(merged.files.len(), 2);
+        assert_eq!(
+            state.queue_visible_draft(Destination::Drive, &first_id),
+            Err(DraftQueueError::Changed)
+        );
+        assert_eq!(state.snapshot().transfers, Vec::<TransferView>::new());
+        assert!(state.append_draft_for("first-device", vec![file("second.txt")]));
+        assert_eq!(state.snapshot().draft.unwrap().id, merged.id);
+        assert_eq!(
+            state
+                .queue_visible_draft(Destination::Drive, &merged.id)
+                .unwrap()
+                .len(),
+            2
+        );
+        assert!(!state.has_draft());
+        assert_eq!(
+            state.queue_visible_draft(Destination::Drive, &merged.id),
+            Err(DraftQueueError::Missing)
+        );
+        state.set_session(signed_in("other-device"));
+        assert!(!state.append_draft_for("first-device", vec![file("late.txt")]));
+        assert!(!state.has_draft());
+        let mut next_account = signed_in("next-account-device");
+        if let SessionView::SignedIn { account, .. } = &mut next_account {
+            account.id = "next-draft-test-account".into();
+        }
+        state.set_session(next_account);
+        assert!(state.append_draft_for("next-account-device", vec![file("new-account.txt")]));
+        assert_ne!(state.snapshot().draft.unwrap().id, first_id);
+        assert_eq!(
+            state.queue_visible_draft(Destination::Drive, &first_id),
+            Err(DraftQueueError::Changed)
+        );
+        assert!(state.has_draft());
     }
 
     #[test]

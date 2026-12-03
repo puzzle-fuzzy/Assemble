@@ -72,14 +72,19 @@ pub fn run() -> Result<(), StartupError> {
     // 由登录项启动时附带 `--background`：不弹窗口，只在托盘里运行。
     let background = std::env::args().skip(1).any(|arg| arg == BACKGROUND_ARG);
     // 由右键菜单"用 Assemble 发送"启动时带着文件：等会话核对完再打开发送面板。
-    let handed_over = launch::files_at_startup(std::env::args_os());
+    let (send_requests, pending_sends) = tokio::sync::mpsc::unbounded_channel();
+    if let Some(files) = launch::files_at_startup(std::env::args_os())
+        && !files.is_empty()
+    {
+        let _ = send_requests.send(files);
+    }
 
     drive_preview::register(tauri::Builder::default())
         // 单实例守卫必须最先注册：应用已经在运行时，第二个实例把参数转交给它，然后自己退出。
         // 带着文件来的（右键菜单）就打开发送面板；否则把窗口叫到前面。
         .plugin(tauri_plugin_single_instance::init(
-            |app, arguments, current_dir| {
-                launch::forwarded(app, &arguments, &current_dir);
+            move |app, arguments, current_dir| {
+                launch::forwarded(app, &send_requests, &arguments, &current_dir);
             },
         ))
         .plugin(tauri_plugin_autostart::init(
@@ -94,7 +99,7 @@ pub fn run() -> Result<(), StartupError> {
         // 自动更新也一样只从 Rust 这边用：界面读状态、调两条具名命令，拿不到更新插件。
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(handlers())
-        .setup(move |app| start(app, client, background, handed_over, sink))
+        .setup(move |app| start(app, client, background, pending_sends, sink))
         .on_window_event(|window, event| {
             // 把文件拖进主窗口：交给发送面板。位置由系统直接交给 Rust，不经过界面。
             if window.label() == MAIN_WINDOW
@@ -283,7 +288,7 @@ fn start(
     app: &mut tauri::App,
     client: Client,
     background: bool,
-    handed_over: Option<Vec<std::path::PathBuf>>,
+    pending_sends: tokio::sync::mpsc::UnboundedReceiver<Vec<std::path::PathBuf>>,
     sink: Sink,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let handle = app.handle().clone();
@@ -385,13 +390,7 @@ fn start(
     let restore = handle.clone();
     tauri::async_runtime::spawn(async move {
         session::restore(&restore.state::<AppState>()).await;
-        // 由右键菜单带着文件启动的：现在才知道登录了没有，可以打开发送面板了。
-        if let Some(files) = handed_over
-            && let Err(error) = send_panel::start_with(&restore, files).await
-        {
-            send_panel::report(&restore, &error);
-            state::show_main(&restore);
-        }
+        launch::receive(&restore, pending_sends).await;
     });
     Ok(())
 }

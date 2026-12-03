@@ -124,27 +124,59 @@ pub async fn start<R: Runtime>(app: &AppHandle<R>) -> Result<(), StartError> {
     if files.is_empty() {
         return Ok(());
     }
-    app.state::<AppState>().set_draft(files);
+    let state = app.state::<AppState>();
+    let _panel = state.send_window_lock.lock().await;
+    state.set_draft(files);
     open(app).map_err(StartError::Window)
 }
 
-/// 文件已经交到应用手里（右键菜单、拖放）：不挑了，直接打开发送面板。
+#[derive(Clone, Copy)]
+enum DraftUpdate {
+    Replace,
+    Append,
+}
+
+/// 主窗口一次交给应用一组路径，沿用重新选择文件的行为。
 pub async fn start_with<R: Runtime>(
     app: &AppHandle<R>,
     paths: Vec<PathBuf>,
+) -> Result<(), StartError> {
+    start_handed_over(app, paths, DraftUpdate::Replace).await
+}
+
+/// 资源管理器逐文件启动时，晚到的路径仍属于同一个待确认的发送面板。
+pub async fn start_from_launch<R: Runtime>(
+    app: &AppHandle<R>,
+    paths: Vec<PathBuf>,
+) -> Result<(), StartError> {
+    start_handed_over(app, paths, DraftUpdate::Append).await
+}
+
+async fn start_handed_over<R: Runtime>(
+    app: &AppHandle<R>,
+    paths: Vec<PathBuf>,
+    update: DraftUpdate,
 ) -> Result<(), StartError> {
     if paths.is_empty() {
         return Ok(());
     }
     // 没登录时发不了：把主窗口叫到前面，请用户先登录。
     let state = app.state::<AppState>();
-    if state.device_id().is_none() {
+    let Some(device_id) = state.device_id() else {
         state.set_notice(Some(Notice::info("请先登录，再发送文件。")));
         show_main(app);
         return Ok(());
-    }
+    };
     let files = open_files(app, paths).await?;
-    app.state::<AppState>().set_draft(files);
+    let _panel = state.send_window_lock.lock().await;
+    match update {
+        DraftUpdate::Replace => state.set_draft(files),
+        DraftUpdate::Append => {
+            if !state.append_draft_for(&device_id, files) {
+                return Ok(());
+            }
+        }
+    }
     open(app).map_err(StartError::Window)
 }
 
@@ -164,7 +196,7 @@ fn file_name(path: &std::path::Path) -> String {
 }
 
 /// 打开（或叫到前面）发送面板。先以隐藏状态创建，加载好再显示。
-pub fn open<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+fn open<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     if app.get_webview_window(SEND_WINDOW).is_none() {
         WebviewWindowBuilder::new(
             app,
@@ -188,10 +220,21 @@ pub fn open<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     Ok(())
 }
 
-/// 关掉发送面板。挑好却没发的文件不再留着。
-pub fn close<R: Runtime>(app: &AppHandle<R>) {
-    app.state::<AppState>().drop_draft();
-    if let Some(window) = app.get_webview_window(SEND_WINDOW) {
+/// 用户关闭时丢弃草稿。发送完成后的自动收起只隐藏已空的窗口，避免清掉晚到的文件。
+pub async fn close<R: Runtime>(app: &AppHandle<R>, if_idle: bool) {
+    let state = app.state::<AppState>();
+    let _panel = state.send_window_lock.lock().await;
+    let window = app.get_webview_window(SEND_WINDOW);
+    if if_idle {
+        if !state.has_draft()
+            && let Some(window) = window
+        {
+            let _ = window.hide();
+        }
+        return;
+    }
+    state.drop_draft();
+    if let Some(window) = window {
         let _ = window.close();
     }
 }

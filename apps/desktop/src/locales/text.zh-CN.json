@@ -166,6 +166,7 @@
     "PANEL_UNAVAILABLE": "发送面板没能打开，请重试。",
     "DEVICE_OFFLINE": "那台设备刚刚下线了，没法发送。",
     "NO_DRAFT": "没有待发送的文件，请重新选择。",
+    "DRAFT_CHANGED": "待发送的文件已更新，请核对列表后重新选择发送目标。",
     "NOT_RETRYABLE": "这一次没法重发，请重新选择文件。",
     "ONLY_FOLDERS": "只能发送文件，不能发送文件夹。",
     "QUOTA_EXCEEDED": "服务器实际磁盘空间不足，请清理空间后重试。",

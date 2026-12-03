@@ -549,9 +549,9 @@ describe("桥接", () => {
     await bridge.startSend();
     // 发起发送的命令交回的是一组标识，不是状态。
     respondWith = ["transfer-1"];
-    await bridge.sendToDevice("device-2");
+    await bridge.sendToDevice("device-2", "draft-1");
     respondWith = ["transfer-1"];
-    await bridge.sendToDrive();
+    await bridge.sendToDrive("draft-1");
     respondWith = STATE;
     await bridge.driveRefresh();
     await bridge.driveUpload();
@@ -560,6 +560,7 @@ describe("桥接", () => {
     await bridge.downloadSetAssistantAllowed(false);
     await bridge.driveDelete("file-1");
     await bridge.closeSendPanel();
+    await bridge.closeSendPanel(true);
     await bridge.openMain();
     await bridge.openPublicMedia();
     await bridge.cancelTransfer("transfer-1");
@@ -618,8 +619,11 @@ describe("桥接", () => {
       { command: "reset_receive_folder", args: {} },
       { command: "reveal_received", args: { transferId: "transfer-1" } },
       { command: "start_send", args: {} },
-      { command: "send_to_device", args: { deviceId: "device-2" } },
-      { command: "send_to_drive", args: {} },
+      {
+        command: "send_to_device",
+        args: { deviceId: "device-2", draftId: "draft-1" },
+      },
+      { command: "send_to_drive", args: { draftId: "draft-1" } },
       { command: "drive_refresh", args: {} },
       { command: "drive_upload", args: {} },
       { command: "drive_download", args: { fileId: "file-1" } },
@@ -630,6 +634,7 @@ describe("桥接", () => {
       { command: "download_set_assistant_allowed", args: { enabled: false } },
       { command: "drive_delete", args: { fileId: "file-1" } },
       { command: "close_send_panel", args: {} },
+      { command: "close_send_panel", args: { ifIdle: true } },
       { command: "open_main", args: {} },
       { command: "open_public_media", args: {} },
       { command: "cancel_transfer", args: { transferId: "transfer-1" } },
@@ -798,15 +803,15 @@ describe("桥接", () => {
   test("标识列表形状不对时在交界处被拦下", async () => {
     respondWith = { id: "transfer-1" };
     const failure = await bridge
-      .sendToDevice("device-2")
+      .sendToDevice("device-2", "draft-1")
       .catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(BridgeError);
     expect((failure as BridgeErrorType).code).toBe("INVALID_STATE");
 
     respondWith = ["transfer-1", 7];
-    await expect(bridge.sendToDevice("device-2")).rejects.toBeInstanceOf(
-      BridgeError,
-    );
+    await expect(
+      bridge.sendToDevice("device-2", "draft-1"),
+    ).rejects.toBeInstanceOf(BridgeError);
   });
 
   test("Rust 的拒绝被收敛成带稳定错误码的错误", () => {

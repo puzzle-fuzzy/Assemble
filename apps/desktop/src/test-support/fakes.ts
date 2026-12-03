@@ -327,6 +327,8 @@ export class FakeBridge implements Bridge {
   pending = false;
   /** `sendToDevice` 交回的传输标识：面板拿它盯进度。 */
   sentAs: string[] = [];
+  lastSendDraftId: string | null = null;
+  closeSendOnlyIfIdle: boolean | undefined;
   /** 最近一次新建或整份替换日程、提醒时交出去的内容。 */
   lastSubmitted: ScheduleContent | ReminderContent | null = null;
   private listeners = new Set<(snapshot: Snapshot) => void>();
@@ -448,14 +450,16 @@ export class FakeBridge implements Bridge {
     return this.answer("startSend", this.current);
   }
 
-  sendToDevice(deviceId: string) {
+  sendToDevice(deviceId: string, draftId: string) {
     this.calls.push(`sendToDevice:${deviceId}`);
+    this.lastSendDraftId = draftId;
     if (this.failWith) throw this.failWith;
     return Promise.resolve(this.sentAs);
   }
 
-  sendToDrive() {
+  sendToDrive(draftId: string) {
     this.calls.push("sendToDrive");
+    this.lastSendDraftId = draftId;
     if (this.failWith) throw this.failWith;
     return Promise.resolve(this.sentAs);
   }
@@ -496,7 +500,8 @@ export class FakeBridge implements Bridge {
     return this.answer(`driveRename:${fileId}:${name}`, this.current);
   }
 
-  closeSendPanel() {
+  closeSendPanel(ifIdle?: boolean) {
+    this.closeSendOnlyIfIdle = ifIdle;
     return this.answer("closeSendPanel", undefined);
   }
 

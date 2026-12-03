@@ -681,7 +681,11 @@ fn start_failed(error: &crate::send_panel::StartError) -> CommandError {
 
 /// 把挑好的文件发给一台设备。返回每一条传输的标识，面板据此盯着进度。
 #[tauri::command]
-pub fn send_to_device(app: AppHandle, device_id: String) -> Result<Vec<String>, CommandError> {
+pub fn send_to_device(
+    app: AppHandle,
+    device_id: String,
+    draft_id: String,
+) -> Result<Vec<String>, CommandError> {
     let state = app.state::<AppState>();
     if state.device_id().as_deref() == Some(device_id.as_str()) {
         return Err(CommandError::local(
@@ -702,28 +706,30 @@ pub fn send_to_device(app: AppHandle, device_id: String) -> Result<Vec<String>, 
             "the target device is offline",
         ));
     }
-    let ids = state.queue_draft(Destination::Device(device));
-    if ids.is_empty() {
-        return Err(CommandError::local(
-            "NO_DRAFT",
-            "there are no files waiting to be sent",
-        ));
-    }
-    Ok(ids)
+    state
+        .queue_visible_draft(Destination::Device(device), &draft_id)
+        .map_err(draft_problem)
 }
 
 /// 把挑好的文件存进云盘。返回每一条传输的标识。
 #[tauri::command]
-pub fn send_to_drive(app: AppHandle) -> Result<Vec<String>, CommandError> {
+pub fn send_to_drive(app: AppHandle, draft_id: String) -> Result<Vec<String>, CommandError> {
     let state = app.state::<AppState>();
-    let ids = state.queue_draft(Destination::Drive);
-    if ids.is_empty() {
-        return Err(CommandError::local(
-            "NO_DRAFT",
-            "there are no files waiting to be sent",
-        ));
+    state
+        .queue_visible_draft(Destination::Drive, &draft_id)
+        .map_err(draft_problem)
+}
+
+fn draft_problem(error: crate::state::DraftQueueError) -> CommandError {
+    match error {
+        crate::state::DraftQueueError::Missing => {
+            CommandError::local("NO_DRAFT", "there are no files waiting to be sent")
+        }
+        crate::state::DraftQueueError::Changed => CommandError::local(
+            "DRAFT_CHANGED",
+            "the file selection changed; confirm the updated list before sending",
+        ),
     }
-    Ok(ids)
 }
 
 /// 向服务端要一份最新的云盘名单。
@@ -1210,10 +1216,10 @@ pub async fn drive_delete(
     Ok(state.snapshot())
 }
 
-/// 关掉发送面板。挑好却没发的文件不再留着。
+/// 用户关闭时放弃草稿。发送后的自动收起不能影响新草稿。
 #[tauri::command]
-pub fn close_send_panel(app: AppHandle) {
-    crate::send_panel::close(&app);
+pub async fn close_send_panel(app: AppHandle, if_idle: Option<bool>) {
+    crate::send_panel::close(&app, if_idle.unwrap_or(false)).await;
 }
 
 /// 把主窗口叫到前面。发送面板里"请先登录"时用。
