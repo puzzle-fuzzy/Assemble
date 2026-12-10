@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "主窗口只允许接收来自 Rust 的状态事件。其余一切经由具名命令，界面拿不到凭据，也不能访问窗口以外的能力。",
+  "description": "主窗口各平台通用的权限，只接收来自 Rust 的状态事件。macOS 自定义顶栏的窗口操作需另行声明。",
   "windows": ["main"],
   "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
 }

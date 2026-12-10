@@ -214,6 +214,12 @@ fn open<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let Some(window) = app.get_webview_window(SEND_WINDOW) else {
         return Ok(());
     };
+    // 发送面板需要和主窗口同层，才能在主窗口置顶时继续显示在它前面。
+    let pinned = app
+        .get_webview_window(MAIN_WINDOW)
+        .and_then(|main| main.is_always_on_top().ok())
+        .unwrap_or(false);
+    let _ = window.set_always_on_top(pinned);
     let _ = window.unminimize();
     let _ = window.show();
     let _ = window.set_focus();

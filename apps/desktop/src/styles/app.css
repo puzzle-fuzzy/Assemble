@@ -1,6 +1,53 @@
 @import "@assemble/ui/styles.css";
 @source "../../../../packages/media/src";
 
+@layer base {
+  :where(
+    button,
+    [role="button"],
+    [data-slot="button"],
+    input:is([type="button"], [type="submit"], [type="reset"], [type="image"])
+  ):not(
+    :disabled,
+    [aria-disabled="true"],
+    [data-disabled]:not([data-disabled="false"])
+  ) {
+    cursor: pointer;
+  }
+}
+
+/* 两种外观共用桌面蓝色，并按背景亮度搭配对应的前景色。 */
+body {
+  --primary: var(--color-blue-700);
+  --primary-foreground: var(--color-white);
+  --accent: var(--color-blue-50);
+  --accent-foreground: var(--color-blue-900);
+  --ring: var(--color-blue-600);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--accent-foreground);
+  --sidebar-ring: var(--ring);
+}
+
+.dark body {
+  --primary: var(--color-blue-300);
+  --primary-foreground: var(--color-blue-950);
+  --accent: var(--color-blue-950);
+  --accent-foreground: var(--color-blue-100);
+  --ring: var(--color-blue-400);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(.light):not(.dark) body {
+    --primary: var(--color-blue-300);
+    --primary-foreground: var(--color-blue-950);
+    --accent: var(--color-blue-950);
+    --accent-foreground: var(--color-blue-100);
+    --ring: var(--color-blue-400);
+  }
+}
+
 /* 原生全屏时只显示远端工作区；隐藏的导航退出全屏后自动恢复。 */
 body:has([data-remote-fullscreen]) [data-slot="sidebar"],
 body:has([data-remote-fullscreen]) main > header,

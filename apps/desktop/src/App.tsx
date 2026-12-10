@@ -54,6 +54,7 @@ import { Separator } from "@/components/ui/separator";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { Toaster } from "@/components/ui/sonner";
 import { Switch } from "@/components/ui/switch";
+import { WindowPinButton } from "@/components/window-pin-button";
 import { DownloadsPage } from "@/DownloadsPage";
 import { DrivePreviewAction } from "@/DrivePreview";
 import { DriveRenameAction } from "@/DriveRenameDialog";
@@ -121,6 +122,7 @@ import { DesktopSystemNotifications } from "@/SystemNotifications";
 export interface AppProps {
   /** 默认使用真实的桥接；测试时注入替身。 */
   bridge?: Bridge;
+  overlayTitlebar?: boolean;
   mediaBridge?: MediaBridge;
   memoBridge?: MemoBridge;
   remoteBridge?: RemoteBridge;
@@ -131,6 +133,7 @@ const LOGIN_TIMEOUT_MESSAGE = "等待浏览器登录超时，请重试。";
 
 export function App({
   bridge: source = bridge,
+  overlayTitlebar = false,
   mediaBridge: mediaSource = mediaBridge,
   memoBridge: memoSource = memoBridge,
   remoteBridge: remoteSource = remoteBridge,
@@ -298,13 +301,19 @@ export function App({
         <DesktopSidebar
           section={section}
           onNavigate={navigate}
+          overlayTitlebar={overlayTitlebar}
           session={snapshot?.session}
           pending={accountPending}
           onSignOut={() => void signOut()}
           onNavigateFocus={() => contentHeading.current?.focus()}
         />
         <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          <header className="flex h-12 shrink-0 items-center justify-between gap-2">
+          <header
+            className={cn(
+              "flex h-12 shrink-0 items-center justify-between gap-2",
+              overlayTitlebar && "pl-24 md:pl-0",
+            )}
+          >
             <div className="flex min-w-0 items-center gap-2 px-4">
               <DesktopMobileMenu
                 section={section}
@@ -341,6 +350,13 @@ export function App({
                 currentRef={contentHeading}
               />
             </div>
+            {overlayTitlebar && (
+              <div
+                aria-hidden="true"
+                className="min-w-12 flex-1 self-stretch select-none"
+                data-tauri-drag-region
+              />
+            )}
             <div className="flex min-w-0 shrink-0 items-center gap-2 px-4">
               <DesktopSystemNotifications
                 key={accountId ?? "local"}
@@ -369,6 +385,7 @@ export function App({
                 service={snapshot?.service}
                 signedIn={phase === "signedIn"}
               />
+              <WindowPinButton source={source} />
             </div>
           </header>
           <ScrollArea className="min-h-0 min-w-0 flex-1 [&>[data-slot=scroll-area-viewport]]:overscroll-y-contain">

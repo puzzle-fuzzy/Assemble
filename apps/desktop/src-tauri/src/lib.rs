@@ -170,6 +170,7 @@ fn stop(app: &tauri::AppHandle) {
 )]
 fn handlers() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
+        commands::main_window_always_on_top,
         commands::remote_request,
         commands::remote_approve,
         commands::remote_end,
@@ -420,15 +421,27 @@ fn choose_origin(configured: Option<&str>, debug: bool) -> Result<ServerOrigin, 
 
 fn open_main_window(app: &tauri::AppHandle, visible: bool) -> tauri::Result<()> {
     if app.get_webview_window(MAIN_WINDOW).is_none() {
-        WebviewWindowBuilder::new(app, MAIN_WINDOW, WebviewUrl::App("index.html".into()))
+        let page = if cfg!(target_os = "macos") {
+            "index.html?window=main-overlay"
+        } else {
+            "index.html"
+        };
+        let window = WebviewWindowBuilder::new(app, MAIN_WINDOW, WebviewUrl::App(page.into()))
             .title("Assemble")
-            .inner_size(960.0, 640.0)
+            .inner_size(1480.0, 920.0)
             .min_inner_size(720.0, 480.0)
+            .prevent_overflow()
             .center()
             .resizable(true)
             // 先以隐藏状态创建：后台启动时保持不出现，需要时再显示。
-            .visible(false)
-            .build()?;
+            .visible(false);
+        // 让 WebView 填满标题栏区域，由 macOS 继续绘制和处理三个窗口按钮。
+        #[cfg(target_os = "macos")]
+        let window = window
+            .title_bar_style(tauri::TitleBarStyle::Overlay)
+            .hidden_title(true)
+            .traffic_light_position(tauri::LogicalPosition::new(16.0, 26.0));
+        window.build()?;
     }
     if visible {
         state::show_main(app);

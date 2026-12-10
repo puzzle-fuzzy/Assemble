@@ -251,6 +251,15 @@ export function transfer(overrides: Partial<TransferView> = {}): TransferView {
 /** 记录调用、可注入失败的替身桥接。 */
 export class FakeBridge implements Bridge {
   private revision: bigint;
+  private pinned = false;
+
+  async mainWindowAlwaysOnTop(enabled?: boolean) {
+    if (enabled !== undefined) {
+      await this.answer(`mainWindowAlwaysOnTop:${enabled}`, undefined);
+      this.pinned = enabled;
+    }
+    return this.pinned;
+  }
   driveTrash: import("@assemble/ui/lib/drive-trash").TrashSource = {
     list: async () => {
       throw { code: "NOT_FOUND" };

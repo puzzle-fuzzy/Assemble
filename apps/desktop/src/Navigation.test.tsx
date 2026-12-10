@@ -1,6 +1,8 @@
 // 验证文字导航、账户中心与托盘入口，防止更换布局后丢失原有操作。
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act } from "react";
+import { App } from "@/App";
+import { BridgeError } from "@/lib/bridge";
 import {
   button,
   card,
@@ -8,6 +10,7 @@ import {
   click,
   field,
   fill,
+  render,
   settle,
   text,
 } from "@/test-support/dom";
@@ -28,11 +31,72 @@ beforeEach(() => document.body.replaceChildren());
 afterEach(cleanup);
 
 describe("主窗口导航", () => {
+  test("顶栏最右侧可以切换置顶，失败时保留原状态", async () => {
+    const source = new FakeBridge(snapshot({ phase: "signedOut" }));
+    const view = await render(<App overlayTitlebar bridge={source} />);
+    await settle();
+    const pin = button(view.host, "窗口置顶");
+    expect(pin?.parentElement?.lastElementChild).toBe(pin ?? null);
+    expect(pin?.closest("[data-tauri-drag-region]")).toBeNull();
+    expect(pin?.getAttribute("aria-pressed")).toBe("false");
+
+    await click(pin);
+    expect(pin?.getAttribute("aria-pressed")).toBe("true");
+    expect(pin?.title).toBe("取消置顶");
+    expect(pin?.dataset.variant).toBe("default");
+
+    source.failWith = new BridgeError("WINDOW_UNAVAILABLE", "fixture");
+    await click(pin);
+    expect(pin?.getAttribute("aria-pressed")).toBe("true");
+    expect(pin?.disabled).toBe(false);
+
+    source.failWith = null;
+    await click(pin);
+    expect(pin?.getAttribute("aria-pressed")).toBe("false");
+    expect(
+      source.calls.filter((call) => call.startsWith("mainWindowAlwaysOnTop:")),
+    ).toEqual([
+      "mainWindowAlwaysOnTop:true",
+      "mainWindowAlwaysOnTop:false",
+      "mainWindowAlwaysOnTop:false",
+    ]);
+  });
+
+  test("macOS 顶栏的拖动区域避开导航链接和通知", async () => {
+    const view = await render(
+      <App
+        overlayTitlebar
+        bridge={new FakeBridge(snapshot({ phase: "signedIn" }))}
+      />,
+    );
+    await settle();
+    const regions = view.host.querySelectorAll("[data-tauri-drag-region]");
+    expect(regions).toHaveLength(2);
+    expect(regions[0]?.nextElementSibling?.getAttribute("data-slot")).toBe(
+      "sidebar-content",
+    );
+    expect(regions[1]?.parentElement?.tagName).toBe("HEADER");
+    expect(
+      view.host.querySelector("header a")?.closest("[data-tauri-drag-region]"),
+    ).toBeNull();
+    expect(
+      view.host
+        .querySelector("header button")
+        ?.closest("[data-tauri-drag-region]"),
+    ).toBeNull();
+    await click(button(view.host, "云盘"));
+    expect(
+      view.host.querySelector('header [data-slot="breadcrumb-page"]')
+        ?.textContent,
+    ).toBe("云盘");
+  });
+
   test("默认显示传输，菜单展示文字与唯一选中项，点击后切换整页内容", async () => {
     const view = await renderApp(
       new FakeBridge(snapshot({ phase: "signedIn" })),
     );
     const current = () => view.host.querySelector('[aria-current="page"]');
+    expect(view.host.querySelector("[data-tauri-drag-region]")).toBeNull();
     expect(current()?.getAttribute("aria-label")).toBe("文件传输");
     expect(text(view.host)).not.toContain("季度报表.xlsx");
     expect(view.host.querySelector('[data-slot="popover-content"]')).toBeNull();

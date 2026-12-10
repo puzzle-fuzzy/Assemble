@@ -15,6 +15,33 @@ use crate::session;
 use crate::state::{AppState, LaunchState, launch_state};
 use crate::tray;
 
+#[tauri::command]
+pub fn main_window_always_on_top(
+    window: tauri::WebviewWindow,
+    enabled: Option<bool>,
+) -> Result<bool, CommandError> {
+    if window.label() != crate::state::MAIN_WINDOW {
+        return Err(CommandError::local(
+            "FORBIDDEN",
+            "pinning requires the main window",
+        ));
+    }
+    let unavailable =
+        |_| CommandError::local("WINDOW_UNAVAILABLE", "the window pin state is unavailable");
+    if let Some(enabled) = enabled {
+        window.set_always_on_top(enabled).map_err(unavailable)?;
+    }
+    let pinned = window.is_always_on_top().map_err(unavailable)?;
+    if enabled.is_some()
+        && let Some(panel) = window
+            .app_handle()
+            .get_webview_window(crate::send_panel::SEND_WINDOW)
+    {
+        let _ = panel.set_always_on_top(pinned);
+    }
+    Ok(pinned)
+}
+
 fn remote_window(
     window: &tauri::WebviewWindow,
     state: &AppState,

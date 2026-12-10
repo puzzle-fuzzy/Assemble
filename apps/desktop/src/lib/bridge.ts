@@ -76,6 +76,7 @@ export class BridgeError extends Error {
 }
 
 export interface Bridge {
+  mainWindowAlwaysOnTop(enabled?: boolean): Promise<boolean>;
   driveTrash: TrashSource;
   driveTree: DriveTreeSource;
   systemNotificationsRefresh(): Promise<Snapshot>;
@@ -200,6 +201,14 @@ export interface Bridge {
 }
 
 export const bridge: Bridge = {
+  mainWindowAlwaysOnTop: (enabled) =>
+    run(async () => {
+      const value = await invoke<unknown>("main_window_always_on_top", {
+        enabled: enabled ?? null,
+      });
+      if (typeof value === "boolean") return value;
+      throw new BridgeError("INVALID_STATE", "the window pin state is invalid");
+    }),
   driveTrash: {
     list: (q, page, pageSize, signal) =>
       trashRead(

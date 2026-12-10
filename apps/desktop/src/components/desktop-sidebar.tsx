@@ -73,11 +73,13 @@ interface NavigationProps {
 export function DesktopSidebar({
   section,
   onNavigate,
+  overlayTitlebar = false,
   session,
   pending,
   onSignOut,
   onNavigateFocus,
 }: NavigationProps & {
+  overlayTitlebar?: boolean;
   session: SessionView | undefined;
   pending: boolean;
   onSignOut: () => void;
@@ -104,6 +106,13 @@ export function DesktopSidebar({
       aria-label={uiText("sidebar")}
       role="complementary"
     >
+      {overlayTitlebar && (
+        <div
+          aria-hidden="true"
+          className="h-12 shrink-0 select-none"
+          data-tauri-drag-region
+        />
+      )}
       <SidebarContent>
         <SidebarGroup>
           <SidebarGroupContent>

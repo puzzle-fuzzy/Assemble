@@ -87,6 +87,27 @@ const {
 const { messageFor } = await import("@/lib/messages");
 
 describe("桥接", () => {
+  test("窗口置顶只走具名命令且核验原生返回值", async () => {
+    calls.length = 0;
+    rejectWith = null;
+    respondWith = false;
+    expect(await bridge.mainWindowAlwaysOnTop()).toBe(false);
+    respondWith = true;
+    expect(await bridge.mainWindowAlwaysOnTop(true)).toBe(true);
+    respondWith = false;
+    expect(await bridge.mainWindowAlwaysOnTop(false)).toBe(false);
+    expect(calls).toEqual([
+      { command: "main_window_always_on_top", args: { enabled: null } },
+      { command: "main_window_always_on_top", args: { enabled: true } },
+      { command: "main_window_always_on_top", args: { enabled: false } },
+    ]);
+    respondWith = "false";
+    await expect(bridge.mainWindowAlwaysOnTop()).rejects.toMatchObject({
+      code: "INVALID_STATE",
+    });
+    respondWith = STATE;
+  });
+
   test("回收站具名命令核验响应，取消查询仅释放自己的现场，不暴露凭据或路径", async () => {
     const target = { kind: "folder" as const, id: "folder-1", version: 1 };
     const batch = {
