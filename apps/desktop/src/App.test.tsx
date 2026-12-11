@@ -370,10 +370,13 @@ describe("提示", () => {
     expect(source.calls).toEqual(["dismissNotice"]);
     await act(async () => source.push(snapshot({ notice: null })));
     await act(async () => source.push(snapshot({ notice: timeout })));
-    expect(
-      document.body.querySelectorAll('[data-sonner-toast][data-type="error"]'),
-    ).toHaveLength(1);
-    expect(text(document.body)).toContain(timeout.message);
+    await settle();
+    // 已关闭的节点会保留到退出动画结束，只核验仍然活动的新通知。
+    const active = document.body.querySelectorAll<HTMLElement>(
+      '[data-sonner-toast][data-type="error"]:not([data-removed="true"])',
+    );
+    expect(active).toHaveLength(1);
+    expect(text(active[0])).toContain(timeout.message);
   });
 
   test("登录超时的命令拒绝不叠加通用错误", async () => {
