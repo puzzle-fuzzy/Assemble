@@ -33,6 +33,7 @@ use crate::web::LoginThrottle;
 /// 所有请求处理器共享的状态。
 #[derive(Debug)]
 pub struct AppState {
+    pub web_downloads: assemble_download::web::Runtime,
     pub quick_transfer: assemble_quick_transfer::Rooms,
     /// 仅签署本进程内的日程查询游标；随机源不可用时拒绝查询，不降级成可篡改游标。
     pub agenda_cursor_key: crate::planner::agenda::CursorKey,
@@ -63,6 +64,9 @@ pub struct AppState {
 impl AppState {
     pub fn new(pool: SqlitePool, config: Config) -> Self {
         Self {
+            web_downloads: assemble_download::web::Runtime::new(
+                config.data_dir.join("web-downloads"),
+            ),
             quick_transfer: assemble_quick_transfer::Rooms::default(),
             agenda_cursor_key: crate::planner::agenda::CursorKey::default(),
             remote: crate::remote::RemoteSessions::default(),
@@ -93,6 +97,11 @@ fn drive_routes() -> Router<Shared> {
     crate::drive_tree::routes()
         .merge(crate::drive_trash::routes())
         .merge(crate::uploads::routes())
+}
+
+fn public_tools_routes(config: &Config) -> Router<Shared> {
+    crate::web_downloads::routes(&config.downloads_web_assets_dir)
+        .merge(crate::quick_transfer::routes(&config.quick_web_assets_dir))
 }
 
 /// 请求正文的大小上限：单文件上限。它是 u64 而这里是 usize，32 位平台上取饱和值。
@@ -170,9 +179,7 @@ pub fn router(state: Shared) -> Router {
         .merge(crate::magnets::routes())
         .merge(crate::planner::locations::routes())
         .merge(crate::remote::routes())
-        .merge(crate::quick_transfer::routes(
-            &state.config.quick_web_assets_dir,
-        ))
+        .merge(public_tools_routes(&state.config))
         // 桌面端自动更新：清单和更新包，谁都能读
         .merge(crate::updates::routes())
         .merge(crate::admin_assets::routes(&state.config.admin_assets_dir))
@@ -393,6 +400,7 @@ pub async fn serve_until(
         closing.sites.stop_uploads();
         // 事件流是永不主动结束的长连接。不先收掉它们，优雅退出会一直等下去。
         closing.hub.close();
+        closing.web_downloads.shutdown().await;
         closing.magnets.shutdown().await;
         closing.dht.shutdown().await;
         closing.media.shutdown(&closing.pool).await;
@@ -416,6 +424,7 @@ pub async fn serve_until(
     // HTTP 出错或宽限到期时，优雅退出 future 也可能被取消，仍显式回收采集任务。
     cleanup.sites.stop_uploads();
     cleanup.quick_transfer.clear();
+    cleanup.web_downloads.shutdown().await;
     cleanup.magnets.shutdown().await;
     cleanup.dht.shutdown().await;
     result

@@ -75,6 +75,7 @@ pub struct Config {
     pub media_web_assets_dir: PathBuf,
     pub releases_web_assets_dir: PathBuf,
     pub quick_web_assets_dir: PathBuf,
+    pub downloads_web_assets_dir: PathBuf,
     pub quick_stun_urls: Vec<String>,
     /// 只有说明了"哪个请求头可信"，服务端才按它区分请求的来源；见 [`crate::source`]。
     pub client_ip_header: Option<axum::http::HeaderName>,
@@ -224,6 +225,8 @@ impl Config {
             releases_web_assets_dir: get(RELEASES_WEB_ASSETS_DIR)
                 .filter(|value| !value.trim().is_empty())
                 .map_or_else(|| PathBuf::from("apps/releases-web/dist"), PathBuf::from),
+            downloads_web_assets_dir: get("ASSEMBLE_DOWNLOADS_WEB_ASSETS_DIR")
+                .map_or_else(|| PathBuf::from("apps/downloads-web/dist"), PathBuf::from),
             quick_web_assets_dir: get(QUICK_WEB_ASSETS_DIR)
                 .filter(|value| !value.trim().is_empty())
                 .map_or_else(
@@ -262,6 +265,7 @@ impl Config {
             media_web_assets_dir: PathBuf::from("apps/media-web/dist"),
             releases_web_assets_dir: PathBuf::from("apps/releases-web/dist"),
             quick_web_assets_dir: PathBuf::from("apps/quick-transfer-web/dist"),
+            downloads_web_assets_dir: PathBuf::from("apps/downloads-web/dist"),
             quick_stun_urls: vec!["stun:stun.cloudflare.com:3478".to_owned()],
             client_ip_header: None,
         }

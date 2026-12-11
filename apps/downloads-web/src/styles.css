@@ -1,0 +1,36 @@
+@import "@assemble/ui/styles.css";
+@source "./";
+html {
+  min-inline-size: 1024px;
+}
+.downloads-shell {
+  width: 100%;
+  max-width: 76rem;
+  margin-inline: auto;
+  padding-inline: clamp(1rem, 4vi, 2rem);
+}
+.downloads-header {
+  display: flex;
+  min-height: 4rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.downloads-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  margin: 2rem auto 4rem;
+}
+.downloads-panels {
+  display: grid;
+  grid-template-columns: 22rem minmax(0, 1fr);
+  align-items: start;
+  gap: 1.5rem;
+}
+.downloads-heading {
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.4;
+}

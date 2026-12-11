@@ -38,6 +38,8 @@
 !apps/releases-web/**
 !apps/quick-transfer-web/
 !apps/quick-transfer-web/**
+!apps/downloads-web/
+!apps/downloads-web/**
 **/node_modules
 **/dist
 **/data

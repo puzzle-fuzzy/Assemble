@@ -27,6 +27,7 @@ function variables(text: string) {
 // 仓库里每一对中英字典都在这里：名字、目录、中文文件、英文文件。
 // 浏览器插件商店用的 `_locales` 不在其中：那是给商店的说明，不是界面文案。
 const DICTIONARIES = [
+  ["匿名网页下载", "apps/downloads-web/src/locales/", "zh-CN.json", "en.json"],
   ["管理端", "apps/admin/src/locales/", "zh-CN.json", "en.json"],
   [
     "管理端·操作日志",

@@ -56,8 +56,11 @@ impl Service {
             resolving: Semaphore::new(2),
         }))
     }
-    fn options(&self) -> engine::Options {
+    pub(super) fn options(&self) -> engine::Options {
         self.options.clone()
+    }
+    pub(crate) fn worker_slots(&self) -> Arc<Semaphore> {
+        Arc::clone(&self.slots)
     }
     /// 只供隔离的真实协议测试；生产构建没有此入口，界面和网络配置也不能启用。
     #[cfg(any(test, feature = "test-fixtures"))]
@@ -73,6 +76,25 @@ impl Service {
             resolving: Semaphore::new(2),
         })
     }
+    pub(crate) fn video_network(&self) -> crate::network::Network {
+        self.options.network.clone()
+    }
+
+    /// 隔离网页验收仅放行指定的本机样本来源；正式构建没有开启入口。
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub fn for_test_web(origin: String) -> Arc<Self> {
+        Arc::new(Self {
+            options: engine::Options {
+                network: crate::network::Network::test(origin),
+                local_test: true,
+                space_policy: engine::SpacePolicy::Hosted,
+                ..engine::Options::default()
+            },
+            slots: Arc::new(Semaphore::new(4)),
+            resolving: Semaphore::new(2),
+        })
+    }
+
     /// 只把种子用于元数据握手；下载必须使用生产发现链路传下来的节点。
     #[cfg(any(test, feature = "test-fixtures"))]
     pub async fn for_test_discovery(

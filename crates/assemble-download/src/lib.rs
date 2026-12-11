@@ -14,9 +14,16 @@ mod network;
 mod space;
 #[cfg(test)]
 mod tests;
+pub mod web;
 
 pub use manager::DownloadManager;
 pub use media::MediaTools;
+
+/// 下载完成的原生文件描述；不序列化本机路径。
+pub struct CompletedFile {
+    pub file: assemble_protocol::downloads::DownloadFile,
+    pub path: std::path::PathBuf,
+}
 
 use assemble_protocol::primitives::to_hex;
 

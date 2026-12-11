@@ -1,0 +1,50 @@
+{
+  "view": {
+    "expiresAt": "2026-12-12T03:00:00.000Z",
+    "toolsAvailable": true,
+    "tasks": [
+      {
+        "download": {
+          "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "kind": "hls",
+          "title": "示例视频",
+          "fileName": "示例视频.mp4",
+          "sourceHost": "example.test",
+          "phase": "completed",
+          "receivedBytes": 1024,
+          "totalBytes": 1024,
+          "completedSegments": 1,
+          "totalSegments": 1,
+          "bytesPerSecond": 0,
+          "mediaSeconds": null,
+          "durationSeconds": 2.0,
+          "errorCode": null,
+          "retryable": false,
+          "createdAt": "2026-12-11T03:00:00.000Z"
+        },
+        "files": [
+          {
+            "id": 0,
+            "name": "示例视频.mp4",
+            "size": 1024
+          }
+        ]
+      }
+    ]
+  },
+  "preview": {
+    "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "kind": "hls",
+    "title": "示例视频",
+    "sourceHost": "example.test",
+    "durationSeconds": 2.0,
+    "variants": [
+      {
+        "id": "v0",
+        "width": 1280,
+        "height": 720,
+        "bandwidth": 1000000
+      }
+    ]
+  }
+}

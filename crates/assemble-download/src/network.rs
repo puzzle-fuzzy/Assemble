@@ -18,7 +18,7 @@ type DnsCache = Arc<Mutex<HashMap<String, (Instant, Vec<IpAddr>)>>>;
 #[derive(Clone, Default)]
 pub(crate) struct Network {
     resolved: DnsCache,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-fixtures"))]
     pub(crate) test_origin: Option<String>,
 }
 
@@ -150,7 +150,7 @@ fn merge_dns(v4: Result<Vec<IpAddr>>, v6: Result<Vec<IpAddr>>) -> Result<Vec<IpA
 }
 
 impl Network {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-fixtures"))]
     pub(crate) fn test(origin: String) -> Self {
         Self {
             test_origin: Some(origin),
@@ -238,13 +238,13 @@ impl Network {
             .port_or_known_default()
             .ok_or(DownloadError::InvalidSource)?;
         let local_test = {
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-fixtures"))]
             {
                 self.test_origin
                     .as_ref()
                     .is_some_and(|origin| *origin == url.origin().ascii_serialization())
             }
-            #[cfg(not(test))]
+            #[cfg(not(any(test, feature = "test-fixtures")))]
             {
                 false
             }

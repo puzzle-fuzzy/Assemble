@@ -57,6 +57,7 @@ pub mod system_notifications;
 pub mod templates;
 pub mod updates;
 pub mod web;
+pub mod web_downloads;
 pub mod web_events;
 mod web_ui;
 

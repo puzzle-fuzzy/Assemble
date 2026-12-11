@@ -19,9 +19,9 @@
     "server:accounts": "ASSEMBLE_DATA_DIR=data/local/server ASSEMBLE_PUBLIC_ORIGIN=http://127.0.0.1:8787 cargo run -p assemble-server -- list-accounts",
     "acceptance": "bun scripts/acceptance/run.ts",
     "build": "bun scripts/release/build-desktop.ts",
-    "build:frontend": "bun run --filter @assemble/desktop build:frontend && bun run admin:build && bun run media:build && bun run browser:build && bun run releases:build && bun run quick:build",
+    "build:frontend": "bun run --filter @assemble/desktop build:frontend && bun run admin:build && bun run media:build && bun run browser:build && bun run releases:build && bun run quick:build && bun run --filter @assemble/downloads-web build",
     "mcp": "ASSEMBLE_SERVER_ORIGIN=https://as.yxswy.com cargo build --release -p assemble-mcp && bun run sign:mac",
-    "typecheck": "bun run --filter @assemble/desktop typecheck && bun run --filter @assemble/admin typecheck && bun run --filter @assemble/media-web typecheck && bun run --filter @assemble/media typecheck && bun run --filter @assemble/ui typecheck && bun run --filter @assemble/display typecheck && bun run --filter @assemble/chrome-extension typecheck && bun run typecheck:tools && bun run --filter @assemble/releases-web typecheck && bun run --filter @assemble/quick-transfer-web typecheck",
+    "typecheck": "bun run --filter @assemble/desktop typecheck && bun run --filter @assemble/admin typecheck && bun run --filter @assemble/media-web typecheck && bun run --filter @assemble/media typecheck && bun run --filter @assemble/ui typecheck && bun run --filter @assemble/display typecheck && bun run --filter @assemble/chrome-extension typecheck && bun run typecheck:tools && bun run --filter @assemble/releases-web typecheck && bun run --filter @assemble/quick-transfer-web typecheck && bun run --filter @assemble/downloads-web typecheck",
     "typecheck:tools": "tsc --noEmit",
     "test": "bun test",
     "lint": "biome check .",
@@ -52,7 +52,9 @@
     "releases:build": "bun run --filter @assemble/releases-web build",
     "quick:dev": "bun run --filter @assemble/quick-transfer-web dev",
     "quick:build": "bun run --filter @assemble/quick-transfer-web build",
-    "quick:e2e": "bun run --filter @assemble/quick-transfer-web test:e2e"
+    "quick:e2e": "bun run --filter @assemble/quick-transfer-web test:e2e",
+    "downloads:dev": "bun run --filter @assemble/downloads-web dev",
+    "downloads:build": "bun run --filter @assemble/downloads-web build"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.8",

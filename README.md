@@ -49,6 +49,10 @@ Assemble 是一个全新的、自带服务端的项目，用来完全替换 jarv
 
 浏览器登录、设备授权和账户相关页面复用管理端、桌面端的共享 shadcn 样式，仍由 Rust 原生表单处理。样式更新和隔离浏览器验收见[身份页界面说明](docs/runbooks/browser-identity-ui.md)。
 
+## 网页视频下载
+
+`/downloads/` 提供 M3U8、B 站、抖音及磁力链接的免登录下载网页，支持解析、选择、实时进度和浏览器保存。访客任务独立隔离，文件保留 24 小时；只适配电脑屏幕。源码与本机验收已完成，正式发布单独记录，见[网页下载手册](docs/runbooks/web-downloads.md)。原安装包页面仍是 `/download/`。
+
 ## 网页快传
 
 独立的 `/quick/` 网页快传已接入源码：双方无需登录，通过一次性链接或二维码配对，确认后优先 WebRTC 直连，不能打洞时自动改走本站加密中转。支持进度、取消、完整摘要核验与连续发送；发布状态和局域网/公网验收边界见[网页快传手册](docs/runbooks/quick-transfer.md)及[实施记录](docs/reports/2026-12-11-web-quick-transfer.md)。

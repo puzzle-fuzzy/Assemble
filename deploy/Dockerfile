@@ -14,6 +14,7 @@ COPY apps/chrome-extension/package.json apps/chrome-extension/package.json
 COPY apps/media-web/package.json apps/media-web/package.json
 COPY apps/releases-web/package.json apps/releases-web/package.json
 COPY apps/quick-transfer-web/package.json apps/quick-transfer-web/package.json
+COPY apps/downloads-web/package.json apps/downloads-web/package.json
 COPY packages/media/package.json packages/media/package.json
 COPY packages/ui/package.json packages/ui/package.json
 COPY packages/display/package.json packages/display/package.json
@@ -22,10 +23,11 @@ COPY apps/admin/ apps/admin/
 COPY apps/media-web/ apps/media-web/
 COPY apps/releases-web/ apps/releases-web/
 COPY apps/quick-transfer-web/ apps/quick-transfer-web/
+COPY apps/downloads-web/ apps/downloads-web/
 COPY packages/media/ packages/media/
 COPY packages/ui/ packages/ui/
 COPY packages/display/ packages/display/
-RUN bun run admin:build && bun run media:build && bun run releases:build && bun run quick:build
+RUN bun run admin:build && bun run media:build && bun run releases:build && bun run quick:build && bun run downloads:build
 
 # ---- 构建：官方 Rust 镜像自带编译 C 代码要用的工具链 ----
 # 版本与仓库根目录的 rust-toolchain.toml 一致（官方镜像不用 rustup，那个文件在这里不生效）。升级时两处一起改。
@@ -63,6 +65,7 @@ COPY --from=admin /src/apps/admin/dist/ /usr/share/assemble/admin/
 COPY --from=admin /src/apps/media-web/dist/ /usr/share/assemble/movies/
 COPY --from=admin /src/apps/releases-web/dist/ /usr/share/assemble/download/
 COPY --from=admin /src/apps/quick-transfer-web/dist/ /usr/share/assemble/quick/
+COPY --from=admin /src/apps/downloads-web/dist/ /usr/share/assemble/downloads/
 # 从这里起以专用账户运行；少了这一行，容器会以 root 跑。
 USER assemble:assemble
 
@@ -72,7 +75,8 @@ ENV ASSEMBLE_DATA_DIR=/var/lib/assemble \
     ASSEMBLE_ADMIN_ASSETS_DIR=/usr/share/assemble/admin \
     ASSEMBLE_MEDIA_WEB_ASSETS_DIR=/usr/share/assemble/movies \
     ASSEMBLE_RELEASES_WEB_ASSETS_DIR=/usr/share/assemble/download \
-    ASSEMBLE_QUICK_WEB_ASSETS_DIR=/usr/share/assemble/quick
+    ASSEMBLE_QUICK_WEB_ASSETS_DIR=/usr/share/assemble/quick \
+    ASSEMBLE_DOWNLOADS_WEB_ASSETS_DIR=/usr/share/assemble/downloads
 EXPOSE 8787
 VOLUME /var/lib/assemble
 

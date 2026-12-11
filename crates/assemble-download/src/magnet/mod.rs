@@ -127,6 +127,47 @@ impl MagnetManager {
             },
         )
     }
+    pub(crate) fn open_web(
+        history: PathBuf,
+        service: &hosted::Service,
+        changed: Arc<dyn Fn(Vec<DownloadTask>) + Send + Sync>,
+    ) -> Result<Arc<Self>> {
+        let store = Arc::new(assemble_store::secret::MemorySecretStore::default());
+        let mut options = service.options();
+        // 匿名任务不走账户的持久预留账本，必须自行保留实际磁盘余量。
+        options.space_policy = engine::SpacePolicy::Local;
+        let manager = Self::open_with(
+            history,
+            service.worker_slots(),
+            changed,
+            Some(store),
+            options,
+        )?;
+        let folder = manager
+            .history
+            .parent()
+            .ok_or(DownloadError::Storage)?
+            .join("files");
+        for record in &manager.lock().records {
+            if record.folder != folder {
+                return Err(DownloadError::Storage);
+            }
+            let hash = librqbit::torrent_from_bytes(&record.metadata)
+                .map_err(|_| DownloadError::Storage)?
+                .info_hash
+                .as_string();
+            credentials::put(
+                manager
+                    .store
+                    .as_ref()
+                    .ok_or(DownloadError::Storage)?
+                    .as_ref(),
+                &record.view.id,
+                &SecretString::new(format!("magnet:?xt=urn:btih:{hash}")),
+            )?;
+        }
+        Ok(manager)
+    }
     fn open_with(
         history: PathBuf,
         slots: Arc<Semaphore>,
@@ -736,6 +777,16 @@ impl MagnetManager {
             return Err(DownloadError::Storage);
         }
         files::directory(&publication.root).await
+    }
+    pub(crate) async fn completed_files(&self, id: &str) -> Result<Vec<crate::CompletedFile>> {
+        let root = self.completed_path(id).await?;
+        let record = self.record(id)?;
+        let mut result = Vec::new();
+        for file in record.selected {
+            let path = files::regular(&root, &file).await?;
+            result.push(crate::CompletedFile { file, path });
+        }
+        Ok(result)
     }
     async fn reserve_record(&self) -> Result<()> {
         let oldest = {

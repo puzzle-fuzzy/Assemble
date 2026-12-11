@@ -50,3 +50,5 @@ pub mod sites;
 pub mod system_notifications;
 pub mod updates;
 pub mod uploads;
+
+pub mod web_downloads;

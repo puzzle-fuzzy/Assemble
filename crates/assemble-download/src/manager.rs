@@ -92,7 +92,7 @@ impl DownloadManager {
         tools: MediaTools,
         changed: impl Fn(DownloadsView) + Send + Sync + 'static,
     ) -> Result<Arc<Self>> {
-        Self::open_inner(history_path, folder, tools, None, None, changed)
+        Self::open_inner(history_path, folder, tools, None, None, None, changed)
     }
     /// 磁力经已登录的第一方客户端托管；本机不会因此创建 BT 会话。
     pub fn open_with_server(
@@ -102,7 +102,15 @@ impl DownloadManager {
         server: assemble_client::Client,
         changed: impl Fn(DownloadsView) + Send + Sync + 'static,
     ) -> Result<Arc<Self>> {
-        Self::open_inner(history_path, folder, tools, Some(server), None, changed)
+        Self::open_inner(
+            history_path,
+            folder,
+            tools,
+            Some(server),
+            None,
+            None,
+            changed,
+        )
     }
     #[cfg(feature = "test-fixtures")]
     pub fn for_test_server(
@@ -117,7 +125,32 @@ impl DownloadManager {
             MediaTools::discover(),
             Some(server),
             Some(store),
+            None,
             |_| {},
+        )
+    }
+    /// 第一方匿名网页的服务器执行器，与桌面登录及托管账户目录隔离。
+    pub fn open_web(
+        history_path: PathBuf,
+        folder: PathBuf,
+        tools: MediaTools,
+        service: &crate::hosted::Service,
+        changed: impl Fn(DownloadsView) + Send + Sync + 'static,
+    ) -> Result<Arc<Self>> {
+        if let Some(history) =
+            read_json::<History>(&history_path).map_err(|_| DownloadError::Storage)?
+            && history.folder != folder
+        {
+            return Err(DownloadError::Storage);
+        }
+        Self::open_inner(
+            history_path,
+            folder,
+            tools,
+            None,
+            None,
+            Some(service),
+            changed,
         )
     }
     fn open_inner(
@@ -126,6 +159,7 @@ impl DownloadManager {
         tools: MediaTools,
         server: Option<assemble_client::Client>,
         store: Option<Arc<dyn assemble_store::secret::SecretStore>>,
+        service: Option<&crate::hosted::Service>,
         changed: impl Fn(DownloadsView) + Send + Sync + 'static,
     ) -> Result<Arc<Self>> {
         let mut history = read_json::<History>(&history_path)
@@ -144,7 +178,10 @@ impl DownloadManager {
             record.view.bytes_per_second = 0;
         }
         write_private_json(&history_path, &history).map_err(|_| DownloadError::Storage)?;
-        let slots = Arc::new(Semaphore::new(2));
+        let slots = service.map_or_else(
+            || Arc::new(Semaphore::new(2)),
+            crate::hosted::Service::worker_slots,
+        );
         let state = Arc::new(Mutex::new(State {
             assistant_allowed: true,
             browser_task_id: None,
@@ -160,25 +197,34 @@ impl DownloadManager {
         let callback = Arc::clone(&changed);
         let current = Arc::clone(&state);
         let available = tools.available();
-        let magnet = crate::magnet::MagnetManager::open_client(
-            history_path.with_extension("magnet.json"),
-            Arc::clone(&slots),
-            server,
-            store,
-            Arc::new(move |tasks| {
-                let view = {
-                    let state = current
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    download_view(&state, available, tasks)
-                };
-                callback(view);
-            }),
-        )?;
+        let notify = Arc::new(move |tasks| {
+            let view = {
+                let state = current
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                download_view(&state, available, tasks)
+            };
+            callback(view);
+        });
+        let magnet = if let Some(service) = service {
+            crate::magnet::MagnetManager::open_web(
+                history_path.with_extension("magnet.json"),
+                service,
+                notify,
+            )?
+        } else {
+            crate::magnet::MagnetManager::open_client(
+                history_path.with_extension("magnet.json"),
+                Arc::clone(&slots),
+                server,
+                store,
+                notify,
+            )?
+        };
         let manager = Arc::new(Self {
             state,
             history_path,
-            network: Network::default(),
+            network: service.map_or_else(Network::default, crate::hosted::Service::video_network),
             tools,
             slots,
             magnet,
@@ -1002,6 +1048,32 @@ impl DownloadManager {
             return Err(DownloadError::Storage);
         }
         Ok(path)
+    }
+
+    /// 路径只供 Rust 的附件响应使用，网页只获得文件标识、名称与大小。
+    pub async fn completed_files(&self, id: &str) -> Result<Vec<crate::CompletedFile>> {
+        if self.magnet.owns(id) {
+            return self.magnet.completed_files(id).await;
+        }
+        let path = self.completed_path(id).await?;
+        let task = self
+            .view()
+            .tasks
+            .into_iter()
+            .find(|task| task.id == id)
+            .ok_or(DownloadError::Expired)?;
+        let size = tokio::fs::metadata(&path)
+            .await
+            .map_err(|_| DownloadError::Storage)?
+            .len();
+        Ok(vec![crate::CompletedFile {
+            file: assemble_protocol::downloads::DownloadFile {
+                id: 0,
+                name: task.file_name.ok_or(DownloadError::Storage)?,
+                size,
+            },
+            path,
+        }])
     }
 
     /// 退出先取消，再等待网络请求与媒体子进程真正结束；不能只依赖析构。
