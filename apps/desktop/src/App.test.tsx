@@ -431,6 +431,20 @@ function updateLine(host: HTMLElement) {
 }
 
 describe("自动更新", () => {
+  test("从本机设置的软件更新入口可以打开关于页并检查更新", async () => {
+    const source = new FakeBridge(snapshot());
+    const view = await renderApp(source);
+
+    await click(button(view.host, "本机设置"));
+    await click(button(view.host, "软件更新"));
+
+    expect(view.host.querySelector("#view-about")?.hasAttribute("hidden")).toBe(
+      false,
+    );
+    await click(button(view.host, "检查更新"));
+    expect(source.calls).toEqual(["updateCheck"]);
+  });
+
   test("关于页写明走到哪一步；还没查过的时候可以查", async () => {
     const source = new FakeBridge(snapshot());
     const view = await renderApp(source);

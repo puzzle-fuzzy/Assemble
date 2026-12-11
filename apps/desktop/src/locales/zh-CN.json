@@ -24,6 +24,7 @@
   "version": "当前版本",
   "website": "官网",
   "update": "更新",
+  "softwareUpdates": "软件更新",
   "updateCheck": "检查更新",
   "updateRestart": "立即更新并重新打开",
   "checkingConnection": "正在检测连接",

@@ -578,11 +578,21 @@ export function App({
                 aria-label={uiText("deviceSettings")}
                 hidden={section !== "settings"}
               >
-                <LaunchCard
-                  source={source}
-                  snapshot={snapshot}
-                  onError={setActionError}
-                />
+                <div className="flex flex-col gap-3">
+                  <Button
+                    className="self-end"
+                    variant="outline"
+                    aria-controls="view-about"
+                    onClick={() => navigate("about")}
+                  >
+                    {uiText("softwareUpdates")}
+                  </Button>
+                  <LaunchCard
+                    source={source}
+                    snapshot={snapshot}
+                    onError={setActionError}
+                  />
+                </div>
               </section>
               {section === "remote" && phase === "signedIn" ? (
                 <section id="view-remote" aria-label={remoteText("title")}>

@@ -24,6 +24,7 @@
   "version": "Version",
   "website": "Website",
   "update": "Updates",
+  "softwareUpdates": "Software updates",
   "updateCheck": "Check for updates",
   "updateRestart": "Update and reopen now",
   "checkingConnection": "Checking connection",
