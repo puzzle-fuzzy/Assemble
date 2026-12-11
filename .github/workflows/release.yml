@@ -1,8 +1,7 @@
-# 打标签（v 开头）时产出两个平台的桌面端安装包，挂在 GitHub 的发布页上；
-# 也可以手动触发，临时打一个测试包（比如给某台 Windows 电脑做真机验收）。
+# 只有 production 分支推送时产出两个平台的桌面端安装包，保存为 Actions 产物。
 #
 # 桌面端连接哪个服务在构建时定下，所以这里必须知道服务地址：读仓库变量
-# ASSEMBLE_SERVER_ORIGIN（没设置就失败，不去猜）；手动触发时可以直接填一个别的。
+# ASSEMBLE_SERVER_ORIGIN（没设置就失败，不去猜）。
 #
 # 产出没有签名、没有公证，是给人验收用的，不是对外分发：macOS 上第一次打开要在
 # "隐私与安全性"里点"仍要打开"；用浏览器下载的 Windows 安装包会有 SmartScreen 的提醒。
@@ -17,18 +16,13 @@ name: 安装包
 
 on:
   push:
-    tags: ["v*"]
-  workflow_dispatch:
-    inputs:
-      server_origin:
-        description: 桌面端要连接的服务地址（https://…）。不填就用仓库变量 ASSEMBLE_SERVER_ORIGIN。
-        type: string
+    branches: [production]
 
 permissions:
   contents: read
 
 env:
-  ASSEMBLE_SERVER_ORIGIN: ${{ inputs.server_origin || vars.ASSEMBLE_SERVER_ORIGIN }}
+  ASSEMBLE_SERVER_ORIGIN: ${{ vars.ASSEMBLE_SERVER_ORIGIN }}
 
 jobs:
   desktop:
@@ -64,19 +58,10 @@ jobs:
         shell: bash
         run: |
           if [ -z "$ASSEMBLE_SERVER_ORIGIN" ]; then
-            echo "::error::没有设置桌面端要连接的服务地址：给仓库加上变量 ASSEMBLE_SERVER_ORIGIN，或者手动触发时填上。"
+            echo "::error::没有设置桌面端要连接的服务地址：给仓库加上变量 ASSEMBLE_SERVER_ORIGIN。"
             exit 1
           fi
           echo "桌面端将连接 $ASSEMBLE_SERVER_ORIGIN"
-      - name: 标签与版本对得上
-        if: github.ref_type == 'tag'
-        shell: bash
-        run: |
-          version="$(bun scripts/release/build-desktop.ts --version)"
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::标签是 $GITHUB_REF_NAME，这个提交的版本是 $version。标签要写成 v<版本>。"
-            exit 1
-          fi
       # 从仓库根目录经构建脚本打包：版本号是它算出来的（0.1.<提交数>），界面和应用是同一个号。
       - name: 构建
         run: bun run build
@@ -91,21 +76,3 @@ jobs:
             target/release/bundle/nsis/build-receipt.json
             target/release/bundle/dmg/build-receipt.json
           if-no-files-found: error
-
-  # 两个平台各自往发布页上挂文件会互相打架，所以等它们都构建完，由一个任务一次挂上去。
-  release:
-    name: 挂到发布页
-    if: github.ref_type == 'tag'
-    needs: desktop
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          path: installers
-          merge-multiple: true
-      - uses: softprops/action-gh-release@v3
-        with:
-          files: installers/*
-          generate_release_notes: true

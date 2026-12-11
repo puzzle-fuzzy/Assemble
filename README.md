@@ -30,7 +30,7 @@ Assemble 是一个全新的、自带服务端的项目，用来完全替换 jarv
 | 开机启动开关、右键菜单开关                                                                    | 已实现，只在打包后的运行里提供                                                                                                                                  | 界面测试                                                                                                                                                                                  |
 | 日程规划                                                                                      | 日程、提醒、到点通知：服务端与桌面端都已实现（主窗口里的"日程"卡片、托盘里的"新建提醒…"、点通知定位到那一条）；iOS 提醒、同步与系统排程观察已实现，尚未正式发布 | 自动化测试与隔离模拟器；服务端的调度与推送在真实运行里核对过。2026-11-26 助手经工具建出第一条真实日程；桌面上的真人到点通知仍待验收                                                       |
 | 对话入口 `assemble-mcp`：让 Codex、ZCode 经 MCP 管理日程与提醒                                | 源码提供 57 个具名工具，包含完整日期查询、生活整理和按天补记。[完整清单](apps/mcp/README.md)                                                                    | 自动化测试（真实服务端与 stdio），正式部署状态见[部署手册](docs/runbooks/deploy.md)                                                                                                       |
-| 持续集成                                                                                      | 仓库公开；每次推送在 macOS 与 Windows 上各跑一遍验证、构建服务端镜像；打标签或手动触发出安装包                                                                  | 两个平台的验证都全绿过，两个平台的安装包都构建成功过                                                                                                                                      |
+| 持续集成                                                                                      | 仓库公开；仅推送 production 分支时验证、构建镜像和安装包；其他分支只保存代码                                                                                    | 两个平台的验证都全绿过，两个平台的安装包都构建成功过                                                                                                                                      |
 | 部署到服务器                                                                                  | **已上线**：<https://as.yxswy.com>，Docker Compose 加 nginx；2026-11-25 已上线日程、公开邮箱验证注册与 GitHub 登录入口                                          | 正式升级与 SMTP 真发送已核对；账号按用户要求清空重来后，本人 2026-11-25 用 GitHub 注册并在两台电脑上登录                                                                                  |
 
 哪些还没有在真实运行里验证过，逐条列在[运行手册](docs/runbooks/verify-macos-launch.md)的"还没有做过的"一节。
@@ -136,9 +136,9 @@ bun run sign:mac     # macOS 上用本地自签证书给刚构建的程序签名
 
 仓库是公开的：<https://github.com/puzzle-fuzzy/Assemble>。三个流程在 `.github/workflows/`，结果在 <https://github.com/puzzle-fuzzy/Assemble/actions>。
 
-- **验证**（`verify.yml`）：每次推送到 `main` 和每个合并请求，在 macOS（arm64）与 Windows（x64）上各跑一遍 `bun run verify`。Windows 那一栏是服务端、客户端与桌面应用壳唯一的 Windows 环境：它的第一天就抓到了一批只在那边才有的问题，逐条记在[决策 0002](docs/decisions/0002-own-server-replaces-jarvis.md)"从真实启动中学到的"里。
-- **服务端镜像**（`server.yml`）：推送到 `main` 或打标签时构建 linux/amd64 的镜像，推到 GitHub 的镜像仓库，公开可拉。
-- **安装包**（`release.yml`）：推送 `v` 开头的标签时，产出 macOS 与 Windows 的桌面端安装包，挂在发布页上；也可以手动触发。桌面端连哪个服务在构建时定下：仓库变量 `ASSEMBLE_SERVER_ORIGIN` 是正式地址，手动触发时可以填别的。产出没有签名、没有公证。
+- **验证**（`verify.yml`）：仅推送到 `production` 时，在 macOS（arm64）与 Windows（x64）上各跑一遍 `bun run verify`。Windows 那一栏是服务端、客户端与桌面应用壳唯一的 Windows 环境：它的第一天就抓到了一批只在那边才有的问题，逐条记在[决策 0002](docs/decisions/0002-own-server-replaces-jarvis.md)"从真实启动中学到的"里。
+- **服务端镜像**（`server.yml`）：仅推送到 `production` 时构建 linux/amd64 的镜像，推到 GitHub 的镜像仓库，公开可拉。
+- **安装包**（`release.yml`）：仅推送到 `production` 时，产出 macOS 与 Windows 的桌面端安装包，保存在 Actions 产物中。服务地址来自仓库变量 `ASSEMBLE_SERVER_ORIGIN`，产出没有签名、没有公证；正式更新仍由发布 Mac 签名后手动发布。详见[生产分支手册](docs/runbooks/production-branch.md)。
 
 工具链钉在 `rust-toolchain.toml`（目前 1.100.0），工作区的 `rust-version` 与 `deploy/Dockerfile` 里的基础镜像和它一致；升级时三处一起改。
 

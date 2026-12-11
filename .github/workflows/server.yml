@@ -1,4 +1,4 @@
-# 推送到 main 或打标签时，构建服务端镜像并推到 GitHub 的镜像仓库。
+# 只有推送到 production 时，构建服务端镜像并推到 GitHub 的镜像仓库。
 #
 # 服务器磁盘很紧，不在它上面编译：这里构建好，服务器只负责拉取。部署与升级见 docs/runbooks/deploy.md。
 # 只构建 linux/amd64——现有的服务器是 x86_64。苹果芯片上做本机验证时，用 deploy/Dockerfile 自己构建。
@@ -7,8 +7,7 @@ name: 服务端镜像
 
 on:
   push:
-    branches: [main]
-    tags: ["v*"]
+    branches: [production]
 
 permissions:
   contents: read
@@ -31,24 +30,18 @@ jobs:
       # 运行器上默认的构建驱动不支持把中间层存回镜像仓库；先建一个支持的。
       - name: 准备构建器
         run: docker buildx create --name assemble-builder --driver docker-container --use
-      # 标记：提交号的前 12 位；推送到 main 时另加 latest，打标签时另加那个标签。
+      # 标记：生产提交号的前 12 位，以及 latest。
       # 中间层存回仓库里，下一次构建可以直接复用。
       - name: 构建并推送
         env:
           SHA: ${{ github.sha }}
-          REF: ${{ github.ref_name }}
         run: |
           set -eu
-          tags=( -t "$IMAGE:${SHA::12}" )
-          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
-            tags+=( -t "$IMAGE:$REF" )
-          else
-            tags+=( -t "$IMAGE:latest" )
-          fi
           docker buildx build \
             --platform linux/amd64 \
             -f deploy/Dockerfile \
             --cache-from "type=registry,ref=$IMAGE:buildcache" \
             --cache-to "type=registry,ref=$IMAGE:buildcache,mode=max" \
-            "${tags[@]}" \
+            -t "$IMAGE:${SHA::12}" \
+            -t "$IMAGE:latest" \
             --push .

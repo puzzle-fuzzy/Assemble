@@ -147,7 +147,7 @@ SQLite 静态编入服务端，钥匙串依赖只在 macOS 与 Windows 上进入
    - `ASSEMBLE_DRIVE_QUOTA_BYTES`：默认 2 GiB；磁盘紧的服务器按余量调小。
 
    填完先确认 compose 认得：`cd /opt/assemble && docker compose config --quiet`。
-4. **镜像与服务。** 镜像由持续集成构建（`.github/workflows/server.yml`，推送到 `main` 或打标签时触发），只构建 linux/amd64。
+4. **镜像与服务。** 镜像由持续集成构建（`.github/workflows/server.yml`，仅推送到 `production` 时触发），只构建 linux/amd64。
 
    服务器能访问 GitHub 的镜像仓库的话，`docker compose pull`；不能的话，在一台能访问的开发机上运行 `deploy/push-image.sh <标记>`，它把镜像拉下来经 SSH 传过去。
 
