@@ -51,8 +51,10 @@ RUN --mount=type=cache,target=/target \
 
 # ---- 运行：只带着可执行文件，用一个没有登录壳的专用账户跑 ----
 FROM debian:bookworm-slim
-# GitHub HTTPS 与 SMTP TLS 需要系统信任根；不能为了缺证书而关闭验证。
-RUN apt-get update \
+# 官方构建镜像先提供信任根，精简运行镜像才能通过 HTTPS 安装证书包；不关闭 TLS 验证。
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources \
+    && apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates ffmpeg \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 --home-dir /var/lib/assemble --shell /usr/sbin/nologin assemble \

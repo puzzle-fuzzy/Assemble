@@ -79,7 +79,7 @@ public struct Schedule: Codable, Hashable, Sendable, Identifiable {
     public let updatedAt: WireTime
     public let title: String
     public let location: Location?
-    public let startAt: WireTime
+    public let startAt: ScheduleStart
     /// 结束时间。重复日程的每一场都持续同样长。
     public let endAt: WireTime?
     /// 线上叫 `repeat`，在 Swift 里是关键字。

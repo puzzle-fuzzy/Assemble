@@ -374,7 +374,12 @@
           "repeatUntil": null,
           "remindBefore": null,
           "notes": "三楼小会议室",
-          "participants": [{ "id": "contact-1", "name": "小林" }],
+          "participants": [
+            {
+              "id": "contact-1",
+              "name": "小林"
+            }
+          ],
           "occurrences": [
             "2026-11-25T01:00:00.000Z",
             "2026-11-26T01:00:00.000Z",
@@ -394,6 +399,23 @@
           "remindBefore": null,
           "notes": null,
           "occurrences": ["2026-11-27T08:00:00.000Z"]
+        },
+        {
+          "id": "date-only-schedule",
+          "version": 3,
+          "createdBy": "MacBook-Pro",
+          "title": "只有日期的出游",
+          "location": {
+            "label": "上海虹桥站",
+            "address": "申虹路 1500 号"
+          },
+          "startAt": "2026-10-02",
+          "endAt": null,
+          "repeat": "none",
+          "repeatUntil": null,
+          "remindBefore": null,
+          "notes": "带身份证",
+          "occurrences": ["2026-10-01T16:00:00.000Z"]
         }
       ],
       "reminders": [

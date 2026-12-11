@@ -174,9 +174,10 @@ async fn window_page(
         let status = input.schedule_status.map(|value| super::spelling(&value));
         // 分开时点、长区间和重复候选，让 SQLite 使用各自的范围索引；精确相交由共用规则判断。
         for sql in [
-            "SELECT * FROM schedules WHERE account_id=? AND repeat='none' AND end_at IS NULL AND start_at>=? AND start_at<? AND (? IS NULL OR status=?) AND (? IS NULL OR EXISTS(SELECT 1 FROM schedule_participants sp WHERE sp.account_id=schedules.account_id AND sp.schedule_id=schedules.id AND sp.contact_id=?)) LIMIT ?",
-            "SELECT * FROM schedules WHERE account_id=? AND repeat='none' AND end_at IS NOT NULL AND end_at>? AND start_at<? AND (? IS NULL OR status=?) AND (? IS NULL OR EXISTS(SELECT 1 FROM schedule_participants sp WHERE sp.account_id=schedules.account_id AND sp.schedule_id=schedules.id AND sp.contact_id=?)) LIMIT ?",
-            "SELECT * FROM schedules WHERE account_id=? AND repeat<>'none' AND (repeat_until IS NULL OR repeat_until>=?-COALESCE(end_at-start_at,0)) AND start_at<? AND (? IS NULL OR status=?) AND (? IS NULL OR EXISTS(SELECT 1 FROM schedule_participants sp WHERE sp.account_id=schedules.account_id AND sp.schedule_id=schedules.id AND sp.contact_id=?)) LIMIT ?",
+            "SELECT * FROM schedules WHERE account_id=? AND repeat='none' AND date_only=1 AND start_at+86400000>? AND start_at<? AND (? IS NULL OR status=?) AND (? IS NULL OR EXISTS(SELECT 1 FROM schedule_participants sp WHERE sp.account_id=schedules.account_id AND sp.schedule_id=schedules.id AND sp.contact_id=?)) LIMIT ?",
+            "SELECT * FROM schedules WHERE account_id=? AND repeat='none' AND date_only=0 AND end_at IS NULL AND start_at>=? AND start_at<? AND (? IS NULL OR status=?) AND (? IS NULL OR EXISTS(SELECT 1 FROM schedule_participants sp WHERE sp.account_id=schedules.account_id AND sp.schedule_id=schedules.id AND sp.contact_id=?)) LIMIT ?",
+            "SELECT * FROM schedules WHERE account_id=? AND repeat='none' AND date_only=0 AND end_at IS NOT NULL AND end_at>? AND start_at<? AND (? IS NULL OR status=?) AND (? IS NULL OR EXISTS(SELECT 1 FROM schedule_participants sp WHERE sp.account_id=schedules.account_id AND sp.schedule_id=schedules.id AND sp.contact_id=?)) LIMIT ?",
+            "SELECT * FROM schedules WHERE account_id=? AND repeat<>'none' AND (repeat_until IS NULL OR repeat_until>=?-(CASE WHEN date_only=1 THEN 86400000 ELSE COALESCE(end_at-start_at,0) END)) AND start_at<? AND (? IS NULL OR status=?) AND (? IS NULL OR EXISTS(SELECT 1 FROM schedule_participants sp WHERE sp.account_id=schedules.account_id AND sp.schedule_id=schedules.id AND sp.contact_id=?)) LIMIT ?",
         ] {
             let mut rows = sqlx::query_as::<_, ScheduleRow>(sql)
                 .bind(account)

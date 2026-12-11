@@ -40,6 +40,7 @@
     "fired": "Due · {{when}}",
     "form": {
       "titleRequired": "Enter a title first.",
+      "dateIncomplete": "Enter a valid date.",
       "timeIncomplete": "Enter a complete date and time.",
       "endIncomplete": "Enter a complete end time, or leave it empty.",
       "endBeforeStart": "The end time must be after the start time."

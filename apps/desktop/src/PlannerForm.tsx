@@ -4,6 +4,7 @@
 // 这边先把最常见的几种填错说清楚，省得等一个来回。
 // 时间在输入框里是本地时间，交出去之前换成 UTC。
 
+import { Checkbox } from "@assemble/ui/checkbox";
 import { DatePicker } from "@assemble/ui/date-picker";
 import {
   FieldError,
@@ -26,6 +27,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { uiText, useDesktopTranslation } from "@/lib/i18n";
 import {
   fromLocalInput,
+  isDateOnly,
   leadLabel,
   leadOptions,
   problemWith,
@@ -70,7 +72,7 @@ export function PlannerForm({
   onClose: () => void;
   /** 删掉正在修改的这一条；新建的表单没有这一项。 */
   onRemove: (() => Promise<void>) | null;
-  /** 日程弹窗只收集标题、开始时间和备注，未展示的原有设置继续保留。 */
+  /** 日程弹窗只收集标题、日期或时刻和备注，未展示的原有设置继续保留。 */
   compact?: boolean;
   /** 表单状态留在弹层外，暂时收起后仍能继续填写同一份草稿。 */
   renderContent?: (content: ReactNode) => ReactNode;
@@ -83,6 +85,8 @@ export function PlannerForm({
     toLocalInput(schedule?.startAt ?? reminder?.dueAt ?? "") ||
       (form.initialDate ? `${form.initialDate}T09:00` : ""),
   );
+  const [hasTime, setHasTime] = useState(!isDateOnly(schedule?.startAt ?? ""));
+  const timeToggleId = useId();
   const [end, setEnd] = useState(
     schedule?.endAt ? toLocalInput(schedule.endAt) : "",
   );
@@ -116,11 +120,23 @@ export function PlannerForm({
         : uiText("newReminder");
 
   function submit() {
-    const visibleEnd = compact ? "" : end;
-    const issue = problemWith({ title, at, end: visibleEnd });
-    const start = fromLocalInput(at);
+    const scheduleDate = form.kind === "schedule" && !hasTime;
+    const selectedAt = scheduleDate ? at.split("T")[0] : at;
+    const selectedEnd = scheduleDate || compact ? "" : end;
+    const issue = problemWith({
+      title,
+      at: selectedAt,
+      end: selectedEnd,
+      dateOnly: scheduleDate,
+    });
+    const start = scheduleDate ? selectedAt : fromLocalInput(at);
     if (issue !== null || start === null) {
-      setInvalidDraft({ title, at, end: visibleEnd });
+      setInvalidDraft({
+        title,
+        at: selectedAt,
+        end: selectedEnd,
+        dateOnly: scheduleDate,
+      });
       return;
     }
     setInvalidDraft(null);
@@ -128,12 +144,18 @@ export function PlannerForm({
     const originalStart = schedule?.startAt ?? reminder?.dueAt;
     const originalEnd = schedule?.endAt;
     const savedStart =
-      originalStart && at === toLocalInput(originalStart)
+      originalStart &&
+      isDateOnly(originalStart) === scheduleDate &&
+      at === toLocalInput(originalStart)
         ? originalStart
         : start;
     // 结束时间不在精简表单中；改期时一起平移，保留时长，避免被不可编辑的旧结束时间挡住。
     const shiftedEnd =
-      compact && schedule && originalEnd && savedStart !== schedule.startAt
+      !scheduleDate &&
+      compact &&
+      schedule &&
+      originalEnd &&
+      savedStart !== schedule.startAt
         ? new Date(
             Date.parse(originalEnd) +
               Date.parse(savedStart) -
@@ -143,15 +165,17 @@ export function PlannerForm({
     void onSave({
       title: title.trim(),
       start: savedStart,
-      end: compact
-        ? (shiftedEnd ?? null)
-        : originalEnd && end === toLocalInput(originalEnd)
-          ? originalEnd
-          : end
-            ? fromLocalInput(end)
-            : null,
+      end: scheduleDate
+        ? null
+        : compact
+          ? (shiftedEnd ?? null)
+          : originalEnd && end === toLocalInput(originalEnd)
+            ? originalEnd
+            : end
+              ? fromLocalInput(end)
+              : null,
       repeat,
-      remindBefore: lead === "" ? null : Number(lead),
+      remindBefore: scheduleDate || lead === "" ? null : Number(lead),
       place: place.trim(),
       notes: notes.trim() || null,
     });
@@ -188,24 +212,28 @@ export function PlannerForm({
         >
           <Field
             label={
-              form.kind === "schedule" ? uiText("startTime") : uiText("dueTime")
+              form.kind === "schedule"
+                ? uiText(hasTime ? "startTime" : "startDate")
+                : uiText("dueTime")
             }
             control={(id) => (
               <DatePicker
                 id={id}
                 label={
                   form.kind === "schedule"
-                    ? uiText("startTime")
+                    ? uiText(hasTime ? "startTime" : "startDate")
                     : uiText("dueTime")
                 }
-                withTime
-                value={at}
+                withTime={form.kind === "reminder" || hasTime}
+                value={
+                  hasTime || form.kind === "reminder" ? at : at.split("T")[0]
+                }
                 disabled={pending}
                 onChange={setAt}
               />
             )}
           />
-          {form.kind === "schedule" && !compact ? (
+          {form.kind === "schedule" && hasTime && !compact ? (
             <Field
               label={uiText("endTime")}
               control={(id) => (
@@ -221,75 +249,105 @@ export function PlannerForm({
             />
           ) : null}
         </FieldGroup>
-        {form.kind === "schedule" && !compact ? (
+        {form.kind === "schedule" ? (
           <>
-            <FieldGroup className="grid grid-cols-1 gap-3 @md:grid-cols-2">
-              <Field
-                label={uiText("repeat")}
-                control={(id) => (
-                  <Select
-                    value={repeat}
-                    disabled={pending}
-                    onValueChange={(value) => setRepeat(value as Repeat)}
-                  >
-                    <SelectTrigger id={id} className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectGroup>
-                        {REPEATS.map((option) => (
-                          <SelectItem key={option} value={option}>
-                            {repeatLabel(option)}
-                          </SelectItem>
-                        ))}
-                      </SelectGroup>
-                    </SelectContent>
-                  </Select>
-                )}
+            <FormField orientation="horizontal" data-disabled={pending}>
+              <Checkbox
+                id={timeToggleId}
+                checked={hasTime}
+                disabled={pending}
+                onCheckedChange={(checked) => {
+                  const enabled = checked === true;
+                  setHasTime(enabled);
+                  setAt((value) =>
+                    enabled
+                      ? value && !value.includes("T")
+                        ? `${value}T09:00`
+                        : value
+                      : value,
+                  );
+                  setInvalidDraft(null);
+                }}
               />
-              <Field
-                label={uiText("notification")}
-                control={(id) => (
-                  <Select
-                    value={lead || "at-time"}
-                    disabled={pending}
-                    onValueChange={(value) =>
-                      setLead(value === "at-time" ? "" : value)
-                    }
-                  >
-                    <SelectTrigger id={id} className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectGroup>
-                        {leads.map(([minutes, text]) => (
-                          <SelectItem
-                            key={text}
-                            value={
-                              minutes === null ? "at-time" : String(minutes)
-                            }
-                          >
-                            {text}
-                          </SelectItem>
-                        ))}
-                      </SelectGroup>
-                    </SelectContent>
-                  </Select>
-                )}
-              />
-            </FieldGroup>
-            <Field
-              label={uiText("location")}
-              control={(id) => (
-                <Input
-                  id={id}
-                  value={place}
-                  maxLength={200}
-                  disabled={pending}
-                  onChange={(event) => setPlace(event.target.value)}
+              <FieldLabel htmlFor={timeToggleId}>
+                {uiText("scheduleHasTime")}
+              </FieldLabel>
+            </FormField>
+            {!compact ? (
+              <>
+                <FieldGroup className="grid grid-cols-1 gap-3 @md:grid-cols-2">
+                  <Field
+                    label={uiText("repeat")}
+                    control={(id) => (
+                      <Select
+                        value={repeat}
+                        disabled={pending}
+                        onValueChange={(value) => setRepeat(value as Repeat)}
+                      >
+                        <SelectTrigger id={id} className="w-full">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectGroup>
+                            {REPEATS.map((option) => (
+                              <SelectItem key={option} value={option}>
+                                {repeatLabel(option)}
+                              </SelectItem>
+                            ))}
+                          </SelectGroup>
+                        </SelectContent>
+                      </Select>
+                    )}
+                  />
+                  {hasTime ? (
+                    <Field
+                      label={uiText("notification")}
+                      control={(id) => (
+                        <Select
+                          value={lead || "at-time"}
+                          disabled={pending}
+                          onValueChange={(value) =>
+                            setLead(value === "at-time" ? "" : value)
+                          }
+                        >
+                          <SelectTrigger id={id} className="w-full">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectGroup>
+                              {leads.map(([minutes, text]) => (
+                                <SelectItem
+                                  key={text}
+                                  value={
+                                    minutes === null
+                                      ? "at-time"
+                                      : String(minutes)
+                                  }
+                                >
+                                  {text}
+                                </SelectItem>
+                              ))}
+                            </SelectGroup>
+                          </SelectContent>
+                        </Select>
+                      )}
+                    />
+                  ) : null}
+                </FieldGroup>
+                <Field
+                  label={uiText("location")}
+                  control={(id) => (
+                    <Input
+                      id={id}
+                      value={place}
+                      maxLength={200}
+                      disabled={pending}
+                      onChange={(event) => setPlace(event.target.value)}
+                    />
+                  )}
                 />
-              )}
-            />
+              </>
+            ) : null}
           </>
         ) : null}
         <Field

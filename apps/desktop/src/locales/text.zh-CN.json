@@ -34,6 +34,7 @@
     "fired": "已到点 · {{when}}",
     "form": {
       "titleRequired": "先写一个标题。",
+      "dateIncomplete": "请填写有效日期。",
       "timeIncomplete": "时间要填到哪一天、几点几分。",
       "endIncomplete": "结束时间没有填完整；不填也可以。",
       "endBeforeStart": "结束时间要晚于开始时间。"

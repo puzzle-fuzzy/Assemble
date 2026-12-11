@@ -3,6 +3,10 @@ import Foundation
 
 /// 应用里给人看的文字。界面默认简体中文。
 enum Words {
+    static func on(_ start: ScheduleStart) -> String {
+        start.calendarDate ?? on(WireTime(millis: start.millis))
+    }
+
     static let app = "Assemble"
 
     // ---- 登录 ----

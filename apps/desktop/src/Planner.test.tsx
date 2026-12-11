@@ -437,7 +437,7 @@ describe("日程", () => {
     expect(source.calls.at(-1)).toBe("reminderCancel:reminder-1:2");
   });
 
-  test("新建日程弹窗只有三项，校验后换成 UTC 并默认到点提醒", async () => {
+  test("新建日程弹窗可选择记录时刻，校验后保留原有到点提醒行为", async () => {
     const source = new FakeBridge(
       snapshot({ phase: "signedIn", planner: listing() }),
     );
@@ -450,7 +450,7 @@ describe("日程", () => {
     page = dialog("新建日程");
     expect(
       [...page.querySelectorAll("label")].map((label) => label.textContent),
-    ).toEqual(["标题", "开始时间", "备注"]);
+    ).toEqual(["标题", "开始时间", "记录具体时间", "备注"]);
     expect(document.activeElement).toBe(field(page, "标题"));
     await click(button(page, "保存"));
     expect(text(page)).toContain("先写一个标题。");
@@ -492,7 +492,7 @@ describe("日程", () => {
     expect(button(page, "保存")).toBeUndefined();
   });
 
-  test("编辑日程弹窗只有三项，带版本保存且保留未展示的原有设置", async () => {
+  test("编辑日程弹窗可清空时刻，带版本保存且保留未展示的原有设置", async () => {
     const source = new FakeBridge(
       snapshot({ phase: "signedIn", planner: listing() }),
     );
@@ -505,7 +505,7 @@ describe("日程", () => {
     // 从现在这一条填起，时间是这台电脑的本地时间。
     expect(
       [...editor.querySelectorAll("label")].map((label) => label.textContent),
-    ).toEqual(["标题", "开始时间", "备注"]);
+    ).toEqual(["标题", "开始时间", "记录具体时间", "备注"]);
     expect(field(editor, "标题").value).toBe("火车");
     expect(field(editor, "开始时间").value).toBe("2026-11-26 09:00");
     expect(field(editor, "备注").value).toBe("带身份证");

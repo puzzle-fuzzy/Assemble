@@ -1709,7 +1709,8 @@ pub async fn schedule_get(
     let owner = planner_owner(&state)?;
     let options = RequestOptions::new(&owner.cancel);
     let schedule = planner_result(&state, &owner, state.client.schedule(&id, &options).await)?;
-    let mut view = crate::planner::schedule_view(&schedule, vec![schedule.content.start_at]);
+    let mut view =
+        crate::planner::schedule_view(&schedule, vec![schedule.content.start_at.sort_at()]);
     view.status = Some(schedule.status);
     Ok(view)
 }

@@ -7,7 +7,7 @@ publish.workspace = true
 description = "Assemble 服务端与桌面端之间的线上契约：账户、设备、云盘、发送、事件与桌面登录"
 
 [dependencies]
-chrono.workspace = true
+chrono = { workspace = true, features = ["serde"] }
 serde.workspace = true
 url.workspace = true
 

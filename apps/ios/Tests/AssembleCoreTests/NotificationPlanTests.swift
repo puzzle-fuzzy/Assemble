@@ -13,7 +13,7 @@ struct NotificationPlanTests {
         Schedule(
             id: "s-\(title)", version: 1, status: status, createdBy: "测试",
             createdAt: WireTime(millis: now - 1_000_000), updatedAt: WireTime(millis: now - 1_000_000),
-            title: title, location: nil, startAt: WireTime(millis: startAt), endAt: endAt.map { WireTime(millis: $0) },
+            title: title, location: nil, startAt: ScheduleStart(at: WireTime(millis: startAt)), endAt: endAt.map { WireTime(millis: $0) },
             repeatRule: repeating, repeatUntil: repeatUntil.map { WireTime(millis: $0) },
             remindBefore: remindBefore, notes: notes
         )

@@ -227,7 +227,7 @@ fn validate_window(from: Timestamp, until: Timestamp) -> Result<(), QueryProblem
     let from = from.as_millis();
     let until = until.as_millis();
     // exclusive 上界多放一毫秒即可包含最后一个可保存时刻，不扩展到五位数年份。
-    if from < EARLIEST_MILLIS || until > LATEST_MILLIS + 1 || from >= until {
+    if from < EARLIEST_MILLIS - 8 * 3_600_000 || until > LATEST_MILLIS + 1 || from >= until {
         return Err(QueryProblem::InvalidWindow);
     }
     if until - from > MAX_WINDOW_MILLIS {
@@ -255,6 +255,8 @@ fn validate_page(page_size: u16, cursor: Option<&str>) -> Result<(), QueryProble
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScheduleSummary {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub date_only: bool,
     pub id: String,
     pub version: i64,
     pub status: ScheduleStatus,
@@ -272,6 +274,7 @@ impl From<&Schedule> for ScheduleSummary {
             id: schedule.id.clone(),
             version: schedule.version,
             status: schedule.status,
+            date_only: schedule.content.start_at.is_date_only(),
             title: schedule.content.title.clone(),
             participants: schedule.participants.clone(),
             location: schedule.content.location.clone(),
@@ -488,7 +491,7 @@ mod tests {
             )
             .valid()
         );
-        assert!(!Query::new(at("1989-12-31T23:00:00Z"), at("1990-01-01T01:00:00Z")).valid());
+        assert!(!Query::new(at("1989-12-31T15:59:59.999Z"), at("1990-01-01T01:00:00Z")).valid());
     }
 
     #[test]
@@ -599,7 +602,7 @@ mod tests {
             updated_at: query().until,
             content: ScheduleContent {
                 title: "月末安排".into(),
-                start_at: at("2026-01-31T01:00:00Z"),
+                start_at: at("2026-01-31T01:00:00Z").into(),
                 end_at: None,
                 repeat: Repeat::Monthly,
                 repeat_until: None,

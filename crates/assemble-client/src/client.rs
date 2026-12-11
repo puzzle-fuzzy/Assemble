@@ -744,7 +744,11 @@ impl Client {
 
     /// `GET /v1/planner`：日程、提醒与还没读的通知。
     pub async fn planner(&self, options: &RequestOptions<'_>) -> Result<Planner, ClientError> {
-        self.call_json(Call::get("/v1/planner"), options).await
+        self.call_json(
+            Call::get("/v1/planner").header("x-assemble-date-only-schedules", "1".to_owned()),
+            options,
+        )
+        .await
     }
 
     /// 独立时间窗查询；游标失效原样返回，调用者重新读取后才能拼接结果。

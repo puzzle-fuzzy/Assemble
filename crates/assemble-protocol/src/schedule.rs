@@ -1,12 +1,14 @@
 //! 日程规划的第一批：日程、提醒，以及它们到点之后生成的通知。
 //!
-//! 日程是一段有开始时间的安排，可以按天、周、月重复；提醒是一件到点要做的事。
-//! 两者到点后各生成一条通知，推给这个账户的每一台在线设备。
+//! 日程按日期记录，具体时刻可省略，可以按天、周、月重复；提醒是一件到点要做的事。
+//! 有具体时刻的日程与提醒到点后生成通知；纯日期记录不生成到点通知。
 //!
 //! 这里只放类型与纯校验。什么时候该提醒、每一场只提醒一次，是服务端的事
 //! （`apps/server`）；重复规则怎么推算，在 `assemble-schedule` 里，两端共用。
 
 use serde::{Deserialize, Serialize};
+
+pub use crate::schedule_start::ScheduleStart;
 
 use crate::primitives::{Timestamp, is_text};
 
@@ -98,7 +100,7 @@ pub struct ScheduleContent {
     pub title: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub location: Option<Location>,
-    pub start_at: Timestamp,
+    pub start_at: ScheduleStart,
     /// 结束时间。重复日程的每一场都持续同样长。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end_at: Option<Timestamp>,
@@ -134,7 +136,9 @@ impl ScheduleContent {
             }
             None => None,
         };
-        if !in_range(self.start_at) {
+        if !self.start_at.in_range()
+            || (self.start_at.is_date_only() && (self.end_at.is_some() || self.lead_minutes() > 0))
+        {
             return None;
         }
         let end_at = match self.end_at {
@@ -153,7 +157,7 @@ impl ScheduleContent {
         };
         let repeat_until = match (self.repeat, self.repeat_until) {
             (_, Some(until)) => {
-                if !in_range(until) || until < self.start_at {
+                if !in_range(until) || until.as_millis() < self.start_at.as_millis() {
                     return None;
                 }
                 Some(until)
@@ -376,13 +380,25 @@ mod tests {
         ScheduleContent {
             title: " 火车 ".into(),
             location: None,
-            start_at: at("2026-11-25T01:00:00.000Z"),
+            start_at: at("2026-11-25T01:00:00.000Z").into(),
             end_at: None,
             repeat: Repeat::None,
             repeat_until: None,
             remind_before: None,
             notes: None,
         }
+    }
+
+    #[test]
+    fn date_only_schedules_have_no_end_time_or_notification_lead() {
+        let mut value = content();
+        value.start_at = serde_json::from_str("\"2026-10-02\"").unwrap();
+        assert!(value.cleaned().is_some());
+        value.end_at = Some(at("2026-10-02T21:00:00+08:00"));
+        assert!(value.cleaned().is_none());
+        value.end_at = None;
+        value.remind_before = Some(30);
+        assert!(value.cleaned().is_none());
     }
 
     #[test]
@@ -437,7 +453,7 @@ mod tests {
         assert_eq!(repeating.cleaned().unwrap().repeat, Repeat::Monthly);
 
         let mut far_past = content();
-        far_past.start_at = at("1899-01-01T00:00:00.000Z");
+        far_past.start_at = at("1899-01-01T00:00:00.000Z").into();
         assert!(far_past.cleaned().is_none());
 
         let reminder = ReminderContent {

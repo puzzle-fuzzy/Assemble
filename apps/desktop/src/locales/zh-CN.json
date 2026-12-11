@@ -1,4 +1,6 @@
 {
+  "startDate": "开始日期",
+  "scheduleHasTime": "记录具体时间",
   "moviesAndTV": "影视",
   "loadingMediaLibrary": "正在载入片库…",
   "mediaLibraryScope": "影视片库范围",

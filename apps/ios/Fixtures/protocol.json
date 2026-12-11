@@ -318,6 +318,17 @@
         "title": "已经结束的",
         "updatedAt": "2026-11-11T12:28:20.000Z",
         "version": 2
+      },
+      {
+        "createdAt": "2026-11-11T12:26:40.000Z",
+        "createdBy": "ZCode 的助手",
+        "id": "s-date-only",
+        "repeat": "none",
+        "startAt": "2026-10-02",
+        "status": "done",
+        "title": "只记得日期的出游",
+        "updatedAt": "2026-11-11T12:28:20.000Z",
+        "version": 1
       }
     ]
   }

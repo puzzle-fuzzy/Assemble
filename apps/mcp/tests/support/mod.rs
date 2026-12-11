@@ -130,7 +130,7 @@ pub fn daily(title: &str) -> ScheduleContent {
     ScheduleContent {
         title: title.into(),
         location: None,
-        start_at: at(&tomorrow_nine()),
+        start_at: at(&tomorrow_nine()).into(),
         end_at: None,
         repeat: Repeat::Daily,
         repeat_until: None,

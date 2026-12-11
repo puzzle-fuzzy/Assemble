@@ -97,7 +97,7 @@ fn after_days(days: i64) -> Timestamp {
 fn schedule_content(at: Timestamp) -> ScheduleContent {
     ScheduleContent {
         title: "远处的完整日程".into(),
-        start_at: at,
+        start_at: at.into(),
         end_at: Timestamp::from_millis(at.as_millis() + 3_600_000),
         repeat: Repeat::None,
         repeat_until: None,

@@ -1,4 +1,6 @@
 {
+  "startDate": "Start date",
+  "scheduleHasTime": "Include a time",
   "moviesAndTV": "Movies & TV",
   "loadingMediaLibrary": "Loading library…",
   "mediaLibraryScope": "Media library scope",

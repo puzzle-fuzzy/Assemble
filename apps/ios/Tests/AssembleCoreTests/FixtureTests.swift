@@ -64,17 +64,17 @@ struct FixtureTests {
 
         let planner = fixture.planner
         #expect(planner.revision.value == 9_007_199_254_740_993)
-        #expect(planner.schedules.count == 7)
+        #expect(planner.schedules.count == 8)
         #expect(planner.reminders.count == 5)
         #expect(planner.notifications.count == 3)
         // 重复规则在 Swift 里叫 repeatRule，线上叫 repeat。
-        #expect(planner.schedules.map(\.repeatRule) == [.none, .none, .daily, .weekly, .monthly, .none, .none])
+        #expect(planner.schedules.map(\.repeatRule) == [.none, .none, .daily, .weekly, .monthly, .none, .none, .none])
         #expect(planner.schedules[0].remindBefore == 90)
         #expect(planner.schedules[1].remindBefore == nil)
         #expect(planner.schedules[1].title == "与 🐟 的会面：季度回顾")
         #expect(planner.schedules[0].location?.label == "杭州东站")
         #expect(planner.schedules[2].repeatUntil != nil)
-        #expect(planner.schedules.map(\.status) == [.upcoming, .upcoming, .upcoming, .upcoming, .upcoming, .done, .cancelled])
+        #expect(planner.schedules.map(\.status) == [.upcoming, .upcoming, .upcoming, .upcoming, .upcoming, .done, .cancelled, .done])
         #expect(planner.reminders.map(\.status) == [.scheduled, .scheduled, .fired, .dismissed, .cancelled])
         #expect(planner.reminders[0].notes == "驿站 8 点关门\n带上取件码")
         #expect(planner.notifications.map(\.kind) == [.schedule, .reminder, .schedule])

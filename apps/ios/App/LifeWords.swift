@@ -80,7 +80,7 @@ extension Words {
         case let .reminder(value):
             return ["提醒 · \(lifeTime(value.dueAt))", value.notes].compactMap { $0 }.joined(separator: "\n")
         case let .schedule(value):
-            var lines = ["日程 · \(lifeTime(value.startAt))"]
+            var lines = ["日程 · \(value.startAt.calendarDate ?? lifeTime(WireTime(millis: value.startAt.millis)))"]
             if let end = value.endAt { lines.append("到 \(lifeTime(end))") }
             if let location = value.location { lines.append("\(location.label) \(location.address)") }
             if value.repeat != .none { lines.append(repeatRule(value.repeat, until: value.repeatUntil)) }

@@ -67,7 +67,7 @@ fn content(
     ScheduleContent {
         title: title.to_owned(),
         location: None,
-        start_at: at(start_at),
+        start_at: at(start_at).into(),
         end_at: None,
         repeat,
         repeat_until: None,
@@ -123,6 +123,15 @@ fn schedules() -> Vec<Schedule> {
         schedule("s-monthly", monthly, ScheduleStatus::Upcoming, 3),
         schedule("s-done", finished.clone(), ScheduleStatus::Done, 2),
         schedule("s-cancelled", finished, ScheduleStatus::Cancelled, 2),
+        schedule(
+            "s-date-only",
+            ScheduleContent {
+                start_at: serde_json::from_str("\"2026-10-02\"").unwrap(),
+                ..content("只记得日期的出游", 1_794_000_000_000, Repeat::None, None)
+            },
+            ScheduleStatus::Done,
+            1,
+        ),
     ]
 }
 

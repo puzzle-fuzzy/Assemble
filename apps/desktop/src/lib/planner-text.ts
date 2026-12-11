@@ -22,9 +22,40 @@ function startOfDay(date: Date): number {
 
 const pad = (value: number) => String(value).padStart(2, "0");
 
+/** 纯日期不经过 UTC 解析，避免在其他时区显示为前一天。 */
+export function isDateOnly(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return false;
+  const [year, month, day] = match.slice(1).map(Number);
+  const date = new Date(year, month - 1, day);
+  return (
+    year >= 1990 &&
+    year <= 9999 &&
+    date.getFullYear() === year &&
+    date.getMonth() === month - 1 &&
+    date.getDate() === day
+  );
+}
+
+function displayDate(value: string): Date {
+  if (isDateOnly(value)) {
+    const [year, month, day] = value.split("-").map(Number);
+    return new Date(year, month - 1, day);
+  }
+  return new Date(value);
+}
+
+/** Rust 日期索引只用固定北京时间回读日期，不用用户所在时区推断发生时刻。 */
+export function occurrenceDate(value: string): string {
+  return new Date(new Date(value).getTime() + 8 * 3600000)
+    .toISOString()
+    .slice(0, 10);
+}
+
 /** 给日期时间选择器用的本地时间值：`YYYY-MM-DDTHH:mm`。 */
 export function toLocalInput(iso: string): string {
-  const at = new Date(iso);
+  if (isDateOnly(iso)) return iso;
+  const at = displayDate(iso);
   if (Number.isNaN(at.getTime())) return "";
   return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:${pad(at.getMinutes())}`;
 }
@@ -53,13 +84,14 @@ export function fromLocalInput(value: string): string | null {
 
 /** `HH:mm`。 */
 export function clock(iso: string): string {
-  const at = new Date(iso);
+  if (isDateOnly(iso)) return "";
+  const at = displayDate(iso);
   return `${pad(at.getHours())}:${pad(at.getMinutes())}`;
 }
 
 /** 相对"现在"是哪一天：昨天、今天、明天、后天，本周内说周几，再远说月日。 */
 export function dayLabel(iso: string, now: number): string {
-  const at = new Date(iso);
+  const at = displayDate(iso);
   const days = Math.round(
     (startOfDay(at) - startOfDay(new Date(now))) / 86_400_000,
   );
@@ -117,7 +149,7 @@ export function ago(iso: string, now: number): string {
 
 /** `M月D日`；不是 `now` 那一年的，前面带上年份。 */
 function monthDay(iso: string, now: number, includeYear = true): string {
-  const at = new Date(iso);
+  const at = displayDate(iso);
   const locale = textLocale();
   return new Intl.DateTimeFormat(locale, {
     // 语言只决定格式；不设置 timeZone，继续按本机的年月日显示。
@@ -183,7 +215,11 @@ export function scheduleLine(schedule: ScheduleView, now: number): string {
           end: clock(schedule.endAt),
         })
       : clock(at);
-    parts.push(text("planner.at", { day: dayLabel(at, now), time }));
+    parts.push(
+      isDateOnly(schedule.startAt)
+        ? dayLabel(occurrenceDate(at), now)
+        : text("planner.at", { day: dayLabel(at, now), time }),
+    );
   }
   if (schedule.repeat !== "none") {
     const repeat = repeatLabel(schedule.repeat);
@@ -212,7 +248,11 @@ export function laterLabel(schedule: ScheduleView, now: number): string | null {
   if (rest.length === 0) return null;
   const shown = rest
     .slice(0, 3)
-    .map((iso) => `${monthDay(iso, now)} ${clock(iso)}`);
+    .map((iso) =>
+      isDateOnly(schedule.startAt)
+        ? monthDay(occurrenceDate(iso), now)
+        : `${monthDay(iso, now)} ${clock(iso)}`,
+    );
   const more =
     rest.length > 3
       ? text("planner.later.totalSuffix", { count: rest.length })
@@ -236,6 +276,7 @@ export interface PlannerDraft {
   at: string;
   /** 日程的结束时间；提醒没有这一项。 */
   end: string;
+  dateOnly?: boolean;
 }
 
 /**
@@ -247,6 +288,9 @@ export interface PlannerDraft {
 export function problemWith(draft: PlannerDraft): string | null {
   if (draft.title.trim().length === 0)
     return text("planner.form.titleRequired");
+  if (draft.dateOnly) {
+    return isDateOnly(draft.at) ? null : text("planner.form.dateIncomplete");
+  }
   const start = fromLocalInput(draft.at);
   if (start === null) return text("planner.form.timeIncomplete");
   const end = draft.end ? fromLocalInput(draft.end) : null;

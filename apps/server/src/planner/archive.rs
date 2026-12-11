@@ -321,8 +321,8 @@ pub async fn import(pool: &SqlitePool, directory: &Path, email: &str) -> Result<
         match record.resource.as_str() {
             "schedules" => {
                 let content: ScheduleContent = parsed(&record.data)?;
-                sqlx::query("INSERT INTO schedules(id,account_id,title,location_label,location_address,start_at,end_at,repeat,repeat_until,remind_before,notes,status,version,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'Jarvis',?,?)")
-                    .bind(&target).bind(&account).bind(&content.title).bind(content.location.as_ref().map(|l|&l.label)).bind(content.location.as_ref().map(|l|&l.address)).bind(content.start_at.as_millis()).bind(content.end_at.map(Timestamp::as_millis)).bind(super::spelling(&content.repeat)).bind(content.repeat_until.map(Timestamp::as_millis)).bind(content.remind_before.map(i64::from)).bind(&content.notes).bind(super::spelling(&status::<ScheduleStatus>(record)?)).bind(record.version).bind(record.created_at).bind(record.updated_at).execute(&mut *tx).await?;
+                sqlx::query("INSERT INTO schedules(id,account_id,title,location_label,location_address,start_at,end_at,repeat,repeat_until,remind_before,notes,status,version,created_by,created_at,updated_at,date_only) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'Jarvis',?,?,?)")
+                    .bind(&target).bind(&account).bind(&content.title).bind(content.location.as_ref().map(|l|&l.label)).bind(content.location.as_ref().map(|l|&l.address)).bind(content.start_at.as_millis()).bind(content.end_at.map(Timestamp::as_millis)).bind(super::spelling(&content.repeat)).bind(content.repeat_until.map(Timestamp::as_millis)).bind(content.remind_before.map(i64::from)).bind(&content.notes).bind(super::spelling(&status::<ScheduleStatus>(record)?)).bind(record.version).bind(record.created_at).bind(record.updated_at).bind(content.start_at.is_date_only()).execute(&mut *tx).await?;
             }
             "reminders" => {
                 let content: ReminderContent = parsed(&record.data)?;

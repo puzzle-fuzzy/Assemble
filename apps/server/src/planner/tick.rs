@@ -86,7 +86,7 @@ pub async fn run_once(state: &Shared, now: Timestamp) -> Result<Report, sqlx::Er
     // 上一次出现最晚也晚不过截止时刻；再往前让出宽限与最大提前量。
     let candidates: Vec<ScheduleRow> = sqlx::query_as(
         "SELECT * FROM schedules \
-         WHERE status = 'upcoming' AND start_at <= ? \
+         WHERE status = 'upcoming' AND date_only = 0 AND start_at <= ? \
          AND (repeat_until IS NULL OR repeat_until >= ?) \
          ORDER BY start_at, rowid",
     )
@@ -158,6 +158,9 @@ async fn announce_occurrence(
     schedule: &ScheduleRow,
     now: Timestamp,
 ) -> Result<bool, sqlx::Error> {
+    if schedule.date_only {
+        return Ok(false);
+    }
     let lead = schedule.remind_before.unwrap_or(0) * MINUTE;
     let rule = Recurrence::new(
         schedule.start_at,
@@ -178,6 +181,13 @@ async fn announce_occurrence(
     }
 
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    // 取得候选后用户可能已清空时间或取消日程；在写通知的同一事务内重新核验版本。
+    let current: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM schedules WHERE id=? AND version=? AND status='upcoming' AND date_only=0)")
+        .bind(&schedule.id).bind(schedule.version).fetch_one(&mut *tx).await?;
+    if !current {
+        tx.rollback().await?;
+        return Ok(false);
+    }
     // 同一场已经提醒过：主键撞上，什么都不改。
     let suppressed: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM planner_import_baselines WHERE account_id=? AND schedule_id=? AND skip_through_at>=?)")
         .bind(&schedule.account_id).bind(&schedule.id).bind(occurrence).fetch_one(&mut *tx).await?;
@@ -335,7 +345,7 @@ mod tests {
         ScheduleContent {
             title: "周会".into(),
             location: None,
-            start_at: Timestamp::from_millis(first).unwrap(),
+            start_at: Timestamp::from_millis(first).unwrap().into(),
             end_at: None,
             repeat: Repeat::Daily,
             repeat_until: None,
@@ -349,6 +359,62 @@ mod tests {
             repeat: Repeat::None,
             ..daily_at(start)
         }
+    }
+
+    #[tokio::test]
+    async fn a_date_only_schedule_never_announces_midnight_but_can_gain_a_real_time() {
+        let world = new_world().await;
+        let mut content = once_at(nine());
+        content.start_at = serde_json::from_str("\"2026-11-25\"").unwrap();
+        let id = schedule(&world, content).await;
+        assert_eq!(schedule_tick(&world, beijing(2026, 11, 25, 0, 0)).await, 0);
+        assert_eq!(schedule_tick(&world, nine()).await, 0);
+        let before = schedules::load(&world.state.pool, &world.identity.account_id, &id)
+            .await
+            .unwrap();
+        assert!(before.content().start_at.is_date_only());
+        let input = assemble_protocol::schedule::ScheduleUpdate {
+            version: before.version,
+            content: once_at(nine()),
+        };
+        let _ = schedules::update(
+            State(world.state.clone()),
+            world.identity.clone(),
+            axum::extract::Path(id),
+            Bytes::from(serde_json::to_vec(&input).unwrap()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(schedule_tick(&world, nine()).await, 1);
+    }
+
+    #[tokio::test]
+    async fn clearing_the_clock_after_tick_selection_cannot_publish_an_old_notification() {
+        let world = new_world().await;
+        let id = schedule(&world, once_at(nine())).await;
+        let old = schedules::load(&world.state.pool, &world.identity.account_id, &id)
+            .await
+            .unwrap();
+        let mut content = old.content();
+        content.start_at = serde_json::from_str("\"2026-11-25\"").unwrap();
+        let input = assemble_protocol::schedule::ScheduleUpdate {
+            version: old.version,
+            content,
+        };
+        let _ = schedules::update(
+            State(world.state.clone()),
+            world.identity.clone(),
+            axum::extract::Path(id),
+            Bytes::from(serde_json::to_vec(&input).unwrap()),
+        )
+        .await
+        .unwrap();
+        assert!(
+            !announce_occurrence(&world.state, &old, Timestamp::from_millis(nine()).unwrap())
+                .await
+                .unwrap()
+        );
+        assert!(notification_ids(&world, nine()).await.is_empty());
     }
 
     /// 名单里此刻能看到的通知编号。

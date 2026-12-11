@@ -251,6 +251,7 @@ public struct AssembleAPI: Sendable {
         let base = origin.appending(path: path)
         var request = URLRequest(url: query.isEmpty ? base : base.appending(queryItems: query))
         request.httpMethod = method
+        request.setValue("1", forHTTPHeaderField: "x-assemble-date-only-schedules")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let body {
             request.httpBody = body

@@ -276,12 +276,14 @@ export function PlannerAgendaBrowser({
               className="flex flex-wrap items-center gap-2 py-3"
               data-planner-schedule={entry.schedule.id}
             >
-              <time
-                dateTime={entry.occurrenceAt}
-                className="text-xs text-muted-foreground"
-              >
-                {clock(entry.occurrenceAt)}
-              </time>
+              {!entry.schedule.dateOnly ? (
+                <time
+                  dateTime={entry.occurrenceAt}
+                  className="text-xs text-muted-foreground"
+                >
+                  {clock(entry.occurrenceAt)}
+                </time>
+              ) : null}
               <PlannerPeople contacts={entry.schedule.participants ?? []} />
               <span className="min-w-0 flex-1 text-sm font-medium">
                 {entry.schedule.title}
