@@ -105,6 +105,7 @@ async function mounted(initial: Snapshot) {
       }}
     />,
   );
+  await click(button(view.host, "近期"));
   return {
     ...view,
     source,

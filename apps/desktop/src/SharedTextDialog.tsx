@@ -1,10 +1,24 @@
 // 一个账户一份文本；读回只更新基线，较新的本机草稿不能被旧请求覆盖。
 
 import { Button } from "@assemble/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@assemble/ui/dialog";
 import { Textarea } from "@assemble/ui/textarea";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { toBridgeError } from "@/lib/bridge";
-import { useDesktopTranslation } from "@/lib/i18n";
+import { uiText, useDesktopTranslation } from "@/lib/i18n";
 import {
   SHARED_TEXT_MAX_BYTES,
   type SharedText,
@@ -28,12 +42,64 @@ interface EditorState {
   failed: boolean;
 }
 
-export function SharedTextPage({
+export function SharedTextDialog({
+  source,
+  open,
+  onOpenChange,
+  onRestoreFocus,
+  onOpenAccount,
+}: {
+  source: SharedTextBridge | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onRestoreFocus: () => void;
+  onOpenAccount: () => void;
+}) {
+  useDesktopTranslation();
+  const renderContent = (contents: ReactNode) => (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg"
+        {...(source ? { "aria-describedby": undefined } : {})}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          onRestoreFocus();
+        }}
+      >
+        <DialogHeader className="pr-8">
+          <DialogTitle>{t("title")}</DialogTitle>
+          {!source && (
+            <DialogDescription>{t("signInRequired")}</DialogDescription>
+          )}
+        </DialogHeader>
+        {contents}
+      </DialogContent>
+    </Dialog>
+  );
+  return source ? (
+    <SharedTextEditor
+      source={source}
+      active={open}
+      renderContent={renderContent}
+    />
+  ) : (
+    renderContent(
+      <Button className="justify-self-start" onClick={onOpenAccount}>
+        {uiText("accountCenter")}
+      </Button>,
+    )
+  );
+}
+
+// 对话框关闭时只卸载可见内容，已提交的写入和本机草稿由同一账户的编辑器继续持有。
+export function SharedTextEditor({
   source,
   active,
+  renderContent,
 }: {
   source: SharedTextBridge;
   active: boolean;
+  renderContent?: (editor: ReactNode) => ReactNode;
 }) {
   useDesktopTranslation();
   const statusId = useId();
@@ -252,16 +318,17 @@ export function SharedTextPage({
           : view.saving || unsaved
             ? "saving"
             : "synced";
-  return (
-    <div className="flex min-h-96 flex-col gap-3">
+  const editor = (
+    <div className="flex min-h-0 flex-col gap-3">
       <Textarea
         aria-label={t("title")}
         aria-describedby={statusId}
         aria-invalid={oversized}
-        disabled={view.server === null}
+        readOnly={view.server === null}
         value={view.draft}
         spellCheck={false}
-        className="min-h-[60dvh] flex-1 resize-y font-mono"
+        className="min-h-36 max-h-[calc(100dvh-10rem)] resize-y font-mono"
+        rows={7}
         onChange={(event) => {
           if (!state.current.server) return;
           edit.current++;
@@ -321,4 +388,5 @@ export function SharedTextPage({
       )}
     </div>
   );
+  return renderContent ? renderContent(editor) : editor;
 }

@@ -21,6 +21,7 @@ import { uiText, useDesktopTranslation } from "@/lib/i18n";
 import { plannerSyncStatus, plannerSyncText } from "@/lib/planner-sync";
 import { agenda } from "@/lib/planner-text";
 import type {
+  PlannerAgendaEntry,
   ReminderContent,
   ReminderView,
   ScheduleContent,
@@ -43,6 +44,7 @@ export interface PlannerCardProps {
   snapshot: Snapshot | null;
   onError: (message: string | null) => void;
   active?: boolean;
+  mode?: "schedule" | "contacts";
   query?: string;
   onQueryChange: (query: string) => void;
 }
@@ -64,6 +66,7 @@ export function PlannerCard({
   snapshot,
   onError,
   active = true,
+  mode = "schedule",
   query = "",
   onQueryChange,
 }: PlannerCardProps) {
@@ -71,11 +74,13 @@ export function PlannerCard({
   const [pending, setPending] = useState(false);
   const [form, setForm] = useState<Form | null>(null);
   const [showForm, setShowForm] = useState(false);
-  const [tab, setTab] = useState<"recent" | "calendar" | "year" | "contacts">(
-    "recent",
-  );
+  const [formMode, setFormMode] = useState(mode);
+  const editing = showForm && formMode === mode;
+  const [tab, setTab] = useState<"recent" | "calendar" | "year">("calendar");
+  const showRecent = mode === "schedule" && tab === "recent";
   const [detail, setDetail] = useState<{
     identity: string;
+    mode: typeof mode;
     id: string;
     occurrence?: { startAt: string; endAt?: string; version: number };
   } | null>(null);
@@ -83,6 +88,7 @@ export function PlannerCard({
   function edit(next: Form) {
     setDetail(null);
     setForm(next);
+    setFormMode(mode);
     setShowForm(true);
   }
   const signedInAs =
@@ -137,7 +143,7 @@ export function PlannerCard({
     setPending(false);
     setForm(null);
     setShowForm(false);
-    setTab("recent");
+    setTab("calendar");
     setDetail(null);
     setPeopleRevision(0);
   }, [currentScope]);
@@ -211,6 +217,7 @@ export function PlannerCard({
     if (scope.current === currentScope && compose !== null) {
       setTab("recent");
       setForm({ kind: compose, original: null });
+      setFormMode("schedule");
       setShowForm(true);
     }
   }, [compose, currentScope]);
@@ -226,11 +233,11 @@ export function PlannerCard({
     }
   }, [focus]);
   useEffect(() => {
-    if (focus === null || !active || showForm) return;
+    if (focus === null || !active || editing || mode !== "schedule") return;
     const row = focused.current;
     if (row && typeof row.scrollIntoView === "function")
       row.scrollIntoView({ block: "center" });
-  }, [focus, active, showForm]);
+  }, [focus, active, editing, mode]);
 
   if (snapshot == null || snapshot.session.phase !== "signedIn") return null;
   const deviceName = snapshot.session.device.name;
@@ -312,6 +319,23 @@ export function PlannerCard({
     if (code === null || STALE.has(code)) await close();
   }
 
+  function openOccurrence(entry: PlannerAgendaEntry) {
+    setDetail({
+      identity: sessionIdentity,
+      mode,
+      id: entry.schedule.id,
+      occurrence: {
+        startAt: entry.occurrenceAt,
+        endAt: entry.occurrenceEndAt,
+        version: entry.schedule.version,
+      },
+    });
+  }
+
+  function newOnDate(date: string) {
+    edit({ kind: "schedule", original: null, initialDate: date });
+  }
+
   const entries = planner ? agenda(planner, Date.now()) : [];
   const original = form?.original ?? null;
   const needle = query.trim().toLocaleLowerCase();
@@ -330,23 +354,29 @@ export function PlannerCard({
     <Card>
       <CardHeader
         className={
-          showForm
+          editing
             ? "sr-only"
             : "flex flex-row flex-wrap items-center justify-between gap-3"
         }
       >
-        <CardTitle className="sr-only">{uiText("schedule")}</CardTitle>
-        {!showForm ? (
+        <CardTitle className="sr-only">
+          {uiText(mode === "contacts" ? "addressBook" : "schedule")}
+        </CardTitle>
+        {!editing ? (
           <>
             <Input
               className="w-full sm:w-64"
-              aria-label={uiText("searchSchedulesAndReminders")}
+              aria-label={uiText(
+                mode === "contacts"
+                  ? "plannerContactSearch"
+                  : "searchSchedulesAndReminders",
+              )}
               placeholder={uiText("searchEllipsis")}
               value={query}
               onChange={(event) => onQueryChange(event.target.value)}
             />
             <div className="flex max-w-full flex-wrap items-center gap-2">
-              {form ? (
+              {form && formMode === mode ? (
                 <Button
                   size="default"
                   variant="outline"
@@ -356,22 +386,26 @@ export function PlannerCard({
                   {uiText("resumeEditing")}
                 </Button>
               ) : null}
-              <Button
-                size="default"
-                variant="outline"
-                disabled={pending}
-                onClick={() => edit({ kind: "schedule", original: null })}
-              >
-                {uiText("newSchedule")}
-              </Button>
-              <Button
-                size="default"
-                variant="outline"
-                disabled={pending}
-                onClick={() => edit({ kind: "reminder", original: null })}
-              >
-                {uiText("newReminder")}
-              </Button>
+              {mode === "schedule" ? (
+                <>
+                  <Button
+                    size="default"
+                    variant="outline"
+                    disabled={pending}
+                    onClick={() => edit({ kind: "schedule", original: null })}
+                  >
+                    {uiText("newSchedule")}
+                  </Button>
+                  <Button
+                    size="default"
+                    variant="outline"
+                    disabled={pending}
+                    onClick={() => edit({ kind: "reminder", original: null })}
+                  >
+                    {uiText("newReminder")}
+                  </Button>
+                </>
+              ) : null}
             </div>
           </>
         ) : null}
@@ -389,33 +423,31 @@ export function PlannerCard({
           {plannerSyncText("retry")}
         </Button>
       </div>
-      {!showForm ? (
+      {!editing && mode === "schedule" ? (
         <fieldset
-          className="flex gap-2 px-6 pb-4"
+          className="flex flex-wrap gap-2 px-6 pb-4"
           aria-label={uiText("schedule")}
         >
-          {(["recent", "calendar", "year", "contacts"] as const).map((mode) => (
+          {(["calendar", "recent", "year"] as const).map((view) => (
             <Button
-              key={mode}
-              variant={tab === mode ? "default" : "outline"}
+              key={view}
+              variant={tab === view ? "default" : "outline"}
               size="sm"
-              aria-pressed={tab === mode}
-              onClick={() => setTab(mode)}
+              aria-pressed={tab === view}
+              onClick={() => setTab(view)}
             >
               {uiText(
-                mode === "recent"
+                view === "recent"
                   ? "plannerRecent"
-                  : mode === "calendar"
+                  : view === "calendar"
                     ? "plannerCalendar"
-                    : mode === "year"
-                      ? "plannerYear"
-                      : "plannerContacts",
+                    : "plannerYear",
               )}
             </Button>
           ))}
         </fieldset>
       ) : null}
-      {detail?.identity === signedInAs ? (
+      {active && detail?.identity === signedInAs && detail.mode === mode ? (
         <PlannerScheduleDetail
           key={`${signedInAs}:${detail.id}`}
           source={source}
@@ -430,32 +462,36 @@ export function PlannerCard({
         />
       ) : null}
       {tab !== "recent" ? (
-        <CardContent hidden={showForm}>
+        <CardContent
+          className="@container"
+          hidden={editing || mode !== "schedule"}
+        >
           <PlannerAgendaBrowser
             key={`${signedInAs}:${tab}`}
+            active={active && mode === "schedule"}
             source={source}
             mode={tab}
             revision={`${planner?.revision ?? ""}:${peopleRevision}`}
             query={query}
-            onOpenSchedule={(entry) =>
-              setDetail({
-                identity: sessionIdentity,
-                id: entry.schedule.id,
-                occurrence: {
-                  startAt: entry.occurrenceAt,
-                  endAt: entry.occurrenceEndAt,
-                  version: entry.schedule.version,
-                },
-              })
-            }
-            onNewSchedule={(date) =>
-              edit({ kind: "schedule", original: null, initialDate: date })
-            }
+            onOpenSchedule={openOccurrence}
+            onNewSchedule={newOnDate}
           />
         </CardContent>
       ) : null}
+      <CardContent hidden={editing || mode !== "contacts"}>
+        <PlannerAgendaBrowser
+          key={`${signedInAs}:contacts`}
+          active={active && mode === "contacts"}
+          source={source}
+          mode="contacts"
+          revision={`${planner?.revision ?? ""}:${peopleRevision}`}
+          query={query}
+          onOpenSchedule={openOccurrence}
+          onNewSchedule={newOnDate}
+        />
+      </CardContent>
       {form ? (
-        <CardContent hidden={!showForm}>
+        <CardContent hidden={!editing}>
           <PlannerForm
             // 换一张表单就是换一份草稿：重新挂一个，上一张里写的不会带过来。
             key={`${form.kind}:${original?.id ?? "new"}:${form.initialDate ?? ""}`}
@@ -467,7 +503,7 @@ export function PlannerCard({
           />
         </CardContent>
       ) : null}
-      {!showForm && tab === "recent" && planner === null && refreshing ? (
+      {!editing && showRecent && planner === null && refreshing ? (
         <CardContent>
           <LoadingState
             className="h-32 w-full"
@@ -475,7 +511,7 @@ export function PlannerCard({
           />
         </CardContent>
       ) : null}
-      {!showForm && tab === "recent" && planner ? (
+      {!editing && showRecent && planner ? (
         <CardContent className="flex flex-col gap-4">
           {shownEntries.length === 0 &&
           notifications.length === 0 &&
@@ -580,6 +616,7 @@ export function PlannerCard({
                       onOpenDetail={() =>
                         setDetail({
                           identity: sessionIdentity,
+                          mode,
                           id: entry.schedule.id,
                         })
                       }

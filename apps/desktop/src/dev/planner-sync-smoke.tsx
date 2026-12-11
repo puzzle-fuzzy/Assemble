@@ -6,6 +6,7 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { useSnapshot } from "@/hooks/use-snapshot";
 import { type Bridge, bridge } from "@/lib/bridge";
+import { uiText } from "@/lib/i18n";
 import { plannerSyncText } from "@/lib/planner-sync";
 import type { Snapshot } from "@/lib/types";
 import { PlannerCard } from "@/PlannerCard";
@@ -194,6 +195,12 @@ async function exercise(control: RenderControl): Promise<void> {
     check(
       latest?.planner === null && latest.plannerSync.lastAppliedAt === null,
     );
+
+    const upcoming = [...document.querySelectorAll("button")].find(
+      (button) => button.textContent === uiText("plannerRecent"),
+    );
+    if (!upcoming) throw new Error("SMOKE_UPCOMING_UNAVAILABLE");
+    upcoming.click();
 
     step = "firstSuccess";
     await mode("healthy");

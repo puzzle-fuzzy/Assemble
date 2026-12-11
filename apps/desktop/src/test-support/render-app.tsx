@@ -10,6 +10,7 @@ export async function renderApp(source: Bridge, section?: string) {
   await settle();
   if (section === "账户" || section === "账户中心")
     await navigateAccount(view.host);
+  else if (section === "设置") await navigateSettings(view.host);
   else if (section) await click(button(view.host, section));
   return view;
 }
@@ -27,10 +28,18 @@ export async function openAccountMenu(host: HTMLElement) {
   return trigger;
 }
 
-export async function navigateAccount(host: HTMLElement) {
+async function selectAccountAction(host: HTMLElement, label: string) {
   await openAccountMenu(host);
   const item = [
     ...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]'),
-  ].find((candidate) => candidate.textContent === "账户中心");
+  ].find((candidate) => candidate.textContent === label);
   await click(item);
+}
+
+export function navigateAccount(host: HTMLElement) {
+  return selectAccountAction(host, "账户中心");
+}
+
+export function navigateSettings(host: HTMLElement) {
+  return selectAccountAction(host, "设置");
 }

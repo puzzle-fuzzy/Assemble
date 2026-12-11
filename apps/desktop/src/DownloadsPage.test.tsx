@@ -19,7 +19,7 @@ import {
   typeInto,
 } from "@/test-support/dom";
 import { FakeBridge, snapshot } from "@/test-support/fakes";
-import { renderApp } from "@/test-support/render-app";
+import { navigateSettings, renderApp } from "@/test-support/render-app";
 import { DownloadsPage } from "./DownloadsPage";
 
 afterEach(async () => {
@@ -243,12 +243,12 @@ test("浏览器的新任务定位到下载页，普通进度更新不抢导航",
   });
   await settle();
   expect(document.title).toBe("网络文件下载 · Assemble");
-  await click(button(view.host, "本机设置"));
+  await navigateSettings(view.host);
   await act(async () => {
     source.push({ ...source.current });
   });
   await settle();
-  expect(document.title).toBe("本机设置 · Assemble");
+  expect(document.title).toBe("设置 · Assemble");
   await act(async () => {
     source.push(
       snapshot({

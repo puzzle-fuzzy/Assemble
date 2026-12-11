@@ -1,5 +1,6 @@
 {
   "title": "Shared text",
+  "signInRequired": "Sign in to sync text between devices on your account.",
   "loading": "Loading…",
   "saving": "Syncing…",
   "synced": "Synced",

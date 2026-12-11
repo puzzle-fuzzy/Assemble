@@ -40,7 +40,7 @@
   "interrupted": "Interrupted on exit. Parse the source again.",
   "error": {
     "SETTINGS_SAVE_FAILED": "Settings were not saved. Check local disk space and permissions, then try again.",
-    "DOWNLOAD_ASSISTANT_DISABLED": "Assistant downloads are disabled. Enable them in device settings.",
+    "DOWNLOAD_ASSISTANT_DISABLED": "Assistant downloads are disabled. Enable them in Settings from the account menu.",
     "DOWNLOAD_INVALID_SOURCE": "Enter a valid download link, magnet URI or Douyin share message.",
     "IMPORT_DOWNLOAD_LINK_NEEDED": "Could not get the video from this file. Paste the link used to download the M3U8 file and select the file again, or use the browser extension.",
     "DOWNLOAD_SOURCE_UNAVAILABLE": "The source is unavailable or expired. Obtain a new URL.",

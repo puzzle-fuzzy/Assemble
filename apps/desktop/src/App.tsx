@@ -88,7 +88,6 @@ import { noticeText } from "@/lib/notice-text";
 import type { RemoteBridge } from "@/lib/remote";
 import { remoteText } from "@/lib/remote-i18n";
 import type { SharedTextBridge } from "@/lib/shared-text";
-import { sharedTextText } from "@/lib/shared-text-i18n";
 import {
   formatSize,
   formatSpace,
@@ -108,7 +107,7 @@ import type {
 import { updateStatus } from "@/lib/update-text";
 import { cn } from "@/lib/utils";
 import { RemoteBanner, RemotePage } from "@/RemotePage";
-import { SharedTextPage } from "@/SharedTextPage";
+import { SharedTextDialog } from "@/SharedTextDialog";
 import { UploadControls } from "@/UploadControls";
 
 const MemosPage = lazy(() =>
@@ -196,10 +195,26 @@ export function App({
     snapshot?.session.phase === "signedIn" ? snapshot.session.account.id : null;
   const deviceId =
     snapshot?.session.phase === "signedIn" ? snapshot.session.device.id : null;
-  const sharedTextSource = useMemo(
-    () => sharedTextOverride ?? (deviceId ? sharedTextBridge(deviceId) : null),
-    [sharedTextOverride, deviceId],
+  const sharedTextScope = JSON.stringify([accountId, deviceId]);
+  const [sharedTextOpenFor, setSharedTextOpenFor] = useState<string | null>(
+    null,
   );
+  const sharedTextTrigger = useRef<HTMLElement | null>(null);
+  const sharedTextOpen = sharedTextOpenFor === sharedTextScope;
+  const sharedTextSource = useMemo(
+    () =>
+      accountId && deviceId
+        ? (sharedTextOverride ?? sharedTextBridge(deviceId))
+        : null,
+    [sharedTextOverride, accountId, deviceId],
+  );
+  useEffect(() => {
+    setSharedTextOpenFor((opened) =>
+      opened === sharedTextScope ? opened : null,
+    );
+  }, [sharedTextScope]);
+  const viewingContacts = section === "contacts";
+  const plannerActive = section === "planner" || viewingContacts;
   const currentMediaLocation =
     section === "media" && mediaLocation?.accountKey === accountId
       ? mediaLocation
@@ -276,6 +291,11 @@ export function App({
     }
   }
 
+  function openSharedText(trigger: HTMLElement | null) {
+    sharedTextTrigger.current = trigger;
+    setSharedTextOpenFor(sharedTextScope);
+  }
+
   async function signOut() {
     if (accountAction.current) return;
     accountAction.current = true;
@@ -324,6 +344,7 @@ export function App({
         <DesktopSidebar
           section={section}
           onNavigate={navigate}
+          onOpenSharedText={openSharedText}
           overlayTitlebar={overlayTitlebar}
           session={snapshot?.session}
           pending={accountPending}
@@ -341,6 +362,7 @@ export function App({
               <DesktopMobileMenu
                 section={section}
                 onNavigate={navigate}
+                onOpenSharedText={openSharedText}
                 onNavigateFocus={() => contentHeading.current?.focus()}
               />
               <PageBreadcrumbs
@@ -557,19 +579,27 @@ export function App({
                 />
               </section>
               <section
-                id="view-planner"
-                aria-label={uiText("schedulesAndReminders")}
-                hidden={section !== "planner"}
+                id={viewingContacts ? "view-contacts" : "view-planner"}
+                aria-label={uiText(
+                  viewingContacts ? "addressBook" : "schedulesAndReminders",
+                )}
+                hidden={!plannerActive}
               >
                 <PlannerCard
                   key={accountId ?? "signedOut"}
-                  active={section === "planner"}
+                  active={plannerActive}
+                  mode={viewingContacts ? "contacts" : "schedule"}
                   source={source}
                   snapshot={snapshot}
                   onError={setActionError}
-                  query={queries.planner ?? ""}
+                  query={
+                    queries[viewingContacts ? "contacts" : "planner"] ?? ""
+                  }
                   onQueryChange={(value) =>
-                    setQueries((previous) => ({ ...previous, planner: value }))
+                    setQueries((previous) => ({
+                      ...previous,
+                      [viewingContacts ? "contacts" : "planner"]: value,
+                    }))
                   }
                 />
               </section>
@@ -616,19 +646,6 @@ export function App({
                   />
                 </section>
               ) : null}
-              {accountId && deviceId && sharedTextSource && (
-                <section
-                  id="view-sharedText"
-                  aria-label={sharedTextText("title")}
-                  hidden={section !== "sharedText"}
-                >
-                  <SharedTextPage
-                    key={`${accountId}:${deviceId}`}
-                    source={sharedTextSource}
-                    active={section === "sharedText"}
-                  />
-                </section>
-              )}
               {section === "memos" ? (
                 <section id="view-memos" aria-label={memoText("title")}>
                   <Suspense
@@ -713,6 +730,26 @@ export function App({
           </ScrollArea>
         </main>
       </SidebarProvider>
+      <SharedTextDialog
+        key={sharedTextScope}
+        source={sharedTextSource}
+        open={sharedTextOpen}
+        onOpenChange={(open) =>
+          setSharedTextOpenFor(open ? sharedTextScope : null)
+        }
+        onRestoreFocus={() => {
+          const trigger = sharedTextTrigger.current;
+          trigger?.focus();
+          if (document.activeElement !== trigger) {
+            contentHeading.current?.focus();
+          }
+        }}
+        onOpenAccount={() => {
+          sharedTextTrigger.current = null;
+          setSharedTextOpenFor(null);
+          navigate("account");
+        }}
+      />
     </>
   );
 }

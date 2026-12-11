@@ -5,9 +5,13 @@ import { DisplayPreferencesItems } from "@assemble/ui/display-preferences";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@assemble/ui/dropdown-menu";
 import {
@@ -25,6 +29,7 @@ import {
   ArrowLeftRight,
   CalendarClock,
   Cloud,
+  ContactRound,
   Download,
   Film,
   Globe,
@@ -54,28 +59,34 @@ export function desktopModules() {
     { id: "localSites", label: localSitesText("title"), icon: Globe },
     { id: "media", label: uiText("moviesAndTV"), icon: Film },
     { id: "memos", label: memoText("title"), icon: NotebookPen },
-    { id: "sharedText", label: sharedTextText("title"), icon: TextCursorInput },
     { id: "remote", label: remoteText("title"), icon: Monitor },
     {
       id: "planner",
       label: uiText("schedulesAndReminders"),
       icon: CalendarClock,
     },
-    { id: "settings", label: uiText("deviceSettings"), icon: Settings2 },
+    { id: "contacts", label: uiText("addressBook"), icon: ContactRound },
     { id: "account", label: uiText("accountCenter"), icon: UserRound },
+    { id: "settings", label: uiText("deviceSettings"), icon: Settings2 },
     { id: "about", label: uiText("about"), icon: InfoIcon },
   ] as const;
 }
 export type DesktopModule = ReturnType<typeof desktopModules>[number]["id"];
 
+function inAccountMenu(id: DesktopModule) {
+  return id === "account" || id === "settings" || id === "about";
+}
+
 interface NavigationProps {
   section: DesktopModule;
   onNavigate: (section: DesktopModule) => void;
+  onOpenSharedText: (trigger: HTMLElement | null) => void;
 }
 
 export function DesktopSidebar({
   section,
   onNavigate,
+  onOpenSharedText,
   overlayTitlebar = false,
   session,
   pending,
@@ -122,9 +133,7 @@ export function DesktopSidebar({
             <nav aria-label={uiText("mainNavigation")}>
               <SidebarMenu>
                 {desktopModules()
-                  .filter(
-                    (item) => item.id !== "account" && item.id !== "about",
-                  )
+                  .filter(({ id }) => !inAccountMenu(id))
                   .map(({ id, label, icon: Icon }) => (
                     <SidebarMenuItem key={id}>
                       <SidebarMenuButton
@@ -139,6 +148,15 @@ export function DesktopSidebar({
                       </SidebarMenuButton>
                     </SidebarMenuItem>
                   ))}
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    aria-haspopup="dialog"
+                    onClick={(event) => onOpenSharedText(event.currentTarget)}
+                  >
+                    <TextCursorInput aria-hidden="true" />
+                    <span>{sharedTextText("title")}</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
               </SidebarMenu>
             </nav>
           </SidebarGroupContent>
@@ -149,25 +167,18 @@ export function DesktopSidebar({
           identity={identity}
           label={uiText("accountMenu")}
           pending={pending}
-          active={section === "account" || section === "about"}
+          active={inAccountMenu(section)}
           onNavigateFocus={onNavigateFocus}
           groups={[
-            [
-              {
-                label: uiText("accountCenter"),
-                icon: UserRound,
-                onSelect: () => onNavigate("account"),
+            desktopModules()
+              .filter(({ id }) => inAccountMenu(id))
+              .map(({ id, label, icon }) => ({
+                label,
+                icon,
+                onSelect: () => onNavigate(id),
                 focusPage: true,
-                current: section === "account",
-              },
-              {
-                label: uiText("about"),
-                icon: InfoIcon,
-                onSelect: () => onNavigate("about"),
-                focusPage: true,
-                current: section === "about",
-              },
-            ],
+                current: section === id,
+              })),
             ...(account
               ? [
                   [
@@ -189,14 +200,36 @@ export function DesktopSidebar({
 export function DesktopMobileMenu({
   section,
   onNavigate,
+  onOpenSharedText,
   onNavigateFocus,
 }: NavigationProps & { onNavigateFocus: () => void }) {
   useDesktopTranslation();
   const focusPageOnClose = useRef(false);
+  const openSharedTextOnClose = useRef(false);
+  const menuTrigger = useRef<HTMLButtonElement>(null);
+  const modules = desktopModules();
+  const pageItem = ({
+    id,
+    label,
+    icon: Icon,
+  }: ReturnType<typeof desktopModules>[number]) => (
+    <DropdownMenuRadioItem
+      key={id}
+      value={id}
+      onSelect={() => {
+        focusPageOnClose.current = true;
+        onNavigate(id);
+      }}
+    >
+      <Icon aria-hidden="true" />
+      <span>{label}</span>
+    </DropdownMenuRadioItem>
+  );
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
+          ref={menuTrigger}
           variant="ghost"
           size="icon"
           className="md:hidden"
@@ -208,6 +241,12 @@ export function DesktopMobileMenu({
       <DropdownMenuContent
         align="start"
         onCloseAutoFocus={(event) => {
+          if (openSharedTextOnClose.current) {
+            event.preventDefault();
+            openSharedTextOnClose.current = false;
+            onOpenSharedText(menuTrigger.current);
+            return;
+          }
           if (focusPageOnClose.current) {
             event.preventDefault();
             focusPageOnClose.current = false;
@@ -216,21 +255,29 @@ export function DesktopMobileMenu({
         }}
       >
         <DropdownMenuRadioGroup value={section}>
-          {desktopModules().map(({ id, label, icon: Icon }) => (
-            <DropdownMenuRadioItem
-              key={id}
-              value={id}
-              onSelect={() => {
-                focusPageOnClose.current = true;
-                onNavigate(id);
-              }}
-            >
-              <Icon aria-hidden="true" />
-              <span>{label}</span>
-            </DropdownMenuRadioItem>
-          ))}
+          {modules.filter(({ id }) => !inAccountMenu(id)).map(pageItem)}
         </DropdownMenuRadioGroup>
+        <DropdownMenuItem
+          aria-haspopup="dialog"
+          onSelect={() => {
+            openSharedTextOnClose.current = true;
+          }}
+        >
+          <TextCursorInput aria-hidden="true" />
+          <span>{sharedTextText("title")}</span>
+        </DropdownMenuItem>
         <DropdownMenuSeparator />
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger>
+            <UserRound aria-hidden="true" />
+            <span>{uiText("accountMenu")}</span>
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent>
+            <DropdownMenuRadioGroup value={section}>
+              {modules.filter(({ id }) => inAccountMenu(id)).map(pageItem)}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
         <DisplayPreferencesItems />
       </DropdownMenuContent>
     </DropdownMenu>

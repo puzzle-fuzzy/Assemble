@@ -20,7 +20,7 @@ import {
   snapshot,
   transfer,
 } from "@/test-support/fakes";
-import { renderApp } from "@/test-support/render-app";
+import { navigateSettings, renderApp } from "@/test-support/render-app";
 
 function resize(width: number, height: number) {
   (
@@ -59,8 +59,9 @@ describe("sidebar-13 整页导航", () => {
     const nav = view.host.querySelector(
       'nav[aria-label="主功能"]',
     ) as HTMLElement;
-    for (const name of ["文件传输", "云盘", "日程与提醒", "本机设置"])
+    for (const name of ["文件传输", "云盘", "日程", "通讯录"])
       expect(button(nav, name)?.textContent).toBe(name);
+    expect(button(nav, "设置")).toBeUndefined();
     expect(button(nav, "关于")).toBeUndefined();
     expect(button(nav, "关于软件")).toBeUndefined();
     expect(button(view.host, "账户菜单")).toBeDefined();
@@ -70,6 +71,17 @@ describe("sidebar-13 整页导航", () => {
     expect(
       view.host.querySelector('[data-slot="sidebar-trigger"]') === null,
     ).toBe(true);
+  });
+
+  test("设置从左下角账户菜单进入，切换后焦点到达页面标题", async () => {
+    const view = await renderApp(new FakeBridge(snapshot()));
+    await navigateSettings(view.host);
+    const heading = view.host.querySelector(
+      'header [data-slot="breadcrumb-page"]',
+    );
+    expect(heading?.textContent).toBe("设置");
+    expect(document.activeElement).toBe(heading);
+    expect(button(view.host, "软件更新")).toBeDefined();
   });
 
   test("账户中心是菜单中的独立页面，包含登录和设备操作", async () => {
@@ -97,7 +109,7 @@ describe("sidebar-13 整页导航", () => {
     await typeInto(view.host, "合同");
     expect(text(card(view.host, "云盘"))).toContain("合同.pdf");
     expect(text(card(view.host, "云盘"))).not.toContain("季度报表.xlsx");
-    await click(button(view.host, "日程与提醒"));
+    await click(button(view.host, "日程"));
     await click(button(view.host, "云盘"));
     expect(
       view.host.querySelector<HTMLInputElement>('[aria-label="搜索云盘"]')
@@ -122,7 +134,10 @@ describe("sidebar-13 整页导航", () => {
     expect(text(card(view.host, "云盘"))).toContain("季度报表.xlsx");
   });
 
-  test("720×480 的功能菜单支持键盘打开，选择账户中心后焦点到达页面", async () => {
+  test.each([
+    ["账户中心", "退出登录"],
+    ["设置", "软件更新"],
+  ])("720×480 可通过账户子菜单用键盘打开%s", async (destination, control) => {
     resize(720, 480);
     const view = await renderApp(
       new FakeBridge(snapshot({ phase: "signedIn" })),
@@ -136,20 +151,28 @@ describe("sidebar-13 整页导航", () => {
       );
     });
     await settle();
+    const accountMenu = [
+      ...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+    ].find((candidate) => candidate.textContent === "账户菜单");
+    if (!accountMenu) throw new Error("缺少窄窗口账户子菜单");
+    await act(async () => {
+      accountMenu.focus();
+      accountMenu.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+      );
+    });
+    await settle();
     const item = [
       ...document.body.querySelectorAll<HTMLElement>('[role="menuitemradio"]'),
-    ].find((candidate) => candidate.textContent === "账户中心");
+    ].find((candidate) => candidate.textContent === destination);
     await click(item);
-    expect(
-      view.host.querySelector('header [data-slot="breadcrumb-page"]')
-        ?.textContent,
-    ).toBe("账户中心");
-    expect(
-      document.activeElement ===
-        view.host.querySelector('header [data-slot="breadcrumb-page"]'),
-    ).toBe(true);
-    expect(document.body.querySelector('[role="menu"]') === null).toBe(true);
-    expect(button(view.host, "退出登录")).toBeDefined();
+    const heading = view.host.querySelector(
+      'header [data-slot="breadcrumb-page"]',
+    );
+    expect(heading?.textContent).toBe(destination);
+    expect(document.activeElement).toBe(heading);
+    expect(document.body.querySelector('[role="menu"]')).toBeNull();
+    expect(button(view.host, control)).toBeDefined();
   });
 
   test("通知定位暂时收起草稿，继续编辑后保留原有输入", async () => {

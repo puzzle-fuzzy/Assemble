@@ -189,20 +189,36 @@ function AccountHarness({ source }: { source: AgendaBridge }) {
   );
 }
 
-test("全年和联系人都按同一 ID 打开准确详情，人名标签在独立标题之前", async () => {
-  const source = new AgendaBridge(signedIn());
-  const { host } = await render(
-    <PlannerCard
-      source={source}
-      snapshot={source.current}
-      onError={() => {}}
-      onQueryChange={() => {}}
-    />,
+function ModeHarness({ source }: { source: AgendaBridge }) {
+  const [mode, setMode] = useState<"schedule" | "contacts">("schedule");
+  return (
+    <>
+      <button type="button" onClick={() => setMode("contacts")}>
+        打开通讯录
+      </button>
+      <button type="button" onClick={() => setMode("schedule")}>
+        返回日程
+      </button>
+      <PlannerCard
+        source={source}
+        snapshot={source.current}
+        mode={mode}
+        onError={() => {}}
+        onQueryChange={() => {}}
+      />
+    </>
   );
-  expectPersonFirst(host.querySelector("li") as HTMLElement);
+}
+
+test("全年和独立通讯录打开同一日程详情，并保留返回后的选中日期", async () => {
+  const source = new AgendaBridge(signedIn());
+  const { host } = await render(<ModeHarness source={source} />);
+  await settle();
+  expect(button(host, "联系人")).toBeUndefined();
+  expect(button(host, "Ting")).toBeUndefined();
   await click(button(host, "全年"));
   await settle();
-  expect(source.queries.map((query) => query.cursor)).toEqual([
+  expect(source.queries.slice(-2).map((query) => query.cursor)).toEqual([
     undefined,
     "last-page",
   ]);
@@ -218,19 +234,28 @@ test("全年和联系人都按同一 ID 打开准确详情，人名标签在独�
   expect(detail().dataset.scheduleDetail).toBe(MUSICAL.id);
   expectPersonFirst(detail());
   await click(button(detail(), "关闭"));
-  await click(button(host, "联系人"));
+  await click(button(host, "打开通讯录"));
   await settle();
+  expect(button(host, "日历")).toBeUndefined();
+  expect(button(host, "全年")).toBeUndefined();
   await click(button(host, "Ting"));
   await settle();
   expect(source.queries.at(-1)?.contactId).toBe(TING.id);
   expectPersonFirst(
-    host.querySelector("[data-planner-schedule]") as HTMLElement,
+    host.querySelector(
+      '[data-slot="card-content"]:not([hidden]) [data-planner-schedule]',
+    ) as HTMLElement,
   );
   await click(button(host, "查看详情"));
   await settle();
   expect(detail().dataset.scheduleDetail).toBe(MUSICAL.id);
   expect(source.details).toEqual([MUSICAL.id, MUSICAL.id]);
   expectPersonFirst(detail());
+  await click(button(detail(), "关闭"));
+  await click(button(host, "返回日程"));
+  await settle();
+  expect(day?.getAttribute("aria-pressed")).toBe("true");
+  expect(source.queries.at(-1)?.contactId).toBeUndefined();
 });
 
 test("按日选择重复日程时显示这场的时间，编辑仍保留系列起点", async () => {
@@ -253,7 +278,6 @@ test("按日选择重复日程时显示这场的时间，编辑仍保留系列�
       onQueryChange={() => {}}
     />,
   );
-  await click(button(host, "日历"));
   await settle();
   await click(button(host, "2026年12月11日 · 有日程"));
   await click(button(host, "查看详情"));
@@ -267,7 +291,7 @@ test("按日选择重复日程时显示这场的时间，编辑仍保留系列�
   );
 });
 
-test("日历点天复用详情，跨年翻月更新查询并在选中日期新建日程", async () => {
+test("默认左侧月历和右侧当天日程，跨年翻月更新查询并在选中日期新建", async () => {
   const source = new AgendaBridge(signedIn());
   source.plannerAgenda = async (query) => {
     source.queries.push(query);
@@ -282,11 +306,20 @@ test("日历点天复用详情，跨年翻月更新查询并在选中日期新�
       onQueryChange={() => {}}
     />,
   );
-  await click(button(host, "日历"));
   await settle();
+  expect(button(host, "日历")?.getAttribute("aria-pressed")).toBe("true");
+  expect(source.queries[0]?.from).toBe(new Date(2026, 11, 1).toISOString());
+  expect(source.queries[0]?.until).toBe(new Date(2027, 0, 1).toISOString());
+  const panels = host.querySelectorAll<HTMLElement>(
+    "[data-planner-month-view] > section",
+  );
+  expect(panels[0]?.getAttribute("aria-label")).toBe("日历");
+  expect(panels[1]?.getAttribute("aria-label")).toBe("2026年12月10日");
+  expect(text(panels[1])).not.toContain(MUSICAL.title);
   await click(button(host, "2026年12月11日 · 有日程"));
+  expect(panels[1]?.getAttribute("aria-label")).toBe("2026年12月11日");
   expectPersonFirst(
-    host.querySelector("[data-planner-schedule]") as HTMLElement,
+    panels[1].querySelector("[data-planner-schedule]") as HTMLElement,
   );
   await click(button(host, "查看详情"));
   await settle();
@@ -295,7 +328,7 @@ test("日历点天复用详情，跨年翻月更新查询并在选中日期新�
   await click(button(host, "下一月"));
   await settle();
   expect(source.queries.at(-1)?.from).toBe(new Date(2027, 0, 1).toISOString());
-  expect(source.queries.at(-1)?.until).toBe(new Date(2028, 0, 1).toISOString());
+  expect(source.queries.at(-1)?.until).toBe(new Date(2027, 1, 1).toISOString());
   await click(button(host, "2027年1月2日 · 无日程"));
   await click(button(host, "在这天新建日程"));
   expect((field(host, "开始时间") as HTMLInputElement).value).toBe(
@@ -417,6 +450,37 @@ test("全年读取失败提供重试，成功空名单才展示没有日程", as
   expect(text(host)).not.toContain("日程暂时无法读取");
 });
 
+test("月历读取失败仍可选日期，重试后在右侧显示所选日期的记录", async () => {
+  const source = new AgendaBridge(signedIn());
+  source.plannerAgenda = async () => {
+    throw new BridgeError("UNREACHABLE", "Fixture unavailable");
+  };
+  const { host } = await render(
+    <PlannerCard
+      source={source}
+      snapshot={source.current}
+      onError={() => {}}
+      onQueryChange={() => {}}
+    />,
+  );
+  await settle();
+  await click(button(host, "2026年12月11日"));
+  expect(text(host)).toContain("日程暂时无法读取，请重试");
+  expect(text(host)).not.toContain("没有日程");
+  source.plannerAgenda = async () => ({
+    revision: "7",
+    entries: [occurrence()],
+  });
+  await click(button(host, "重试"));
+  await settle();
+  expect(
+    host
+      .querySelector("[data-planner-month-view] > section:last-child time")
+      ?.getAttribute("datetime"),
+  ).toBe("2026-12-11");
+  expect(button(host, "查看详情")).toBeDefined();
+});
+
 test("保存联系人后共同详情重读日程版本，再交给正文编辑表单", async () => {
   const source = new AgendaBridge(signedIn());
   const { host } = await render(
@@ -427,6 +491,8 @@ test("保存联系人后共同详情重读日程版本，再交给正文编辑�
       onQueryChange={() => {}}
     />,
   );
+  await settle();
+  await click(button(host, "2026年12月11日 · 有日程"));
   await click(button(host, "查看详情"));
   await settle();
   await click(
@@ -457,7 +523,10 @@ test("切换账户会卸载旧详情，迟到的读取不进入新账户界面",
     });
   };
   const { host } = await render(<AccountHarness source={source} />);
+  await settle();
+  await click(button(host, "2026年12月11日 · 有日程"));
   await click(button(host, "查看详情"));
+  source.plannerAgenda = async () => ({ revision: "0", entries: [] });
   await click(button(host, "切换测试账户"));
   await act(async () => resolve(MUSICAL));
   expect(document.body.querySelector("[data-schedule-detail]")).toBeNull();

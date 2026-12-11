@@ -30,7 +30,11 @@ import {
   transfer,
   UPDATE,
 } from "@/test-support/fakes";
-import { openAccountMenu, renderApp } from "@/test-support/render-app";
+import {
+  navigateSettings,
+  openAccountMenu,
+  renderApp,
+} from "@/test-support/render-app";
 
 beforeEach(() => {
   document.body.replaceChildren();
@@ -431,11 +435,11 @@ function updateLine(host: HTMLElement) {
 }
 
 describe("自动更新", () => {
-  test("从本机设置的软件更新入口可以打开关于页并检查更新", async () => {
+  test("从设置的软件更新入口可以打开关于页并检查更新", async () => {
     const source = new FakeBridge(snapshot());
     const view = await renderApp(source);
 
-    await click(button(view.host, "本机设置"));
+    await navigateSettings(view.host);
     await click(button(view.host, "软件更新"));
 
     expect(view.host.querySelector("#view-about")?.hasAttribute("hidden")).toBe(
@@ -541,7 +545,7 @@ describe("自动更新", () => {
 describe("开机启动", () => {
   test("开关反映系统里的实际状态，点击后才请求修改", async () => {
     const source = new FakeBridge(snapshot({ launchAtLogin: "disabled" }));
-    const view = await renderApp(source, "本机设置");
+    const view = await renderApp(source, "设置");
     await settle();
 
     expect(launchSwitch(view.host).getAttribute("aria-checked")).toBe("false");
@@ -560,7 +564,7 @@ describe("开机启动", () => {
 
   test("不支持时禁用并说明原因", async () => {
     const source = new FakeBridge(snapshot({ launchAtLogin: "unsupported" }));
-    const view = await renderApp(source, "本机设置");
+    const view = await renderApp(source, "设置");
     await settle();
 
     expect(launchSwitch(view.host).disabled).toBe(true);
@@ -569,7 +573,7 @@ describe("开机启动", () => {
 
   test("等待系统批准时不显示为已开启", async () => {
     const source = new FakeBridge(snapshot({ launchAtLogin: "unknown" }));
-    const view = await renderApp(source, "本机设置");
+    const view = await renderApp(source, "设置");
     await settle();
 
     expect(launchSwitch(view.host).getAttribute("aria-checked")).toBe("false");
@@ -579,7 +583,7 @@ describe("开机启动", () => {
   test("系统拒绝修改时显示提示", async () => {
     const source = new FakeBridge(snapshot({ launchAtLogin: "disabled" }));
     source.failWith = new BridgeError("SYSTEM_REJECTED", "os error 5");
-    const view = await renderApp(source, "本机设置");
+    const view = await renderApp(source, "设置");
     await settle();
 
     await click(launchSwitch(view.host));
@@ -1022,7 +1026,7 @@ describe("云盘", () => {
 describe("右键菜单", () => {
   test("不是 Windows 的打包运行时没有这一项", async () => {
     const source = new FakeBridge(snapshot({ sendMenu: "unsupported" }));
-    const view = await renderApp(source, "本机设置");
+    const view = await renderApp(source, "设置");
     await settle();
     expect(text(view.host)).not.toContain("右键菜单");
     expect(text(view.host)).toContain("接收位置");
@@ -1030,7 +1034,7 @@ describe("右键菜单", () => {
 
   test("开着时说明它在哪儿，点开关只把要改成什么交给 Rust", async () => {
     const source = new FakeBridge(snapshot({ sendMenu: "enabled" }));
-    const view = await renderApp(source, "本机设置");
+    const view = await renderApp(source, "设置");
     await settle();
     expect(text(view.host)).toContain("右键菜单");
     expect(text(view.host)).toContain(
@@ -1051,7 +1055,7 @@ describe("右键菜单", () => {
 
   test("关掉时如实说菜单里没有它", async () => {
     const source = new FakeBridge(snapshot({ sendMenu: "disabled" }));
-    const view = await renderApp(source, "本机设置");
+    const view = await renderApp(source, "设置");
     await settle();
     expect(text(view.host)).toContain(
       "文件发送与文件夹静态服务的右键菜单均已关闭",
@@ -1061,7 +1065,7 @@ describe("右键菜单", () => {
   test("系统不让改时显示固定文案", async () => {
     const source = new FakeBridge(snapshot({ sendMenu: "disabled" }));
     source.failWith = new BridgeError("SYSTEM_REJECTED", "os error 5");
-    const view = await renderApp(source, "本机设置");
+    const view = await renderApp(source, "设置");
     await settle();
     const toggle = view.host.querySelector<HTMLButtonElement>(
       '[aria-label="Assemble 文件与文件夹右键菜单"]',
@@ -1076,7 +1080,7 @@ describe("右键菜单", () => {
 describe("接收位置", () => {
   test("默认是下载/Assemble，点「更改」由系统选择器来挑", async () => {
     const source = new FakeBridge(snapshot());
-    const view = await renderApp(source, "本机设置");
+    const view = await renderApp(source, "设置");
     await settle();
 
     expect(text(view.host)).toContain("下载/Assemble");
@@ -1090,7 +1094,7 @@ describe("接收位置", () => {
     const source = new FakeBridge(
       snapshot({ receive: { customFolder: "工作资料", displayPath: null } }),
     );
-    const view = await renderApp(source, "本机设置");
+    const view = await renderApp(source, "设置");
     await settle();
 
     expect(text(view.host)).toContain("「工作资料」文件夹");
@@ -1111,7 +1115,7 @@ describe("接收位置", () => {
   test("选的文件夹不能用时说明原因", async () => {
     const source = new FakeBridge(snapshot());
     source.failWith = new BridgeError("INVALID_RECEIVE_FOLDER", "NotDirectory");
-    const view = await renderApp(source, "本机设置");
+    const view = await renderApp(source, "设置");
     await settle();
 
     await click(button(view.host, "更改"));
@@ -1126,7 +1130,7 @@ describe("接收位置", () => {
     const source = new FakeBridge(
       snapshot({ receive: { customFolder: null, displayPath: defaultPath } }),
     );
-    const view = await renderApp(source, "本机设置");
+    const view = await renderApp(source, "设置");
     await settle();
     expect(text(card(view.host, "本机"))).toContain(defaultPath);
     expect(text(card(view.host, "本机"))).not.toContain("下载/Assemble");

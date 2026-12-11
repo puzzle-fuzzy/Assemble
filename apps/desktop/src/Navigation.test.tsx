@@ -131,7 +131,7 @@ describe("主窗口导航", () => {
     expect(current()?.getAttribute("aria-label")).toBe("文件传输");
     expect(text(view.host)).not.toContain("季度报表.xlsx");
     expect(view.host.querySelector('[data-slot="popover-content"]')).toBeNull();
-    for (const name of ["文件传输", "云盘", "日程与提醒", "本机设置"]) {
+    for (const name of ["文件传输", "云盘", "日程", "通讯录"]) {
       const trigger = button(view.host, name);
       expect(trigger?.querySelector("span")?.textContent).toBe(name);
       await click(trigger);
@@ -196,7 +196,7 @@ describe("主窗口导航", () => {
         reject = fail;
       });
     };
-    const view = await renderApp(source, "日程与提醒");
+    const view = await renderApp(source, "日程");
     await click(button(card(view.host, "日程"), "新建提醒"));
     await fill(view.host, "标题", "退出失败仍需保留");
     const trigger = await openAccountMenu(view.host);
@@ -237,14 +237,14 @@ describe("主窗口导航", () => {
   test("提醒草稿在页面之间切换后仍保留", async () => {
     const view = await renderApp(
       new FakeBridge(snapshot({ phase: "signedIn" })),
-      "日程与提醒",
+      "日程",
     );
     await click(button(card(view.host, "日程"), "新建提醒"));
     await fill(view.host, "标题", "周五带上合同");
     await fill(view.host, "备注", "先给同事确认");
     await click(button(view.host, "云盘"));
     expect(button(view.host, "保存")).toBeUndefined();
-    await click(button(view.host, "日程与提醒"));
+    await click(button(view.host, "日程"));
     expect(field(view.host, "标题").value).toBe("周五带上合同");
     expect(field(view.host, "备注").value).toBe("先给同事确认");
   });
@@ -253,7 +253,7 @@ describe("主窗口导航", () => {
     "账户更替后不显示上一账户的提醒草稿（经过退出：%s）",
     async (signedOut) => {
       const source = new FakeBridge(snapshot({ phase: "signedIn" }));
-      const view = await renderApp(source, "日程与提醒");
+      const view = await renderApp(source, "日程");
       await click(button(card(view.host, "日程"), "新建提醒"));
       await fill(view.host, "标题", "原账户的私人草稿");
       if (signedOut) await act(async () => source.push(snapshot()));
@@ -287,7 +287,7 @@ describe("主窗口导航", () => {
       view.host
         .querySelector('[aria-current="page"]')
         ?.getAttribute("aria-label"),
-    ).toBe("日程与提醒");
+    ).toBe("日程");
     await click(button(view.host, "文件传输"));
     expect(source.calls).toContain("plannerCompose:null");
     // Rust 确认清理后，再收到相同的托盘事件。
@@ -322,7 +322,7 @@ describe("主窗口导航", () => {
       view.host
         .querySelector('[aria-current="page"]')
         ?.getAttribute("aria-label"),
-    ).toBe("日程与提醒");
+    ).toBe("日程");
   });
 
   test("浏览器完成登录后账户中心显示当前账户与设备", async () => {

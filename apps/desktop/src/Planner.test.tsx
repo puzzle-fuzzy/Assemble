@@ -194,6 +194,16 @@ function trackScrolling() {
   };
 }
 
+async function renderRecentPlanner(source: FakeBridge) {
+  const view = await renderApp(source, "日程");
+  const recent = button(view.host, "近期");
+  if (recent) await click(recent);
+  // 这些用例覆盖近期列表和写入操作，日历的首次读取在独立用例里校验。
+  const initialCalendarRead = source.calls.indexOf("plannerAgenda:all");
+  if (initialCalendarRead >= 0) source.calls.splice(initialCalendarRead, 1);
+  return view;
+}
+
 describe("日程", () => {
   test("迁入记录只改标题时，保留未编辑时间的秒与毫秒", async () => {
     const planner = listing();
@@ -202,7 +212,7 @@ describe("日程", () => {
     train.startAt = train.startAt.replace("00.000Z", "17.123Z");
     train.endAt = train.endAt?.replace("00.000Z", "59.999Z") ?? null;
     const source = new FakeBridge(snapshot({ phase: "signedIn", planner }));
-    const view = await renderApp(source, "日程与提醒");
+    const view = await renderRecentPlanner(source);
     await settle();
     const page = card(view.host, "日程");
     await click(button(await planned(page, "火车"), "编辑"));
@@ -226,7 +236,7 @@ describe("日程", () => {
       },
     ];
     const source = new FakeBridge(snapshot({ phase: "signedIn", planner }));
-    const view = await renderApp(source, "日程与提醒");
+    const view = await renderRecentPlanner(source);
     await settle();
     const row = await planned(card(view.host, "日程"), "周会");
     const link = [...row.querySelectorAll("a")].find(
@@ -240,7 +250,7 @@ describe("日程", () => {
     );
   });
   test("没登录时没有这一块", async () => {
-    const view = await renderApp(new FakeBridge(snapshot()), "日程与提醒");
+    const view = await renderRecentPlanner(new FakeBridge(snapshot()));
     await settle();
     expect(
       view.host.querySelector('section:not([hidden]) [data-slot="card-title"]'),
@@ -251,7 +261,7 @@ describe("日程", () => {
     const source = new FakeBridge(
       snapshot({ phase: "signedIn", planner: listing() }),
     );
-    const view = await renderApp(source, "日程与提醒");
+    const view = await renderRecentPlanner(source);
     await settle();
     const page = card(view.host, "日程");
 
@@ -304,7 +314,7 @@ describe("日程", () => {
     const source = new FakeBridge(
       snapshot({ phase: "signedIn", planner: null }),
     );
-    const view = await renderApp(source, "日程与提醒");
+    const view = await renderRecentPlanner(source);
     await settle();
     expect(source.calls).toEqual(["plannerRefresh"]);
     expect(text(card(view.host, "日程"))).toContain("尚未同步");
@@ -327,7 +337,7 @@ describe("日程", () => {
     const source = new FakeBridge(
       snapshot({ phase: "signedIn", planner: empty }),
     );
-    const view = await renderApp(source, "日程与提醒");
+    const view = await renderRecentPlanner(source);
     await settle();
     const page = card(view.host, "日程");
     expect(text(page)).toContain("暂无即将到来的安排。");
@@ -340,7 +350,7 @@ describe("日程", () => {
     const source = new FakeBridge(
       snapshot({ phase: "signedIn", planner: listing() }),
     );
-    const view = await renderApp(source, "日程与提醒");
+    const view = await renderRecentPlanner(source);
     await settle();
     const page = card(view.host, "日程");
 
@@ -357,9 +367,8 @@ describe("日程", () => {
 
   test("只有一条通知时不摆“全部已读”", async () => {
     const one = listing({ notifications: [listing().notifications[0]] });
-    const view = await renderApp(
+    const view = await renderRecentPlanner(
       new FakeBridge(snapshot({ phase: "signedIn", planner: one })),
-      "日程与提醒",
     );
     await settle();
     expect(button(card(view.host, "日程"), "全部已读")).toBeUndefined();
@@ -374,7 +383,7 @@ describe("日程", () => {
           planner: listing({ focus: "note-meeting" }),
         }),
       );
-      const view = await renderApp(source, "日程与提醒");
+      const view = await renderRecentPlanner(source);
       await settle();
       const page = card(view.host, "日程");
       expect(scrolling.scrolled).toEqual([await notice(page, "周会")]);
@@ -393,7 +402,7 @@ describe("日程", () => {
     const source = new FakeBridge(
       snapshot({ phase: "signedIn", planner: listing() }),
     );
-    const view = await renderApp(source, "日程与提醒");
+    const view = await renderRecentPlanner(source);
     await settle();
     const page = card(view.host, "日程");
 
@@ -416,7 +425,7 @@ describe("日程", () => {
     const source = new FakeBridge(
       snapshot({ phase: "signedIn", planner: listing() }),
     );
-    const view = await renderApp(source, "日程与提醒");
+    const view = await renderRecentPlanner(source);
     await settle();
     const page = card(view.host, "日程");
 
@@ -432,7 +441,7 @@ describe("日程", () => {
     const source = new FakeBridge(
       snapshot({ phase: "signedIn", planner: listing() }),
     );
-    const view = await renderApp(source, "日程与提醒");
+    const view = await renderRecentPlanner(source);
     await settle();
     let page = card(view.host, "日程");
 
@@ -476,7 +485,7 @@ describe("日程", () => {
     const source = new FakeBridge(
       snapshot({ phase: "signedIn", planner: listing() }),
     );
-    const view = await renderApp(source, "日程与提醒");
+    const view = await renderRecentPlanner(source);
     await settle();
     const page = card(view.host, "日程");
 
@@ -518,7 +527,7 @@ describe("日程", () => {
     const source = new FakeBridge(
       snapshot({ phase: "signedIn", planner: listing() }),
     );
-    const view = await renderApp(source, "日程与提醒");
+    const view = await renderRecentPlanner(source);
     await settle();
     const page = card(view.host, "日程");
 
@@ -539,7 +548,7 @@ describe("日程", () => {
     const source = new FakeBridge(
       snapshot({ phase: "signedIn", planner: listing({ schedules }) }),
     );
-    const view = await renderApp(source, "日程与提醒");
+    const view = await renderRecentPlanner(source);
     await settle();
     const page = card(view.host, "日程");
 
@@ -559,7 +568,7 @@ describe("日程", () => {
       "VERSION_CONFLICT",
       "version 3 is stale; the record is at 4",
     );
-    const view = await renderApp(source, "日程与提醒");
+    const view = await renderRecentPlanner(source);
     await settle();
     const page = card(view.host, "日程");
 
@@ -583,7 +592,7 @@ describe("日程", () => {
       "PLANNER_INPUT",
       "the schedule content is not acceptable",
     );
-    const view = await renderApp(source, "日程与提醒");
+    const view = await renderRecentPlanner(source);
     await settle();
     const page = card(view.host, "日程");
 
@@ -600,7 +609,7 @@ describe("日程", () => {
     const source = new FakeBridge(
       snapshot({ phase: "signedIn", planner: listing() }),
     );
-    const view = await renderApp(source, "日程与提醒");
+    const view = await renderRecentPlanner(source);
     await settle();
     let page = card(view.host, "日程");
 
@@ -625,7 +634,7 @@ describe("日程", () => {
         planner: listing({ compose: "reminder" }),
       }),
     );
-    const view = await renderApp(source, "日程与提醒");
+    const view = await renderRecentPlanner(source);
     await settle();
     let page = card(view.host, "日程");
     expect(text(page)).toContain("新建提醒");
@@ -660,7 +669,7 @@ describe("日程", () => {
         planner: listing({ compose: "reminder" }),
       }),
     );
-    const view = await renderApp(source, "日程与提醒");
+    const view = await renderRecentPlanner(source);
     await settle();
     const page = card(view.host, "日程");
     await click(button(page, "取消"));
@@ -672,7 +681,7 @@ describe("日程", () => {
 describe("到点提醒", () => {
   test("开关反映这台电脑的实际设置；点开关只把要改成什么交给 Rust", async () => {
     const source = new FakeBridge(snapshot({ phase: "signedIn" }));
-    const view = await renderApp(source, "本机设置");
+    const view = await renderApp(source, "设置");
     await settle();
     const toggle = switchNamed(view.host, "到点时弹提醒");
     expect(toggle.getAttribute("aria-checked")).toBe("true");
@@ -693,7 +702,7 @@ describe("到点提醒", () => {
   });
 
   test("没登录时没有这一项", async () => {
-    const view = await renderApp(new FakeBridge(snapshot()), "本机设置");
+    const view = await renderApp(new FakeBridge(snapshot()), "设置");
     await settle();
     expect(text(view.host)).not.toContain("到点提醒");
     expect(view.host.querySelector('[aria-label="到点时弹提醒"]')).toBeNull();

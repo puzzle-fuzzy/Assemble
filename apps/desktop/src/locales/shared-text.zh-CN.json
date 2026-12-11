@@ -1,5 +1,6 @@
 {
   "title": "共享文本",
+  "signInRequired": "登录后可在同一账户的设备间同步文本。",
   "loading": "正在读取…",
   "saving": "正在同步…",
   "synced": "已同步",

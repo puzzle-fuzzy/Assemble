@@ -11,16 +11,9 @@ afterEach(async () => {
   setLanguage("zh-CN");
 });
 
-test("本机设置可关闭助手下载，按 Rust 新快照显示开关状态", async () => {
+test("设置可关闭助手下载，按 Rust 新快照显示开关状态", async () => {
   const source = new FakeBridge(snapshot());
-  const view = await renderApp(source);
-  const settings = view.host.querySelector<HTMLElement>(
-    'button[data-sidebar="menu-button"][aria-label="本机设置"]',
-  );
-  const fallback = [...view.host.querySelectorAll<HTMLElement>("button")].find(
-    (item) => item.textContent === "本机设置",
-  );
-  await click(settings ?? fallback);
+  const view = await renderApp(source, "设置");
   const toggle = view.host.querySelector<HTMLElement>(
     '[role="switch"][aria-label="允许助手在这台电脑下载"]',
   );

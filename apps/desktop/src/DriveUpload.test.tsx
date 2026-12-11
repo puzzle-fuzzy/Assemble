@@ -94,11 +94,15 @@ describe("云盘上传进度", () => {
     }
     await typeInto(view.host, "其他文件");
     expect(progress()).not.toBeNull();
-    await click(button(view.host, "日程与提醒"));
+    await click(button(view.host, "日程"));
     await click(button(view.host, "云盘"));
     expect(progress()?.getAttribute("aria-valuenow")).toBe("68");
     await click(button(page, "取消"));
-    expect(source.calls).toEqual(["driveUpload", "cancelTransfer:upload-1"]);
+    expect(source.calls).toEqual([
+      "driveUpload",
+      "plannerAgenda:all",
+      "cancelTransfer:upload-1",
+    ]);
     await act(async () =>
       source.push({ ...source.current, transfers: [upload("cancelled")] }),
     );

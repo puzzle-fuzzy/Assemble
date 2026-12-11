@@ -19,6 +19,13 @@ export function plannerYearRange(year: number) {
   };
 }
 
+export function plannerMonthRange(year: number, month: number) {
+  return {
+    from: calendarDate(year, month, 1).toISOString(),
+    until: calendarDate(year, month + 1, 1).toISOString(),
+  };
+}
+
 export interface PlannerCalendarDay {
   date: string;
   month: number;

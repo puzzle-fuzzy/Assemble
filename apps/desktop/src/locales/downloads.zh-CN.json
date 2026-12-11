@@ -40,7 +40,7 @@
   "interrupted": "上次退出时中断，请重新解析来源",
   "error": {
     "SETTINGS_SAVE_FAILED": "设置未保存，请检查本机存储空间和权限后重试。",
-    "DOWNLOAD_ASSISTANT_DISABLED": "已关闭助手下载，请在本机设置中开启。",
+    "DOWNLOAD_ASSISTANT_DISABLED": "已关闭助手下载，请在账户菜单的设置中开启。",
     "DOWNLOAD_INVALID_SOURCE": "请填写有效的下载链接、磁力链或抖音分享文字。",
     "IMPORT_DOWNLOAD_LINK_NEEDED": "无法从这个文件获取视频。请粘贴下载该 M3U8 文件的链接后重新选择文件；也可用浏览器插件下载。",
     "DOWNLOAD_SOURCE_UNAVAILABLE": "来源不可用或已过期，请重新获取地址。",
