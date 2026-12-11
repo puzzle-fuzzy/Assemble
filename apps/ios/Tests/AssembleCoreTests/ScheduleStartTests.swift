@@ -15,6 +15,9 @@ struct ScheduleStartTests {
         #expect(json["startAt"] as? String == "2026-10-02")
         let planner = Planner(revision: .zero, schedules: [schedule], reminders: [], notifications: [])
         #expect(NotificationPlan.upcoming(in: planner, now: schedule.startAt.millis - 60_000).isEmpty)
+        let noon = WireTime.parse("2026-10-02T12:00:00+08:00")!
+        let from = schedule.startAt.occurrenceSearchStart(now: noon, leadMinutes: 0)
+        #expect(Recurrence(schedule: schedule).upcoming(from: from, limit: 1).first == schedule.startAt.millis)
         #expect(throws: (any Error).self) {
             try JSONDecoder().decode(ScheduleStart.self, from: Data("\"2026-02-30\"".utf8))
         }

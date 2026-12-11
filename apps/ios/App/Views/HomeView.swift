@@ -270,7 +270,7 @@ struct ScheduleRow: View {
 
     private var next: Int64? {
         Recurrence(schedule: schedule)
-            .upcoming(from: now - schedule.leadMinutes * 60_000, limit: 1)
+            .upcoming(from: schedule.startAt.occurrenceSearchStart(now: now, leadMinutes: schedule.leadMinutes), limit: 1)
             .first
     }
 
@@ -280,6 +280,10 @@ struct ScheduleRow: View {
                 .font(.body.weight(.medium))
             if let next {
                 Text(schedule.startAt.calendarDate != nil ? ScheduleStart.day(of: next) : "\(Words.relative(to: next, now: now)) · \(Words.on(WireTime(millis: next)))")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else if let calendarDate = schedule.startAt.calendarDate {
+                Text(calendarDate)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             } else {

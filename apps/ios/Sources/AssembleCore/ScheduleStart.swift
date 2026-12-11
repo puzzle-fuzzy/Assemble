@@ -12,6 +12,11 @@ public struct ScheduleStart: Codable, Hashable, Sendable {
 
     public var date: Date { WireTime(millis: millis).date }
 
+    /// 当天尚未确定时刻的活动仍属于今天，不能在排序锚点过去后跳到明天。
+    public func occurrenceSearchStart(now: Int64, leadMinutes: Int64) -> Int64 {
+        calendarDate == nil ? now - leadMinutes * 60_000 : now - (now + 8 * 3_600_000) % 86_400_000
+    }
+
     public init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
         let text = try container.decode(String.self)
