@@ -1,3 +1,4 @@
+import { Field, FieldContent, FieldLabel } from "@assemble/ui/field";
 import { ErrorToast } from "@assemble/ui/sonner";
 import { Switch } from "@assemble/ui/switch";
 import { useId, useState } from "react";
@@ -47,5 +48,3 @@ export function AssistantDownloadsSetting({
     </Field>
   );
 }
-
-import { Field, FieldContent, FieldLabel } from "@assemble/ui/field";

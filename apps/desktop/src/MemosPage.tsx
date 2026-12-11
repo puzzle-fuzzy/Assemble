@@ -9,8 +9,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@assemble/ui/alert-dialog";
+import { Bubble, BubbleContent } from "@assemble/ui/bubble";
 import { Button } from "@assemble/ui/button";
-import { DataTable } from "@assemble/ui/data-table";
 import {
   Dialog,
   DialogContent,
@@ -20,29 +20,54 @@ import {
   DialogTitle,
 } from "@assemble/ui/dialog";
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@assemble/ui/dropdown-menu";
+import {
   Empty,
   EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyTitle,
 } from "@assemble/ui/empty";
-import {
-  Field,
-  FieldDescription,
-  FieldGroup,
-  FieldLabel,
-} from "@assemble/ui/field";
-import { Input } from "@assemble/ui/input";
+import { Field, FieldGroup, FieldLabel } from "@assemble/ui/field";
+import { useAutoRefresh } from "@assemble/ui/hooks/use-auto-refresh";
 import {
   InputGroup,
   InputGroupAddon,
   InputGroupButton,
   InputGroupInput,
+  InputGroupTextarea,
 } from "@assemble/ui/input-group";
 import { LoadingState } from "@assemble/ui/loading-state";
+import {
+  Message,
+  MessageContent,
+  MessageFooter,
+  MessageGroup,
+} from "@assemble/ui/message";
+import { ScrollArea } from "@assemble/ui/scroll-area";
 import { ErrorToast } from "@assemble/ui/sonner";
 import { Textarea } from "@assemble/ui/textarea";
-import { useEffect, useId, useRef, useState } from "react";
+import {
+  ArrowUpIcon,
+  CopyIcon,
+  EllipsisIcon,
+  PencilIcon,
+  SearchIcon,
+  XIcon,
+} from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
 import { LocatedText } from "@/LocatedText";
 import { toBridgeError } from "@/lib/bridge";
@@ -50,9 +75,9 @@ import { useMemoTranslation } from "@/lib/memo-i18n";
 import {
   type Memo,
   type MemoBridge,
-  type MemoContent,
-  type MemoList,
+  type MemoQuery,
   type MemoSummary,
+  memoContentFromText,
   validMemoContent,
 } from "@/lib/memos";
 
@@ -85,12 +110,39 @@ export function MemosPage({
   );
 }
 
-type Editor = {
-  memo: Memo | null;
-  requestId: string;
-  title: string;
-  text: string;
-};
+type Entry = { summary: MemoSummary; memo?: Memo };
+
+async function readEntries(
+  source: MemoBridge,
+  query: MemoQuery,
+  cache: Map<string, Memo>,
+  signal: AbortSignal,
+) {
+  const page = await source.list(query, signal);
+  const loaded: Entry[] = [];
+  // 列表只含摘要；分批读取原文，不能把 200 字摘要当作整条消息。
+  for (let offset = 0; offset < page.items.length; offset += 4) {
+    signal.throwIfAborted();
+    const batch = await Promise.all(
+      page.items.slice(offset, offset + 4).map(async (summary) => {
+        try {
+          const known = cache.get(summary.id);
+          const memo =
+            known?.version === summary.version
+              ? known
+              : await source.get(summary.id, signal);
+          return { summary: { ...summary, ...memo }, memo };
+        } catch (failure) {
+          if (toBridgeError(failure).code === "UNAUTHORIZED") throw failure;
+          return { summary };
+        }
+      }),
+    );
+    loaded.push(...batch);
+  }
+  signal.throwIfAborted();
+  return { page, loaded };
+}
 function MemosContent({
   source,
   onAccessFailure,
@@ -101,58 +153,156 @@ function MemosContent({
   const { t, i18n } = useMemoTranslation();
   const prefix = useId();
   const [query, setQuery] = useState({ q: "", page: 1, pageSize: 10 });
-  const [draft, setDraft] = useState("");
-  const [list, setList] = useState<MemoList | null>(null);
+  const [search, setSearch] = useState("");
+  const [entries, setEntries] = useState<Entry[]>([]);
+  const [hasEarlier, setHasEarlier] = useState(false);
   const [revision, setRevision] = useState(0);
   const [pending, setPending] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [listError, setListError] = useState(false);
-  const [editor, setEditor] = useState<Editor | null>(null);
+  const [draft, setDraft] = useState("");
+  const [editing, setEditing] = useState<Memo | null>(null);
   const [details, setDetails] = useState<Memo | null>(null);
   const [removing, setRemoving] = useState<MemoSummary | null>(null);
+  const requestId = useRef(crypto.randomUUID());
+  const cache = useRef(new Map<string, Memo>());
   const trigger = useRef<HTMLElement | null>(null);
-  const createTrigger = useRef<HTMLButtonElement>(null);
+  const composer = useRef<HTMLTextAreaElement>(null);
+  const scrollArea = useRef<HTMLDivElement>(null);
+  const scrollBefore = useRef<{
+    height: number;
+    top: number;
+    append?: boolean;
+  } | null>(null);
   const accessFailure = useRef(onAccessFailure);
+  const tasks = useRef(new Set<AbortController>());
+  const mutationRunning = useRef(false);
+  const mutationRevision = useRef(0);
+  const loseAccess = useCallback(() => {
+    cache.current.clear();
+    setEntries([]);
+    setDraft("");
+    setEditing(null);
+    setDetails(null);
+    setRemoving(null);
+    accessFailure.current();
+  }, []);
   useEffect(() => {
     accessFailure.current = onAccessFailure;
   }, [onAccessFailure]);
-  const tasks = useRef(new Set<AbortController>());
-  const mutationRunning = useRef(false);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    void source;
+    return () => {
       for (const task of tasks.current) task.abort();
-    },
-    [],
-  );
+      cache.current.clear();
+    };
+  }, [source]);
   useEffect(() => {
     void revision;
     const controller = new AbortController();
     setPending(true);
-    setList(null);
     setListError(false);
-    source
-      .list(query, controller.signal)
-      .then((value) => {
+    if (query.page === 1) setEntries([]);
+    async function load() {
+      try {
+        const { page, loaded } = await readEntries(
+          source,
+          query,
+          cache.current,
+          controller.signal,
+        );
+        if (query.page === 1) cache.current.clear();
+        for (const entry of loaded)
+          if (entry.memo) cache.current.set(entry.memo.id, entry.memo);
+        setEntries((previous) => {
+          const combined = query.page === 1 ? loaded : [...previous, ...loaded];
+          const unique = [
+            ...new Map(
+              combined.map((entry) => [entry.summary.id, entry]),
+            ).values(),
+          ];
+          return unique;
+        });
+        setHasEarlier(query.page * query.pageSize < page.total);
+      } catch (failure) {
         if (!controller.signal.aborted) {
-          const last = Math.max(1, Math.ceil(value.total / query.pageSize));
-          if (query.page > last)
-            setQuery((previous) => ({ ...previous, page: last }));
-          else setList(value);
-        }
-      })
-      .catch((failure) => {
-        if (!controller.signal.aborted) {
-          if (toBridgeError(failure).code === "UNAUTHORIZED")
-            accessFailure.current();
+          if (toBridgeError(failure).code === "UNAUTHORIZED") loseAccess();
           else setListError(true);
         }
-      })
-      .finally(() => {
+      } finally {
         if (!controller.signal.aborted) setPending(false);
-      });
+      }
+    }
+    void load();
     return () => controller.abort();
-  }, [source, query, revision]);
+  }, [source, query, revision, loseAccess]);
+  useAutoRefresh(
+    async (signal) => {
+      if (mutationRunning.current) return;
+      const started = mutationRevision.current;
+      try {
+        const loaded: Entry[] = [];
+        let hasMore = false;
+        // 已展开的旧消息也一并对账，不因自动同步退回第一页。
+        for (let page = 1; page <= query.page; page++) {
+          const result = await readEntries(
+            source,
+            { ...query, page },
+            cache.current,
+            signal,
+          );
+          loaded.push(...result.loaded);
+          hasMore = page * query.pageSize < result.page.total;
+          if (!hasMore) break;
+        }
+        if (
+          signal.aborted ||
+          mutationRunning.current ||
+          mutationRevision.current !== started
+        )
+          return;
+        const view = viewport();
+        scrollBefore.current =
+          view && view.scrollHeight - view.scrollTop - view.clientHeight > 48
+            ? { height: view.scrollHeight, top: view.scrollTop, append: true }
+            : null;
+        cache.current.clear();
+        for (const entry of loaded)
+          if (entry.memo) cache.current.set(entry.memo.id, entry.memo);
+        setEntries([
+          ...new Map(loaded.map((entry) => [entry.summary.id, entry])).values(),
+        ]);
+        setHasEarlier(hasMore);
+        setListError(false);
+      } catch (failure) {
+        if (!signal.aborted) {
+          if (toBridgeError(failure).code === "UNAUTHORIZED") loseAccess();
+          else setListError(true);
+        }
+      }
+    },
+    { enabled: !pending && !busy, scope: query, identity: source },
+  );
+  function viewport() {
+    return scrollArea.current?.querySelector<HTMLElement>(
+      '[data-slot="scroll-area-viewport"]',
+    );
+  }
+  useLayoutEffect(() => {
+    // 自动收到新消息时也核对滚动锚点；用户向上阅读时保留位置。
+    void entries;
+    if (pending || listError) return;
+    const view = scrollArea.current?.querySelector<HTMLElement>(
+      '[data-slot="scroll-area-viewport"]',
+    );
+    if (!view) return;
+    const before = scrollBefore.current;
+    view.scrollTop = before
+      ? before.top + (before.append ? 0 : view.scrollHeight - before.height)
+      : view.scrollHeight;
+    scrollBefore.current = null;
+  }, [pending, listError, entries]);
   function captureFocus() {
     trigger.current =
       document.activeElement instanceof HTMLElement
@@ -162,7 +312,7 @@ function MemosContent({
   function restoreFocus(event: Event) {
     event.preventDefault();
     if (trigger.current?.isConnected) trigger.current.focus();
-    else createTrigger.current?.focus();
+    else composer.current?.focus();
   }
   async function action<T>(
     operation: (signal: AbortSignal) => Promise<T>,
@@ -171,6 +321,7 @@ function MemosContent({
   ) {
     if (!copy && mutationRunning.current) return;
     if (!copy) {
+      mutationRevision.current++;
       mutationRunning.current = true;
       setBusy(true);
     }
@@ -183,7 +334,7 @@ function MemosContent({
     } catch (failure) {
       if (!controller.signal.aborted) {
         const code = toBridgeError(failure).code;
-        if (code === "UNAUTHORIZED") onAccessFailure();
+        if (code === "UNAUTHORIZED") loseAccess();
         else
           setError(
             code === "VERSION_CONFLICT"
@@ -203,22 +354,10 @@ function MemosContent({
       }
     }
   }
-  function open(memo: MemoSummary, editing: boolean) {
-    captureFocus();
-    setError(null);
-    void action(
-      (signal) => source.get(memo.id, signal),
-      (value) => {
-        if (editing)
-          setEditor({
-            memo: value,
-            requestId: crypto.randomUUID(),
-            title: value.title,
-            text: value.text,
-          });
-        else setDetails(value);
-      },
-    );
+  function reload() {
+    scrollBefore.current = null;
+    setQuery((previous) => ({ ...previous, page: 1 }));
+    setRevision((value) => value + 1);
   }
   function copy(id: string) {
     void action(
@@ -227,287 +366,353 @@ function MemosContent({
       true,
     );
   }
+  function open(memo: MemoSummary, edit: boolean) {
+    if (edit) captureFocus();
+    void action(
+      (signal) => source.get(memo.id, signal),
+      (value) => {
+        if (edit) {
+          setEditing(value);
+          setDraft(value.text);
+          requestId.current = crypto.randomUUID();
+          composer.current?.focus();
+        } else setDetails(value);
+      },
+    );
+  }
   function save() {
-    if (!editor) return;
-    const content: MemoContent = { title: editor.title, text: editor.text };
+    const content = memoContentFromText(draft, editing?.title);
     if (!validMemoContent(content)) {
-      setError("invalid");
+      setError("composerInvalid");
       return;
     }
     void action(
       (signal) =>
-        editor.memo
-          ? source.update(editor.memo.id, editor.memo.version, content, signal)
-          : source.create(content, editor.requestId, signal),
-      () => {
-        setEditor(null);
+        editing
+          ? source.update(editing.id, editing.version, content, signal)
+          : source.create(content, requestId.current, signal),
+      (memo) => {
+        cache.current.set(memo.id, memo);
+        setDraft("");
+        setEditing(null);
+        requestId.current = crypto.randomUUID();
+        setSearch("");
+        setQuery((previous) => ({ ...previous, q: "", page: 1 }));
+        scrollBefore.current = null;
         setRevision((value) => value + 1);
+        composer.current?.focus();
       },
     );
   }
-  const time = (value: string) => (
-    <time dateTime={value}>
-      {new Intl.DateTimeFormat(i18n.resolvedLanguage || i18n.language, {
+  const language = i18n.resolvedLanguage || i18n.language;
+  const time = (value: string, compact = false) => (
+    <time
+      dateTime={value}
+      title={new Intl.DateTimeFormat(language, {
         dateStyle: "medium",
         timeStyle: "short",
       }).format(new Date(value))}
+    >
+      {new Intl.DateTimeFormat(
+        language,
+        compact && new Date(value).toDateString() === new Date().toDateString()
+          ? { timeStyle: "short" }
+          : compact
+            ? {
+                month: "short",
+                day: "numeric",
+                hour: "2-digit",
+                minute: "2-digit",
+              }
+            : { dateStyle: "medium", timeStyle: "short" },
+      ).format(new Date(value))}
     </time>
   );
+  const label = (name: string, title: string) =>
+    `${name}${language.startsWith("zh") ? "：" : ": "}${title}`;
   return (
-    <div className="flex min-w-0 flex-col gap-4">
+    <div className="flex h-full min-h-0 min-w-0 flex-col">
       <ErrorToast message={error ? t(error) : null} />
-      <DataTable
-        variant="management"
-        label={t("title")}
-        data={list?.items ?? []}
-        getRowLabel={(memo) => memo.title}
-        columns={[
-          {
-            id: "title",
-            label: t("memoTitle"),
-            hideable: false,
-            className: "min-w-36 max-w-72 whitespace-normal break-words",
-            cell: (memo) => memo.title,
-          },
-          {
-            id: "preview",
-            label: t("preview"),
-            className: "min-w-52 max-w-xl whitespace-normal",
-            cell: (memo) => (
-              <span className="line-clamp-2 whitespace-pre-wrap break-all">
-                {memo.preview}
-              </span>
-            ),
-          },
-          {
-            id: "updatedAt",
-            label: t("updatedAt"),
-            cell: (memo) => time(memo.updatedAt),
-          },
-        ]}
-        toolbar={
-          <search className="w-full max-w-80" aria-label={t("searchLabel")}>
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                setQuery((previous) => ({
-                  ...previous,
-                  q: draft.trim(),
-                  page: 1,
-                }));
-              }}
-            >
-              <FieldGroup>
-                <Field>
-                  <FieldLabel className="sr-only" htmlFor={`${prefix}-search`}>
-                    {t("searchLabel")}
-                  </FieldLabel>
-                  <InputGroup>
-                    <InputGroupInput
-                      id={`${prefix}-search`}
-                      type="search"
-                      maxLength={200}
-                      value={draft}
-                      placeholder={t("searchPlaceholder")}
-                      onChange={(event) => setDraft(event.target.value)}
-                    />
-                    <InputGroupAddon align="inline-end">
-                      <InputGroupButton type="submit" size="xs">
-                        {t("search")}
-                      </InputGroupButton>
-                    </InputGroupAddon>
-                  </InputGroup>
-                </Field>
-              </FieldGroup>
-            </form>
-          </search>
-        }
-        actions={
-          <>
-            <Button
-              size="default"
-              variant="outline"
-              disabled={pending}
-              onClick={() => setRevision((value) => value + 1)}
-            >
-              {t("refresh")}
-            </Button>
-            <Button
-              ref={createTrigger}
-              size="default"
-              disabled={busy}
-              onClick={() => {
-                captureFocus();
-                setError(null);
-                setEditor({
-                  memo: null,
-                  requestId: crypto.randomUUID(),
-                  title: "",
-                  text: "",
-                });
-              }}
-            >
-              {t("create")}
-            </Button>
-          </>
-        }
-        pagination={{
-          page: list?.page ?? query.page,
-          pageSize: query.pageSize,
-          total: list?.total ?? 0,
-          pending,
-          onChange: (page, pageSize) =>
-            setQuery((previous) => ({ ...previous, page, pageSize })),
-        }}
-        rowActions={(memo) => [
-          { id: "copy", label: t("copy"), onSelect: () => copy(memo.id) },
-          {
-            id: "details",
-            label: t("details"),
-            disabled: busy,
-            onSelect: () => open(memo, false),
-          },
-          {
-            id: "edit",
-            label: t("edit"),
-            disabled: busy,
-            onSelect: () => open(memo, true),
-          },
-          {
-            id: "remove",
-            label: t("remove"),
-            destructive: true,
-            disabled: busy,
-            onSelect: () => {
-              captureFocus();
-              setError(null);
-              setRemoving(memo);
-            },
-          },
-        ]}
-        emptyState={
-          pending ? (
-            <LoadingState className="h-24 w-full" label={t("loading")} />
-          ) : listError ? (
+      <div className="mx-auto flex w-full max-w-3xl shrink-0 items-center gap-2 px-4 pb-3">
+        <search className="min-w-0 flex-1" aria-label={t("searchLabel")}>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              scrollBefore.current = null;
+              setQuery((previous) => ({
+                ...previous,
+                q: search.trim(),
+                page: 1,
+              }));
+            }}
+          >
+            <FieldGroup>
+              <Field>
+                <FieldLabel className="sr-only" htmlFor={`${prefix}-search`}>
+                  {t("searchLabel")}
+                </FieldLabel>
+                <InputGroup>
+                  <InputGroupInput
+                    id={`${prefix}-search`}
+                    type="search"
+                    maxLength={200}
+                    value={search}
+                    placeholder={t("searchPlaceholder")}
+                    onChange={(event) => setSearch(event.target.value)}
+                  />
+                  <InputGroupAddon align="inline-end">
+                    <InputGroupButton
+                      type="submit"
+                      size="icon-xs"
+                      aria-label={t("search")}
+                      title={t("search")}
+                    >
+                      <SearchIcon />
+                    </InputGroupButton>
+                  </InputGroupAddon>
+                </InputGroup>
+              </Field>
+            </FieldGroup>
+          </form>
+        </search>
+      </div>
+      <ScrollArea ref={scrollArea} className="min-h-0 flex-1">
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-3">
+          {listError ? (
             <Alert>
               <AlertDescription className="flex flex-wrap items-center gap-3">
                 {t("error")}
                 <Button
                   variant="outline"
-                  size="default"
                   onClick={() => setRevision((value) => value + 1)}
                 >
                   {t("retry")}
                 </Button>
               </AlertDescription>
             </Alert>
-          ) : (
-            <Empty>
+          ) : null}
+          {hasEarlier && !listError ? (
+            <Button
+              className="self-center"
+              variant="ghost"
+              disabled={pending}
+              onClick={() => {
+                const view = viewport();
+                scrollBefore.current = view
+                  ? { height: view.scrollHeight, top: view.scrollTop }
+                  : null;
+                setQuery((previous) => ({
+                  ...previous,
+                  page: previous.page + 1,
+                }));
+              }}
+            >
+              {t("loadEarlier")}
+            </Button>
+          ) : null}
+          {pending ? (
+            <LoadingState className="h-20 w-full" label={t("loading")} />
+          ) : null}
+          {!pending && !listError && entries.length === 0 ? (
+            <Empty className="min-h-48">
               <EmptyHeader>
                 <EmptyTitle>{t(query.q ? "noMatches" : "empty")}</EmptyTitle>
               </EmptyHeader>
             </Empty>
-          )
-        }
-      />
-      <Dialog
-        open={editor !== null}
-        onOpenChange={(value) => {
-          if (!value && !busy) {
-            setEditor(null);
-            setError(null);
-          }
+          ) : null}
+          <MessageGroup
+            role="list"
+            aria-label={t("conversation")}
+            aria-busy={pending}
+            className="gap-6"
+          >
+            {[...entries].reverse().map(({ summary, memo }) => (
+              <Message key={summary.id} align="end" role="listitem">
+                <MessageContent>
+                  <Bubble align="end" variant="muted">
+                    <BubbleContent className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+                      {memo ? (
+                        memo.text
+                      ) : (
+                        <div className="flex flex-wrap items-center gap-2">
+                          {t("messageLoadFailed")}
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={busy}
+                            onClick={() =>
+                              void action(
+                                (signal) => source.get(summary.id, signal),
+                                (value) => {
+                                  cache.current.set(value.id, value);
+                                  setEntries((previous) =>
+                                    previous.map((entry) =>
+                                      entry.summary.id === value.id
+                                        ? {
+                                            summary: { ...value, preview: "" },
+                                            memo: value,
+                                          }
+                                        : entry,
+                                    ),
+                                  );
+                                },
+                              )
+                            }
+                          >
+                            {t("retry")}
+                          </Button>
+                        </div>
+                      )}
+                    </BubbleContent>
+                  </Bubble>
+                  <MessageFooter className="gap-1">
+                    <span className="mr-1">
+                      {time(summary.updatedAt, true)}
+                    </span>
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label={label(t("copy"), summary.title)}
+                      title={t("copy")}
+                      onClick={() => copy(summary.id)}
+                    >
+                      <CopyIcon />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      disabled={busy || Boolean(editing) || Boolean(draft)}
+                      aria-label={label(t("edit"), summary.title)}
+                      title={t("edit")}
+                      onClick={() => open(summary, true)}
+                    >
+                      <PencilIcon />
+                    </Button>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="icon-xs"
+                          disabled={busy}
+                          aria-label={label(t("moreActions"), summary.title)}
+                          title={t("moreActions")}
+                          onFocus={captureFocus}
+                        >
+                          <EllipsisIcon />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuGroup>
+                          <DropdownMenuItem
+                            disabled={busy}
+                            onSelect={() => open(summary, false)}
+                          >
+                            {t("details")}
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            variant="destructive"
+                            disabled={busy || editing?.id === summary.id}
+                            onSelect={() => {
+                              setError(null);
+                              setRemoving(summary);
+                            }}
+                          >
+                            {t("remove")}
+                          </DropdownMenuItem>
+                        </DropdownMenuGroup>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </MessageFooter>
+                </MessageContent>
+              </Message>
+            ))}
+          </MessageGroup>
+        </div>
+      </ScrollArea>
+      <form
+        aria-label={t("composer")}
+        className="mx-auto w-full max-w-3xl shrink-0 px-4 pt-3 pb-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          save();
         }}
       >
-        <DialogContent
-          className="max-h-[85svh] overflow-y-auto sm:max-w-2xl"
-          aria-describedby={undefined}
-          onCloseAutoFocus={restoreFocus}
-          showCloseButton={!busy}
-        >
-          <DialogHeader>
-            <DialogTitle>{t(editor?.memo ? "edit" : "create")}</DialogTitle>
-          </DialogHeader>
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              save();
-            }}
-            className="flex flex-col gap-4"
-          >
-            <FieldGroup>
-              <Field>
-                <FieldLabel htmlFor={`${prefix}-title`}>
-                  {t("memoTitle")}
-                </FieldLabel>
-                <Input
-                  id={`${prefix}-title`}
-                  required
-                  maxLength={200}
-                  value={editor?.title ?? ""}
-                  placeholder={t("titlePlaceholder")}
-                  disabled={busy}
-                  onChange={(event) =>
-                    setEditor(
-                      (previous) =>
-                        previous && {
-                          ...previous,
-                          title: event.target.value,
-                          requestId: crypto.randomUUID(),
-                        },
-                    )
-                  }
-                />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor={`${prefix}-text`}>{t("text")}</FieldLabel>
-                <Textarea
-                  id={`${prefix}-text`}
-                  required
-                  maxLength={100_000}
-                  rows={12}
-                  className="min-h-52 whitespace-pre-wrap"
-                  value={editor?.text ?? ""}
-                  placeholder={t("textPlaceholder")}
-                  disabled={busy}
-                  onChange={(event) =>
-                    setEditor(
-                      (previous) =>
-                        previous && {
-                          ...previous,
-                          text: event.target.value,
-                          requestId: crypto.randomUUID(),
-                        },
-                    )
-                  }
-                />
-                <FieldDescription>
-                  {(editor?.text.length ?? 0).toLocaleString(
-                    i18n.resolvedLanguage || i18n.language,
-                  )}{" "}
-                  / 100,000
-                </FieldDescription>
-              </Field>
-            </FieldGroup>
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={busy}
-                onClick={() => {
-                  setEditor(null);
+        <FieldGroup>
+          <Field>
+            <FieldLabel className="sr-only" htmlFor={`${prefix}-text`}>
+              {t("text")}
+            </FieldLabel>
+            <InputGroup>
+              <InputGroupTextarea
+                ref={composer}
+                id={`${prefix}-text`}
+                value={draft}
+                rows={2}
+                className="field-sizing-content max-h-48 min-h-20"
+                placeholder={t("composerPlaceholder")}
+                readOnly={busy}
+                aria-invalid={error === "composerInvalid" || undefined}
+                onChange={(event) => {
+                  setDraft(event.target.value);
+                  requestId.current = crypto.randomUUID();
                   setError(null);
                 }}
-              >
-                {t("cancel")}
-              </Button>
-              <Button type="submit" disabled={busy}>
-                {t(busy ? "saving" : "save")}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter" || event.shiftKey) return;
+                  event.preventDefault();
+                  // 输入法确认候选词不能触发发送；229 兼容 Safari 的组合事件顺序。
+                  if (
+                    event.nativeEvent.isComposing ||
+                    event.nativeEvent.keyCode === 229
+                  )
+                    return;
+                  if (!busy) event.currentTarget.form?.requestSubmit();
+                }}
+              />
+              <InputGroupAddon align="block-end">
+                {editing ? (
+                  <>
+                    <span className="min-w-0 truncate text-xs">
+                      {t("editing")}
+                    </span>
+                    <InputGroupButton
+                      size="icon-xs"
+                      disabled={busy}
+                      aria-label={t("cancel")}
+                      title={t("cancel")}
+                      onClick={() => {
+                        setEditing(null);
+                        setDraft("");
+                        setError(null);
+                        requestId.current = crypto.randomUUID();
+                        composer.current?.focus();
+                      }}
+                    >
+                      <XIcon />
+                    </InputGroupButton>
+                  </>
+                ) : null}
+                {draft.length > 90_000 ? (
+                  <span className="text-xs tabular-nums">
+                    {draft.length.toLocaleString(language)} / 100,000
+                  </span>
+                ) : null}
+                <InputGroupButton
+                  type="submit"
+                  size="icon-sm"
+                  variant="default"
+                  className="ml-auto rounded-full"
+                  disabled={busy || !draft.trim()}
+                  aria-label={t(busy ? "saving" : editing ? "save" : "send")}
+                  title={t(editing ? "save" : "send")}
+                >
+                  <ArrowUpIcon />
+                </InputGroupButton>
+              </InputGroupAddon>
+            </InputGroup>
+          </Field>
+        </FieldGroup>
+      </form>
       <Dialog
         open={details !== null}
         onOpenChange={(value) => {
@@ -536,12 +741,12 @@ function MemosContent({
                       text={details.text}
                       locations={details.locations}
                       onOpen={(label) => {
-                        void source
-                          .openLocation?.(details.id, label)
-                          .catch((error) => {
-                            const code = toBridgeError(error).code;
-                            setError(code);
-                          });
+                        const openLocation = source.openLocation;
+                        if (openLocation)
+                          void action(
+                            () => openLocation(details.id, label),
+                            () => {},
+                          );
                       }}
                     />
                   </div>
@@ -604,7 +809,7 @@ function MemosContent({
                       source.remove(removing.id, removing.version, signal),
                     () => {
                       setRemoving(null);
-                      setRevision((value) => value + 1);
+                      reload();
                     },
                   );
               }}

@@ -23,6 +23,7 @@ import {
   DialogTitle,
 } from "@assemble/ui/dialog";
 import { Field, FieldGroup, FieldLabel } from "@assemble/ui/field";
+import { useAutoRefresh } from "@assemble/ui/hooks/use-auto-refresh";
 import {
   usePageCorrection,
   useUrlState,
@@ -42,7 +43,6 @@ import {
   LoaderCircleIcon,
   PencilIcon,
   PlusIcon,
-  RefreshCwIcon,
   SearchIcon,
   TrashIcon,
   XIcon,
@@ -59,8 +59,13 @@ import {
 import type { MediaClient } from "../client";
 import { mediaQueryCodec } from "../hooks/list-location";
 import { observeNearViewport } from "../hooks/near-viewport";
+import { reconcileMediaEntries } from "../hooks/reconcile-list";
 import { useMediaFeed } from "../hooks/use-media-feed";
-import { type MediaAccessFailure, useMediaTask } from "../hooks/use-media-task";
+import {
+  type MediaAccessFailure,
+  mediaErrorCode,
+  useMediaTask,
+} from "../hooks/use-media-task";
 import { useMediaTranslation } from "../i18n";
 import type {
   ImageLoader,
@@ -165,6 +170,7 @@ function WorkspaceContent({
   } | null>(null);
   const [credits, setCredits] = useState<MediaActorCredits | null>(null);
   const [revision, setRevision] = useState(0);
+  const [autoError, setAutoError] = useState<unknown>(null);
   const feed = useMediaFeed(
     client,
     query,
@@ -243,6 +249,62 @@ function WorkspaceContent({
       },
     );
   }, [client, query, revision, listTask.run, detailTask.cancel, presentation]);
+  useAutoRefresh(
+    async (signal) => {
+      try {
+        if (presentation !== "grid") {
+          const [result, caps] = await Promise.all([
+            client.list(query, signal),
+            client.capabilities(signal),
+          ]);
+          if (signal.aborted) return;
+          setList((previous) => ({
+            ...result,
+            items: reconcileMediaEntries(previous?.items ?? [], result.items),
+          }));
+          setCapabilities(caps);
+          listTask.clearError();
+        }
+        if (selected) {
+          const entry = await client.get(selected.id, signal);
+          if (signal.aborted) return;
+          setSelected((previous) =>
+            previous?.id === entry.id &&
+            previous.version === entry.version &&
+            previous.updatedAt === entry.updatedAt
+              ? previous
+              : entry,
+          );
+        }
+        setAutoError(null);
+      } catch (error) {
+        if (signal.aborted) return;
+        const code = mediaErrorCode(error);
+        if (code === "UNAUTHORIZED" || code === "FORBIDDEN") {
+          setList(null);
+          setSelected(null);
+          setDetailsOpen(false);
+          setCapabilities(null);
+          onAccessFailure?.(
+            code === "UNAUTHORIZED" ? "signedOut" : "forbidden",
+          );
+        }
+        setAutoError(error);
+      }
+    },
+    {
+      enabled:
+        !listTask.pending &&
+        !detailTask.pending &&
+        !mutation.pending &&
+        !editor &&
+        !importing &&
+        !gallery &&
+        (presentation !== "grid" || Boolean(selected)),
+      scope: `${accountKey}:${JSON.stringify(query)}:${selected?.id ?? ""}:${revision}`,
+      identity: client,
+    },
+  );
   const allowed =
     canEdit &&
     Boolean(
@@ -535,21 +597,6 @@ function WorkspaceContent({
   const actions = (
     <>
       {toolbarActions}
-      <Button
-        variant="outline"
-        size="default"
-        disabled={presentation === "grid" ? feed.pending : listTask.pending}
-        onClick={() => {
-          detailTask.cancel();
-          setSelected(null);
-          setRevision((value) => value + 1);
-        }}
-      >
-        {presentation !== "management" && (
-          <RefreshCwIcon data-icon="inline-start" />
-        )}
-        {t("common.refresh")}
-      </Button>
       {allowed && (
         <>
           <Button
@@ -572,7 +619,8 @@ function WorkspaceContent({
       )}
     </>
   );
-  const listError = presentation === "grid" ? feed.error : listTask.error;
+  const listError =
+    presentation === "grid" ? feed.error : (listTask.error ?? autoError);
   const emptyState =
     (presentation === "grid" ? feed.pending : listTask.pending) ||
     detailTask.pending ? (
@@ -616,19 +664,6 @@ function WorkspaceContent({
                 />
               )}
               <div className="ml-auto flex max-w-full flex-wrap gap-2">
-                <Button
-                  variant="outline"
-                  size="default"
-                  disabled={listTask.pending}
-                  onClick={() => {
-                    detailTask.cancel();
-                    setSelected(null);
-                    setRevision((value) => value + 1);
-                  }}
-                >
-                  <RefreshCwIcon data-icon="inline-start" />
-                  {t("common.refresh")}
-                </Button>
                 {allowed && (
                   <>
                     <Button
@@ -693,6 +728,7 @@ function WorkspaceContent({
                     imageLoader={imageLoader}
                     alt={entry.title}
                     compact
+                    defer
                     variant="360"
                     priority={index === 0}
                     className="rounded-lg [&_.media-image-retry]:relative [&_.media-image-retry]:z-10"

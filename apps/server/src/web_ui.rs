@@ -37,7 +37,15 @@ pub(crate) fn attrs(component: &str) -> &'static str {
         .expect("server UI component must be exported")
 }
 
-const FONTS: &[(&str, &[u8])] = &[
+const ASSETS: &[(&str, &[u8])] = &[
+    (
+        "app-icon-white.svg",
+        include_bytes!("web_ui/generated/app-icon-white.svg"),
+    ),
+    (
+        "app-icon-red.svg",
+        include_bytes!("web_ui/generated/app-icon-red.svg"),
+    ),
     ("OFL.txt", include_bytes!("web_ui/generated/OFL.txt")),
     (
         "geist-latin-wght-normal.woff2",
@@ -62,11 +70,19 @@ const FONTS: &[(&str, &[u8])] = &[
 ];
 
 pub(crate) fn routes() -> Router<Shared> {
-    Router::new().route("/web/ui/{name}", get(font))
+    Router::new().route("/web/ui/{name}", get(asset))
 }
 
-async fn font(Path(name): Path<String>, headers: HeaderMap) -> Response {
-    let Some((_, bytes)) = FONTS.iter().find(|(file, _)| *file == name) else {
+pub(crate) const fn app_icon_url() -> &'static str {
+    if cfg!(debug_assertions) {
+        "/web/ui/app-icon-red.svg"
+    } else {
+        "/web/ui/app-icon-white.svg"
+    }
+}
+
+async fn asset(Path(name): Path<String>, headers: HeaderMap) -> Response {
+    let Some((_, bytes)) = ASSETS.iter().find(|(file, _)| *file == name) else {
         return StatusCode::NOT_FOUND.into_response();
     };
     let etag = format!(
@@ -83,10 +99,10 @@ async fn font(Path(name): Path<String>, headers: HeaderMap) -> Response {
         (
             [(
                 header::CONTENT_TYPE,
-                if name == "OFL.txt" {
-                    "text/plain; charset=utf-8"
-                } else {
-                    "font/woff2"
+                match name.as_str() {
+                    "OFL.txt" => "text/plain; charset=utf-8",
+                    "app-icon-red.svg" | "app-icon-white.svg" => "image/svg+xml",
+                    _ => "font/woff2",
                 },
             )],
             *bytes,
@@ -119,7 +135,7 @@ mod tests {
 
     #[tokio::test]
     async fn fonts_are_embedded_scoped_and_revalidated_without_user_data() {
-        let router = Router::new().route("/{name}", get(font));
+        let router = Router::new().route("/{name}", get(asset));
         let response = router
             .clone()
             .oneshot(
@@ -160,5 +176,42 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn favicon_is_embedded_and_uses_distinct_environment_urls() {
+        let router = Router::new().route("/web/ui/{name}", get(asset));
+        for (name, color) in [
+            ("app-icon-white.svg", "#FFFFFF"),
+            ("app-icon-red.svg", "#EF4444"),
+        ] {
+            let response = router
+                .clone()
+                .oneshot(
+                    axum::http::Request::builder()
+                        .uri(format!("/web/ui/{name}"))
+                        .body(axum::body::Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(response.headers()[header::CONTENT_TYPE], "image/svg+xml");
+            assert!(!response.headers().contains_key(header::SET_COOKIE));
+            let bytes = axum::body::to_bytes(response.into_body(), 8192)
+                .await
+                .unwrap();
+            let svg = std::str::from_utf8(&bytes).unwrap();
+            assert_eq!(svg.matches("<circle ").count(), 21);
+            assert!(svg.contains(color));
+        }
+        assert_eq!(
+            app_icon_url(),
+            if cfg!(debug_assertions) {
+                "/web/ui/app-icon-red.svg"
+            } else {
+                "/web/ui/app-icon-white.svg"
+            }
+        );
     }
 }

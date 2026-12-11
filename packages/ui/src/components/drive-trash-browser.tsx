@@ -7,6 +7,8 @@ import {
   useState,
 } from "react";
 import { toast } from "sonner";
+import { useAutoRefresh } from "../hooks/use-auto-refresh";
+import { isAccessError } from "../lib/access-error";
 import type {
   TrashBatch,
   TrashDetail,
@@ -251,6 +253,7 @@ export function TrashConfirm({
 }
 
 interface Props extends Common {
+  active?: boolean;
   refreshKey?: unknown;
   variant?: "default" | "management";
   defaultPageSize?: number;
@@ -259,6 +262,7 @@ interface Props extends Common {
   onRestored?: (restored: TrashRestored) => void;
 }
 export function DriveTrashBrowser({
+  active = true,
   source,
   formatSize,
   formatDate,
@@ -324,6 +328,7 @@ export function DriveTrashBrowser({
       },
       (cause) => {
         if (!cancel.signal.aborted) {
+          if (isAccessError(cause)) setData(null);
           setError(trashError(cause));
           setLoading(false);
         }
@@ -331,6 +336,32 @@ export function DriveTrashBrowser({
     );
     return () => cancel.abort();
   }, [batchId, query, source, revision, refreshKey]);
+  useAutoRefresh(
+    async (signal) => {
+      try {
+        const value = batchId
+          ? await source.detail(batchId, query, signal)
+          : await source.list(query.q, query.page, query.pageSize, signal);
+        if (signal.aborted) return;
+        const last = Math.max(1, Math.ceil(value.total / query.pageSize));
+        if (query.page > last)
+          setQuery((previous) => ({ ...previous, page: last }));
+        else setData(value);
+        setError(null);
+      } catch (cause) {
+        if (!signal.aborted) {
+          if (isAccessError(cause)) setData(null);
+          setError(trashError(cause));
+        }
+      }
+    },
+    {
+      enabled: !loading && !operation,
+      active,
+      identity: source,
+      scope: `${batchId}:${JSON.stringify(query)}`,
+    },
+  );
   const detail = data && "batch" in data ? data : null;
   useEffect(() => {
     onLocationChange?.({
@@ -514,15 +545,6 @@ export function DriveTrashBrowser({
               </InputGroup>
             </form>
           </search>
-        }
-        actions={
-          <Button
-            variant="outline"
-            disabled={loading}
-            onClick={() => setRevision((v) => v + 1)}
-          >
-            {t("refresh")}
-          </Button>
         }
         rowActions={(row) =>
           row.batch

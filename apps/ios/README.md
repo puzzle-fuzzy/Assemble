@@ -96,7 +96,7 @@ xcrun devicectl device install app --device <设备的标识> \
   .build/DerivedData/Build/Products/Debug-iphoneos/Assemble.app
 ```
 
-`xcrun devicectl list devices` 列出配对过的设备和它们的标识；手机和 Mac 在同一个 Wi-Fi 里时可以走无线，不用插线。团队号写在 Xcode 的"Settings → Accounts"里；它和设备标识都不进仓库。图标是和桌面端同一个占位点阵（根目录 `bun run icons` 生成），上架之前要换成正式的。
+`xcrun devicectl list devices` 列出配对过的设备和它们的标识；手机和 Mac 在同一个 Wi-Fi 里时可以走无线，不用插线。团队号写在 Xcode 的"Settings → Accounts"里；它和设备标识都不进仓库。2026-12-11 用户选定 21 个全亮圆点作为应用图标，按 3、5、5、5、3 排列，正式白色、开发红色；根目录 `bun run icons` 同步生成桌面、托盘和手机资源。`project.yml` 的 Debug 选择红色 `AppIconDev`，Release 选择白色 `AppIcon`；手机沿用不透明深色底图，圆点几何与桌面一致。
 
 **手机上连哪个服务要先想好。** 模拟器能连本机回环地址，真机连不上：它只能连手机够得着的服务。连正式服务之前，按[决策 0014](../../docs/decisions/0014-iphone-client.md)的顺序来——正式服务先升级到认得 `ios` 这个平台值的版本，两台电脑上的桌面端再更新，然后才有手机登录；反过来，旧版桌面端读到 iPhone 这台设备会读不了设备名单。
 

@@ -4,6 +4,13 @@
 // 每一次改动都带着看到的版本号；别处改过时 Rust 已经换上最新的名单，这里只提示"再看一眼"。
 // 表单交给 Rust 的只有标题、时间与几句备注，没有这台电脑上的任何位置。
 
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@assemble/ui/dialog";
+import { useAutoRefresh } from "@assemble/ui/hooks/use-auto-refresh";
 import { LoadingState } from "@assemble/ui/loading-state";
 import { ToggleGroup, ToggleGroupItem } from "@assemble/ui/toggle-group";
 import { CalendarClock } from "lucide-react";
@@ -19,7 +26,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { type Bridge, toBridgeError } from "@/lib/bridge";
 import { uiText, useDesktopTranslation } from "@/lib/i18n";
-import { plannerSyncStatus, plannerSyncText } from "@/lib/planner-sync";
+import { plannerSyncText } from "@/lib/planner-sync";
 import { agenda } from "@/lib/planner-text";
 import type {
   PlannerAgendaEntry,
@@ -77,6 +84,10 @@ export function PlannerCard({
   const [showForm, setShowForm] = useState(false);
   const [formMode, setFormMode] = useState(mode);
   const editing = showForm && formMode === mode;
+  const scheduleForm = form?.kind === "schedule";
+  const inlineEditing = editing && !scheduleForm;
+  const formTrigger = useRef<HTMLElement | null>(null);
+  const newScheduleTrigger = useRef<HTMLButtonElement>(null);
   const [tab, setTab] = useState<"recent" | "calendar" | "year">("calendar");
   const showRecent = mode === "schedule" && tab === "recent";
   const [detail, setDetail] = useState<{
@@ -86,7 +97,12 @@ export function PlannerCard({
     occurrence?: { startAt: string; endAt?: string; version: number };
   } | null>(null);
   const [peopleRevision, setPeopleRevision] = useState(0);
-  function edit(next: Form) {
+  function edit(next: Form, trigger?: HTMLElement) {
+    formTrigger.current =
+      trigger ??
+      (document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null);
     setDetail(null);
     setForm(next);
     setFormMode(mode);
@@ -198,7 +214,7 @@ export function PlannerCard({
     }
   }, [source, sync?.refreshing, onError]);
 
-  // Rust 已在刷新或已经失败时，不再自动叠加请求；用户仍能明确重试。
+  // 首次读取与 Rust 事件流并行；补偿对账在当前页面自动进行，失败后不要求用户重试。
   useEffect(() => {
     if (!signedInAs || planner || requested.current === currentScope) return;
     requested.current = currentScope;
@@ -211,6 +227,12 @@ export function PlannerCard({
     sync?.lastError,
     refresh,
   ]);
+
+  useAutoRefresh(() => refresh(), {
+    enabled: active && signedInAs !== null,
+    scope: currentScope,
+    identity: source,
+  });
 
   // 从托盘的"新建提醒"进来：主窗口打开，直接摆出那张表单。
   const compose = planner?.compose ?? null;
@@ -333,8 +355,8 @@ export function PlannerCard({
     });
   }
 
-  function newOnDate(date: string) {
-    edit({ kind: "schedule", original: null, initialDate: date });
+  function newOnDate(date: string, trigger: HTMLButtonElement) {
+    edit({ kind: "schedule", original: null, initialDate: date }, trigger);
   }
 
   const entries = planner ? agenda(planner, Date.now()) : [];
@@ -355,7 +377,7 @@ export function PlannerCard({
     <Card>
       <CardHeader
         className={
-          editing
+          inlineEditing
             ? "sr-only"
             : "flex flex-row flex-wrap items-center justify-between gap-3"
         }
@@ -363,7 +385,7 @@ export function PlannerCard({
         <CardTitle className="sr-only">
           {uiText(mode === "contacts" ? "addressBook" : "schedule")}
         </CardTitle>
-        {!editing ? (
+        {!inlineEditing ? (
           <>
             <Input
               className="w-full sm:w-64"
@@ -377,54 +399,54 @@ export function PlannerCard({
               onChange={(event) => onQueryChange(event.target.value)}
             />
             <div className="flex max-w-full flex-wrap items-center gap-2">
-              {form && formMode === mode ? (
+              {form && formMode === mode && !showForm ? (
                 <Button
                   size="default"
                   variant="outline"
                   disabled={pending}
-                  onClick={() => setShowForm(true)}
+                  onClick={(event) => {
+                    formTrigger.current = event.currentTarget;
+                    setShowForm(true);
+                  }}
                 >
                   {uiText("resumeEditing")}
                 </Button>
               ) : null}
               {mode === "schedule" ? (
-                <>
-                  <Button
-                    size="default"
-                    variant="outline"
-                    disabled={pending}
-                    onClick={() => edit({ kind: "schedule", original: null })}
-                  >
-                    {uiText("newSchedule")}
-                  </Button>
-                  <Button
-                    size="default"
-                    variant="outline"
-                    disabled={pending}
-                    onClick={() => edit({ kind: "reminder", original: null })}
-                  >
-                    {uiText("newReminder")}
-                  </Button>
-                </>
+                <Button
+                  ref={newScheduleTrigger}
+                  size="default"
+                  variant="outline"
+                  disabled={pending}
+                  aria-haspopup="dialog"
+                  onClick={(event) =>
+                    edit(
+                      { kind: "schedule", original: null },
+                      event.currentTarget,
+                    )
+                  }
+                >
+                  {uiText("newSchedule")}
+                </Button>
               ) : null}
             </div>
           </>
         ) : null}
       </CardHeader>
-      <div className="flex flex-wrap items-center justify-between gap-2 px-6 pb-4 text-sm">
-        <p role="status" aria-live="polite" className="text-muted-foreground">
-          {plannerSyncStatus(snapshot.plannerSync, refreshing)}
-        </p>
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={refreshing || pending}
-          onClick={() => void refresh()}
-        >
-          {plannerSyncText("retry")}
-        </Button>
-      </div>
-      {!editing && mode === "schedule" ? (
+      {snapshot.plannerSync.lastError || !snapshot.plannerSync.lastAppliedAt ? (
+        <div className="px-6 pb-4 text-sm">
+          <p role="status" aria-live="polite" className="text-muted-foreground">
+            {plannerSyncText(
+              snapshot.plannerSync.lastError
+                ? "autoRetry"
+                : refreshing
+                  ? "refreshing"
+                  : "never",
+            )}
+          </p>
+        </div>
+      ) : null}
+      {!inlineEditing && mode === "schedule" ? (
         <div className="px-6 pb-4">
           <ToggleGroup
             type="single"
@@ -472,7 +494,7 @@ export function PlannerCard({
       {tab !== "recent" ? (
         <CardContent
           className="@container"
-          hidden={editing || mode !== "schedule"}
+          hidden={inlineEditing || mode !== "schedule"}
         >
           <PlannerAgendaBrowser
             key={`${signedInAs}:${tab}`}
@@ -486,7 +508,7 @@ export function PlannerCard({
           />
         </CardContent>
       ) : null}
-      <CardContent hidden={editing || mode !== "contacts"}>
+      <CardContent hidden={inlineEditing || mode !== "contacts"}>
         <PlannerAgendaBrowser
           key={`${signedInAs}:contacts`}
           active={active && mode === "contacts"}
@@ -499,19 +521,58 @@ export function PlannerCard({
         />
       </CardContent>
       {form ? (
-        <CardContent hidden={!editing}>
-          <PlannerForm
-            // 换一张表单就是换一份草稿：重新挂一个，上一张里写的不会带过来。
-            key={`${form.kind}:${original?.id ?? "new"}:${form.initialDate ?? ""}`}
-            form={form}
-            pending={pending}
-            onSave={(draft) => save(form, draft)}
-            onClose={() => void close()}
-            onRemove={original ? () => removeIt(original) : null}
-          />
-        </CardContent>
+        <PlannerForm
+          // 换一张表单就是换一份草稿：重新挂一个，上一张里写的不会带过来。
+          key={`${form.kind}:${original?.id ?? "new"}:${form.initialDate ?? ""}`}
+          form={form}
+          compact={scheduleForm}
+          pending={pending}
+          onSave={(draft) => save(form, draft)}
+          onClose={() => void close()}
+          onRemove={original ? () => removeIt(original) : null}
+          renderContent={(content) =>
+            scheduleForm ? (
+              <Dialog
+                open={active && editing}
+                onOpenChange={(open) => {
+                  if (!open && !pending) setShowForm(false);
+                }}
+              >
+                <DialogContent
+                  className="@container max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg"
+                  aria-describedby={undefined}
+                  showCloseButton={!pending}
+                  onEscapeKeyDown={(event) => {
+                    if (pending) event.preventDefault();
+                  }}
+                  onInteractOutside={(event) => {
+                    if (pending) event.preventDefault();
+                  }}
+                  onCloseAutoFocus={(event) => {
+                    const trigger = formTrigger.current?.isConnected
+                      ? formTrigger.current
+                      : newScheduleTrigger.current;
+                    if (active && trigger?.isConnected) {
+                      event.preventDefault();
+                      trigger.focus();
+                    }
+                  }}
+                >
+                  <DialogHeader className="pr-8">
+                    <DialogTitle>
+                      {uiText(original ? "editSchedule" : "newSchedule")}
+                    </DialogTitle>
+                  </DialogHeader>
+                  {content}
+                </DialogContent>
+              </Dialog>
+            ) : (
+              <CardContent hidden={!editing}>{content}</CardContent>
+            )
+          }
+        />
       ) : null}
-      {!editing && showRecent && planner === null && refreshing ? (
+      {!inlineEditing && showRecent && planner === null && refreshing ? (
         <CardContent>
           <LoadingState
             className="h-32 w-full"
@@ -519,7 +580,7 @@ export function PlannerCard({
           />
         </CardContent>
       ) : null}
-      {!editing && showRecent && planner ? (
+      {!inlineEditing && showRecent && planner ? (
         <CardContent className="flex flex-col gap-4">
           {shownEntries.length === 0 &&
           notifications.length === 0 &&

@@ -47,3 +47,5 @@
 这次“不要卡片”的上下文是登录状态提示的外壳；用户本次反馈明确了其他页面仍应按场景参考合适的卡片与组合，不能把局部要求推广为全局样式限制。
 
 组件参考：[Card](https://ui.shadcn.com/docs/components/radix/card)、[Empty](https://ui.shadcn.com/docs/components/radix/empty)、[Item](https://ui.shadcn.com/docs/components/radix/item)、[Field](https://ui.shadcn.com/docs/components/radix/field)、[Input Group](https://ui.shadcn.com/docs/components/radix/input-group)。
+
+用户随后授权的桌面端逐页检查和实际调整见[官方组合检查与调整](2026-12-11-desktop-official-compositions.md)。

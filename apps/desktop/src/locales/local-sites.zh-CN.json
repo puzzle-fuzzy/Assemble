@@ -22,11 +22,11 @@
   "emptyDescription": "当前运行方式不提供文件夹右键入口。",
   "emptyDescriptionWithMenu": "文件夹右键入口位于“显示更多选项”。",
   "emptyDescriptionMenuDisabled": "文件夹右键入口已关闭，可在账户菜单的设置中启用。",
-  "readFailed": "无法读取服务列表，请刷新重试。",
+  "readFailed": "暂时无法读取服务列表，正在自动重试。",
   "watchFailed": "自动刷新暂不可用，可手动刷新服务列表。",
   "errors": {
     "LOCAL_SITES_INVALID_FOLDER": "无法共享所选文件夹，请检查文件夹是否存在并可读取。",
-    "LOCAL_SITES_NOT_FOUND": "这个服务已经停止，请刷新服务列表。",
+    "LOCAL_SITES_NOT_FOUND": "这个服务已经停止，列表会自动更新。",
     "LOCAL_SITES_START_FAILED": "静态服务未能开启，请重试。",
     "LOCAL_SITES_STOP_FAILED": "静态服务未能停止，请重试。",
     "LOCAL_SITES_FAILED": "操作未完成，请重试。"

@@ -20,6 +20,7 @@ import {
   button,
   cleanup,
   click,
+  dialog,
   errorToastText,
   field,
   fill,
@@ -266,6 +267,7 @@ test("按日选择重复日程时显示这场的时间，编辑仍保留系列�
     startAt: at(4, 19),
     endAt: at(4, 22),
     repeat: "weekly",
+    repeatUntil: at(31, 23),
   };
   source.plannerAgenda = async () => ({
     revision: "7",
@@ -287,9 +289,18 @@ test("按日选择重复日程时显示这场的时间，编辑仍保留系列�
     [...detail().querySelectorAll("time")].map((time) => time.dateTime),
   ).toEqual([MUSICAL.startAt, at(11, 22)]);
   await click(button(detail(), "修改日程"));
-  expect((field(host, "开始时间") as HTMLInputElement).value).toBe(
-    "2026-12-04 19:00",
-  );
+  expect(
+    (field(dialog("修改日程"), "开始时间") as HTMLInputElement).value,
+  ).toBe("2026-12-04 19:00");
+  await fill(dialog("修改日程"), "标题", "重复日程改名");
+  await click(button(dialog("修改日程"), "保存"));
+  expect(source.lastSubmitted).toMatchObject({
+    title: "重复日程改名",
+    startAt: at(4, 19),
+    endAt: at(4, 22),
+    repeat: "weekly",
+    repeatUntil: at(31, 23),
+  });
 });
 
 test("默认左侧月历和右侧当天日程，跨年翻月更新查询并在选中日期新建", async () => {
@@ -308,7 +319,8 @@ test("默认左侧月历和右侧当天日程，跨年翻月更新查询并在�
     />,
   );
   await settle();
-  expect(button(host, "日历")?.getAttribute("aria-pressed")).toBe("true");
+  expect(button(host, "日历")?.getAttribute("role")).toBe("radio");
+  expect(button(host, "日历")?.getAttribute("aria-checked")).toBe("true");
   expect(source.queries[0]?.from).toBe(new Date(2026, 11, 1).toISOString());
   expect(source.queries[0]?.until).toBe(new Date(2027, 0, 1).toISOString());
   const panels = host.querySelectorAll<HTMLElement>(
@@ -332,11 +344,12 @@ test("默认左侧月历和右侧当天日程，跨年翻月更新查询并在�
   expect(source.queries.at(-1)?.until).toBe(new Date(2027, 1, 1).toISOString());
   await click(button(host, "2027年1月2日 · 无日程"));
   await click(button(host, "在这天新建日程"));
-  expect((field(host, "开始时间") as HTMLInputElement).value).toBe(
+  const create = dialog("新建日程");
+  expect((field(create, "开始时间") as HTMLInputElement).value).toBe(
     "2027-01-02 09:00",
   );
-  await fill(host, "标题", "合成测试安排");
-  await click(button(host, "保存"));
+  await fill(create, "标题", "合成测试安排");
+  await click(button(create, "保存"));
   expect(source.lastSubmitted).toMatchObject({
     title: "合成测试安排",
     startAt: new Date(2027, 0, 2, 9).toISOString(),
@@ -507,10 +520,8 @@ test("保存联系人后共同详情重读日程版本，再交给正文编辑�
   await settle();
   expect(source.details).toEqual([MUSICAL.id, MUSICAL.id]);
   await click(button(detail(), "修改日程"));
-  expect(host.querySelector<HTMLInputElement>("input")?.value).toBe(
-    MUSICAL.title,
-  );
-  await click(button(host, "保存"));
+  expect(field(dialog("修改日程"), "标题").value).toBe(MUSICAL.title);
+  await click(button(dialog("修改日程"), "保存"));
   expect(source.calls).toContain(
     `scheduleUpdate:${MUSICAL.id}:8:${MUSICAL.title}`,
   );

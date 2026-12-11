@@ -30,10 +30,19 @@
   "error": "Unable to load memos",
   "failed": "The action did not finish. Try again.",
   "conflict": "This memo changed on another device. Keep your input and reopen the latest version before editing.",
-  "notFound": "This memo no longer exists. Refresh the list.",
+  "notFound": "This memo no longer exists. The list updates automatically.",
   "invalid": "Enter a title and text. Titles allow up to 200 characters and text up to 100,000 characters.",
   "signIn": "Sign in to use memos",
   "privateHint": "Only visible to your account.",
   "openAccount": "Open account center",
-  "close": "Close"
+  "close": "Close",
+  "conversation": "Memo conversation",
+  "composer": "Send a memo",
+  "send": "Send",
+  "loadEarlier": "Load earlier memos",
+  "messageLoadFailed": "Unable to load this memo.",
+  "moreActions": "More actions",
+  "composerPlaceholder": "Write something to remember…",
+  "editing": "Editing memo",
+  "composerInvalid": "Enter valid text, up to 100,000 characters."
 }

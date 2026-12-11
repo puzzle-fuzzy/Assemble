@@ -7,15 +7,19 @@ import {
 
 export { useTranslation } from "react-i18next";
 export type {
+  AccentColor,
   DisplayPreferences,
   Language,
   ResolvedTheme,
   Theme,
 } from "./bootstrap";
-export { DISPLAY_STORAGE_KEY } from "./bootstrap";
+export { ACCENT_COLORS, DISPLAY_STORAGE_KEY } from "./bootstrap";
 export {
   getDisplayPreferences,
+  resetPersonalization,
+  setAccentColor,
   setLanguage,
+  setRadius,
   setTheme,
   useDisplayPreferences,
 } from "./preferences";

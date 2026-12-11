@@ -6,14 +6,9 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@assemble/ui/empty";
+import { useAutoRefresh } from "@assemble/ui/hooks/use-auto-refresh";
 import { ErrorToast } from "@assemble/ui/sonner";
-import {
-  Copy,
-  ExternalLink,
-  FolderPlus,
-  RefreshCw,
-  Square,
-} from "lucide-react";
+import { Copy, ExternalLink, FolderPlus, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { LocalSite, LocalSitesBridge } from "@/lib/local-sites";
 import {
@@ -39,9 +34,7 @@ export function LocalSitesPage({
 }) {
   useLocalSitesTranslation();
   const [items, setItems] = useState<LocalSite[] | null>(null);
-  const [reading, setReading] = useState(false);
   const [readFailed, setReadFailed] = useState(false);
-  const [watchFailed, setWatchFailed] = useState(false);
   const [pending, setPending] = useState<string[]>([]);
   const [failure, setFailure] = useState<unknown>(null);
   const [copied, setCopied] = useState(false);
@@ -51,6 +44,7 @@ export function LocalSitesPage({
     let loading = false;
     let queued = false;
     let unlisten: (() => void) | undefined;
+    let reconnect: ReturnType<typeof setTimeout> | undefined;
     const owner: Reader = {
       alive: true,
       revision: 0,
@@ -60,7 +54,6 @@ export function LocalSitesPage({
         queued = true;
         if (loading) return;
         loading = true;
-        setReading(true);
         try {
           while (owner.alive && queued) {
             queued = false;
@@ -81,7 +74,6 @@ export function LocalSitesPage({
           }
         } finally {
           loading = false;
-          if (owner.alive) setReading(false);
         }
       },
     };
@@ -91,29 +83,33 @@ export function LocalSitesPage({
     setFailure(null);
     setCopied(false);
     setReadFailed(false);
-    setWatchFailed(false);
     // 先订阅再读名单；注册期间到达的变化由第一次成功订阅后的读取补齐。
-    void source
-      .subscribe(() => void owner.refresh())
-      .then(
-        (release) => {
-          if (!owner.alive) release();
-          else {
-            unlisten = release;
-            void owner.refresh();
-          }
-        },
-        () => {
-          if (owner.alive) setWatchFailed(true);
-        },
-      );
+    function connect() {
+      void source
+        .subscribe(() => void owner.refresh())
+        .then(
+          (release) => {
+            if (!owner.alive) release();
+            else {
+              unlisten = release;
+              void owner.refresh();
+            }
+          },
+          () => {
+            if (owner.alive) reconnect = setTimeout(connect, 5_000);
+          },
+        );
+    }
+    connect();
     void owner.refresh();
     return () => {
       owner.alive = false;
+      clearTimeout(reconnect);
       unlisten?.();
       if (reader.current === owner) reader.current = null;
     };
   }, [source]);
+  useAutoRefresh(async () => reader.current?.refresh(), { scope: source });
 
   async function run<T>(
     key: string,
@@ -259,8 +255,8 @@ export function LocalSitesPage({
         message={
           failure
             ? localSitesError(failure)
-            : readFailed || watchFailed
-              ? t(readFailed ? "readFailed" : "watchFailed")
+            : readFailed
+              ? t("readFailed")
               : null
         }
       />
@@ -284,20 +280,10 @@ export function LocalSitesPage({
           </p>
         }
         actions={
-          <>
-            <Button
-              variant="outline"
-              disabled={reading}
-              onClick={() => void reader.current?.refresh()}
-            >
-              <RefreshCw aria-hidden="true" />
-              {t("refresh")}
-            </Button>
-            <Button disabled={pending.includes("start")} onClick={start}>
-              <FolderPlus aria-hidden="true" />
-              {t(pending.includes("start") ? "starting" : "choose")}
-            </Button>
-          </>
+          <Button disabled={pending.includes("start")} onClick={start}>
+            <FolderPlus aria-hidden="true" />
+            {t(pending.includes("start") ? "starting" : "choose")}
+          </Button>
         }
         emptyState={
           <Empty className="py-10">

@@ -1,1 +1,26 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><title>Assemble 影视</title><rect width="32" height="32" rx="7" fill="#171717"/><path d="M8 7h16v18H8zM8 12h16M8 20h16M13 7v18M19 7v18" fill="none" stroke="#fafafa" stroke-width="2"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 128 128">
+  <title>Assemble</title>
+  <g fill="#FFFFFF">
+    <circle cx="44" cy="24" r="7"/>
+    <circle cx="64" cy="24" r="7"/>
+    <circle cx="84" cy="24" r="7"/>
+    <circle cx="24" cy="44" r="7"/>
+    <circle cx="44" cy="44" r="7"/>
+    <circle cx="64" cy="44" r="7"/>
+    <circle cx="84" cy="44" r="7"/>
+    <circle cx="104" cy="44" r="7"/>
+    <circle cx="24" cy="64" r="7"/>
+    <circle cx="44" cy="64" r="7"/>
+    <circle cx="64" cy="64" r="7"/>
+    <circle cx="84" cy="64" r="7"/>
+    <circle cx="104" cy="64" r="7"/>
+    <circle cx="24" cy="84" r="7"/>
+    <circle cx="44" cy="84" r="7"/>
+    <circle cx="64" cy="84" r="7"/>
+    <circle cx="84" cy="84" r="7"/>
+    <circle cx="104" cy="84" r="7"/>
+    <circle cx="44" cy="104" r="7"/>
+    <circle cx="64" cy="104" r="7"/>
+    <circle cx="84" cy="104" r="7"/>
+  </g>
+</svg>

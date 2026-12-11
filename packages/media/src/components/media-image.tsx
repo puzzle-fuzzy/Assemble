@@ -20,6 +20,7 @@ export interface MediaImageProps {
   variant?: MediaImageVariant;
   className?: string;
   priority?: boolean;
+  defer?: boolean;
   allowRetry?: boolean;
   compact?: boolean;
   onStateChange?: (phase: MediaImagePhase) => void;
@@ -32,6 +33,7 @@ export function MediaImage({
   variant = "360",
   className,
   priority = false,
+  defer = false,
   allowRetry = true,
   compact = false,
   onStateChange,
@@ -39,7 +41,8 @@ export function MediaImage({
   const { t } = useMediaTranslation();
   const frame = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(
-    priority ||
+    !defer ||
+      priority ||
       variant === "original" ||
       typeof IntersectionObserver === "undefined",
   );

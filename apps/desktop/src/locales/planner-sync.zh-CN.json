@@ -4,5 +4,6 @@
   "refreshing": "正在同步…",
   "failed": "同步失败，尚未获取名单。",
   "failedRetained": "同步失败，保留 {{at}} 的名单。",
-  "retry": "重新同步"
+  "retry": "重新同步",
+  "autoRetry": "暂时无法同步，正在自动重试。"
 }

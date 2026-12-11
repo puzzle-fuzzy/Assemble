@@ -9,6 +9,7 @@ import {
   card,
   cleanup,
   click,
+  dialog,
   field,
   fill,
   render,
@@ -260,8 +261,9 @@ describe("主窗口导航", () => {
       });
     };
     const view = await renderApp(source, "日程");
-    await click(button(card(view.host, "日程"), "新建提醒"));
-    await fill(view.host, "标题", "退出失败仍需保留");
+    await click(button(card(view.host, "日程"), "新建日程"));
+    await fill(dialog("新建日程"), "标题", "退出失败仍需保留");
+    await click(button(dialog("新建日程"), "关闭"));
     const trigger = await openAccountMenu(view.host);
     await act(async () => {
       document.activeElement?.dispatchEvent(
@@ -269,7 +271,7 @@ describe("主窗口导航", () => {
       );
     });
     await settle();
-    expect(document.activeElement).toBe(trigger);
+    expect(document.activeElement).toBe(trigger ?? null);
     await openAccountMenu(view.host);
     const item = [
       ...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]'),
@@ -293,34 +295,48 @@ describe("主窗口导航", () => {
     await settle();
     expect(trigger.disabled).toBe(false);
     expect(trigger.textContent).toContain(ACCOUNT.displayName);
-    expect(field(view.host, "标题").value).toBe("退出失败仍需保留");
+    await click(button(view.host, "继续编辑"));
+    expect(field(dialog("新建日程"), "标题").value).toBe("退出失败仍需保留");
     expect(
       view.host.querySelector('[data-sonner-toast][data-type="error"]'),
     ).not.toBeNull();
   });
 
-  test("提醒草稿在页面之间切换后仍保留", async () => {
+  test("日程弹窗暂时关闭并切换页面后仍保留草稿，取消后清空", async () => {
     const view = await renderApp(
       new FakeBridge(snapshot({ phase: "signedIn" })),
       "日程",
     );
-    await click(button(card(view.host, "日程"), "新建提醒"));
-    await fill(view.host, "标题", "周五带上合同");
-    await fill(view.host, "备注", "先给同事确认");
+    const trigger = button(card(view.host, "日程"), "新建日程");
+    if (!trigger) throw new Error("new schedule action missing");
+    await click(trigger);
+    await fill(dialog("新建日程"), "标题", "周五带上合同");
+    await fill(dialog("新建日程"), "备注", "先给同事确认");
+    await act(async () => {
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
+    await settle();
+    expect(document.activeElement).toBe(trigger ?? null);
     await click(button(view.host, "云盘"));
     expect(button(view.host, "保存")).toBeUndefined();
     await click(button(view.host, "日程"));
-    expect(field(view.host, "标题").value).toBe("周五带上合同");
-    expect(field(view.host, "备注").value).toBe("先给同事确认");
+    await click(button(view.host, "继续编辑"));
+    expect(field(dialog("新建日程"), "标题").value).toBe("周五带上合同");
+    expect(field(dialog("新建日程"), "备注").value).toBe("先给同事确认");
+    await click(button(dialog("新建日程"), "取消"));
+    await click(button(card(view.host, "日程"), "新建日程"));
+    expect(field(dialog("新建日程"), "标题").value).toBe("");
   });
 
   test.each([false, true])(
-    "账户更替后不显示上一账户的提醒草稿（经过退出：%s）",
+    "账户更替后不显示上一账户的日程草稿（经过退出：%s）",
     async (signedOut) => {
       const source = new FakeBridge(snapshot({ phase: "signedIn" }));
       const view = await renderApp(source, "日程");
-      await click(button(card(view.host, "日程"), "新建提醒"));
-      await fill(view.host, "标题", "原账户的私人草稿");
+      await click(button(card(view.host, "日程"), "新建日程"));
+      await fill(dialog("新建日程"), "标题", "原账户的私人草稿");
       if (signedOut) await act(async () => source.push(snapshot()));
       await act(async () =>
         source.push({
@@ -333,8 +349,8 @@ describe("主窗口导航", () => {
         }),
       );
       expect(button(view.host, "保存") === undefined).toBe(true);
-      await click(button(card(view.host, "日程"), "新建提醒"));
-      expect(field(view.host, "标题").value).toBe("");
+      await click(button(card(view.host, "日程"), "新建日程"));
+      expect(field(dialog("新建日程"), "标题").value).toBe("");
     },
   );
 

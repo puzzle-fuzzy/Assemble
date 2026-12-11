@@ -141,7 +141,7 @@ test("选择器取消不改变名单，重复同一根目录不增加服务，�
   expect(text(host)).toContain(child.name);
 });
 
-test("右键启动变更事件刷新名单，读取失败保留已有名单和数量，可手动重试", async () => {
+test("右键启动变更事件刷新名单，读取失败保留已有名单和数量，返回页面后自动恢复", async () => {
   const f = fake([parent]);
   const { host } = await render(<LocalSitesPage source={f.source} />);
   await settle();
@@ -160,11 +160,13 @@ test("右键启动变更事件刷新名单，读取失败保留已有名单和�
   expect(text(host)).toContain(child.name);
   expect(errorToastText()).not.toContain("private error detail");
   f.source.list = read;
-  await click(button(host, "刷新"));
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+  });
   expect(errorToastText()).toBe("");
 });
 
-test("首次读取失败不冒称零个服务，订阅失败时仍能手动读取", async () => {
+test("首次读取失败不冒称零个服务，订阅失败时仍能自动读取", async () => {
   const f = fake();
   f.source.list = async () => {
     throw new Error("offline");
@@ -177,9 +179,12 @@ test("首次读取失败不冒称零个服务，订阅失败时仍能手动读�
   expect(errorToastText()).toContain("无法读取服务列表");
   expect(text(host)).not.toContain("正在运行 0 个服务");
   f.source.list = async () => sites;
-  await click(button(host, "刷新"));
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+  });
   expect(text(host)).toContain("正在运行 2 个服务");
-  expect(errorToastText()).toContain("自动刷新暂不可用");
+  expect(errorToastText()).toBe("");
+  expect(button(host, "刷新")).toBeUndefined();
 });
 
 test("停止期间忽略旧名单，较晚的读取不会把服务恢复到界面", async () => {

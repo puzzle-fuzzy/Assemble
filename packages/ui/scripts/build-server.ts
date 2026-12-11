@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { appIconSvg, ICON_VARIANTS } from "@assemble/display/brand";
 import tailwind from "@tailwindcss/vite";
 import {
   CircleCheck,
@@ -120,6 +121,12 @@ const result = await build({
 if (Array.isArray(result) || !("output" in result))
   throw new Error("Unexpected server UI build output");
 const files = new Map<string, Uint8Array>();
+for (const variant of ["production", "development"] as const) {
+  files.set(
+    ICON_VARIANTS[variant].filename,
+    new TextEncoder().encode(appIconSvg(variant)),
+  );
+}
 const markup = {
   brand: renderToStaticMarkup(
     createElement(GalleryVerticalEnd, {

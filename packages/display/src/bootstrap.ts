@@ -1,10 +1,30 @@
 export type Language = "zh-CN" | "en";
 export type Theme = "light" | "dark" | "system";
 export type ResolvedTheme = Exclude<Theme, "system">;
+export const ACCENT_COLORS = [
+  "neutral",
+  "amber",
+  "blue",
+  "cyan",
+  "emerald",
+  "fuchsia",
+  "green",
+  "indigo",
+  "lime",
+  "orange",
+  "pink",
+  "red",
+  "rose",
+  "teal",
+  "violet",
+] as const;
+export type AccentColor = (typeof ACCENT_COLORS)[number];
 export interface DisplayPreferences {
   language: Language;
   theme: Theme;
   resolvedTheme: ResolvedTheme;
+  accentColor: AccentColor;
+  radius: number;
 }
 
 export const DISPLAY_STORAGE_KEY = "assemble.display.v1";
@@ -17,6 +37,8 @@ export function bootstrapDisplay(
 ): DisplayPreferences {
   let language: Language = "zh-CN";
   let theme: Theme = "system";
+  let accentColor: AccentColor = "blue";
+  let radius = 10;
   try {
     const stored: unknown = JSON.parse(
       win.localStorage.getItem(storageKey) ?? "null",
@@ -28,6 +50,22 @@ export function bootstrapDisplay(
         (stored.theme === "light" || stored.theme === "dark")
       )
         theme = stored.theme;
+      if (
+        "accentColor" in stored &&
+        typeof stored.accentColor === "string" &&
+        /^(neutral|amber|blue|cyan|emerald|fuchsia|green|indigo|lime|orange|pink|red|rose|teal|violet)$/.test(
+          stored.accentColor,
+        )
+      )
+        accentColor = stored.accentColor as AccentColor;
+      if (
+        "radius" in stored &&
+        typeof stored.radius === "number" &&
+        Number.isInteger(stored.radius) &&
+        stored.radius >= 0 &&
+        stored.radius <= 16
+      )
+        radius = stored.radius;
     }
   } catch {
     // 存储被禁用或旧值损坏时，仍可使用默认外观。
@@ -45,5 +83,7 @@ export function bootstrapDisplay(
     ?.setAttribute("content", colorScheme);
   doc.documentElement.lang = language;
   doc.documentElement.dir = "ltr";
-  return { language, theme, resolvedTheme };
+  doc.documentElement.dataset.accentColor = accentColor;
+  doc.documentElement.style.setProperty("--radius", `${radius / 16}rem`);
+  return { language, theme, resolvedTheme, accentColor, radius };
 }

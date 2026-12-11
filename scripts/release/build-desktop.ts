@@ -87,6 +87,9 @@ export function buildArguments(
     "x",
     "tauri",
     "build",
+    ...(forwarded.includes("--debug")
+      ? ["--config", "src-tauri/tauri.dev.conf.json"]
+      : []),
     "--config",
     JSON.stringify(config),
     ...forwarded,

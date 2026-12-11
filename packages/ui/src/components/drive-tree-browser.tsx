@@ -7,6 +7,8 @@ import {
   useRef,
   useState,
 } from "react";
+import { useAutoRefresh } from "../hooks/use-auto-refresh";
+import { isAccessError } from "../lib/access-error";
 import type {
   DriveEntry,
   DriveFolder,
@@ -48,6 +50,7 @@ export interface DriveTreeLocation {
   ancestors: PageBreadcrumbAncestor[];
 }
 interface Props {
+  active?: boolean;
   initialParentId?: string;
   onTrash?: (entry: DriveEntry, done: () => void) => void;
   removeLabel?: string;
@@ -75,6 +78,7 @@ const initial = (pageSize: number): DriveTreeQuery => ({
   pageSize,
 });
 export function DriveTreeBrowser({
+  active = true,
   initialParentId = "root",
   onTrash,
   removeLabel,
@@ -134,8 +138,9 @@ export function DriveTreeBrowser({
           setLoading(false);
         }
       },
-      () => {
+      (cause) => {
         if (!cancel.signal.aborted) {
+          if (isAccessError(cause)) setData(null);
           setFailed(true);
           setLoading(false);
         }
@@ -143,6 +148,31 @@ export function DriveTreeBrowser({
     );
     return () => cancel.abort();
   }, [source, query, revision, refreshKey]);
+  useAutoRefresh(
+    async (signal) => {
+      try {
+        const result = await source.list(query, signal, true);
+        if (!signal.aborted) {
+          const last = Math.max(1, Math.ceil(result.total / query.pageSize));
+          if (query.page > last)
+            setQuery((previous) => ({ ...previous, page: last }));
+          else setData(result);
+          setFailed(false);
+        }
+      } catch (cause) {
+        if (!signal.aborted) {
+          if (isAccessError(cause)) setData(null);
+          setFailed(true);
+        }
+      }
+    },
+    {
+      enabled: !loading && !operation && !uploading,
+      active,
+      scope: query,
+      identity: source,
+    },
+  );
   useEffect(() => {
     if (!data) {
       onLocationChange?.(null);
@@ -317,9 +347,6 @@ export function DriveTreeBrowser({
                 {t("upload")}
               </Button>
             ) : null}
-            <Button variant="outline" disabled={loading} onClick={retry}>
-              {t("refresh")}
-            </Button>
           </>
         }
         pagination={{

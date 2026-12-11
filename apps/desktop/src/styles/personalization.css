@@ -1,0 +1,163 @@
+/* 色值来自项目已安装的 Tailwind 调色板；每组分别配对浅色和深色文字。 */
+:root[data-accent-color="neutral"],
+[data-accent-swatch="neutral"] {
+  --personalization-light: oklch(20.5% 0 none);
+  --personalization-light-foreground: oklch(98.5% 0 none);
+  --personalization-dark: oklch(92.2% 0 none);
+  --personalization-dark-foreground: oklch(14.5% 0 none);
+  --personalization-swatch: oklch(55.6% 0 none);
+}
+
+:root[data-accent-color="amber"],
+[data-accent-swatch="amber"] {
+  --personalization-light: oklch(55.5% 0.163 48.998);
+  --personalization-light-foreground: oklch(98.5% 0 none);
+  --personalization-dark: oklch(82.8% 0.189 84.429);
+  --personalization-dark-foreground: oklch(27.9% 0.077 45.635);
+  --personalization-swatch: oklch(76.9% 0.188 70.08);
+}
+
+:root,
+:root[data-accent-color="blue"],
+[data-accent-swatch="blue"] {
+  --personalization-light: oklch(54.6% 0.245 262.881);
+  --personalization-light-foreground: oklch(98.5% 0 none);
+  --personalization-dark: oklch(70.7% 0.165 254.624);
+  --personalization-dark-foreground: oklch(28.2% 0.091 267.935);
+  --personalization-swatch: oklch(62.3% 0.214 259.815);
+}
+
+:root[data-accent-color="cyan"],
+[data-accent-swatch="cyan"] {
+  --personalization-light: oklch(52% 0.105 223.128);
+  --personalization-light-foreground: oklch(98.5% 0 none);
+  --personalization-dark: oklch(78.9% 0.154 211.53);
+  --personalization-dark-foreground: oklch(30.2% 0.056 229.695);
+  --personalization-swatch: oklch(71.5% 0.143 215.221);
+}
+
+:root[data-accent-color="emerald"],
+[data-accent-swatch="emerald"] {
+  --personalization-light: oklch(50.8% 0.118 165.612);
+  --personalization-light-foreground: oklch(98.5% 0 none);
+  --personalization-dark: oklch(76.5% 0.177 163.223);
+  --personalization-dark-foreground: oklch(26.2% 0.051 172.552);
+  --personalization-swatch: oklch(69.6% 0.17 162.48);
+}
+
+:root[data-accent-color="fuchsia"],
+[data-accent-swatch="fuchsia"] {
+  --personalization-light: oklch(51.8% 0.253 323.949);
+  --personalization-light-foreground: oklch(98.5% 0 none);
+  --personalization-dark: oklch(74% 0.238 322.16);
+  --personalization-dark-foreground: oklch(29.3% 0.136 325.661);
+  --personalization-swatch: oklch(66.7% 0.295 322.15);
+}
+
+:root[data-accent-color="green"],
+[data-accent-swatch="green"] {
+  --personalization-light: oklch(52.7% 0.154 150.069);
+  --personalization-light-foreground: oklch(98.5% 0 none);
+  --personalization-dark: oklch(79.2% 0.209 151.711);
+  --personalization-dark-foreground: oklch(26.6% 0.065 152.934);
+  --personalization-swatch: oklch(72.3% 0.219 149.579);
+}
+
+:root[data-accent-color="indigo"],
+[data-accent-swatch="indigo"] {
+  --personalization-light: oklch(51.1% 0.262 276.966);
+  --personalization-light-foreground: oklch(98.5% 0 none);
+  --personalization-dark: oklch(67.3% 0.182 276.935);
+  --personalization-dark-foreground: oklch(25.7% 0.09 281.288);
+  --personalization-swatch: oklch(58.5% 0.233 277.117);
+}
+
+:root[data-accent-color="lime"],
+[data-accent-swatch="lime"] {
+  --personalization-light: oklch(53.2% 0.157 131.589);
+  --personalization-light-foreground: oklch(98.5% 0 none);
+  --personalization-dark: oklch(84.1% 0.238 128.85);
+  --personalization-dark-foreground: oklch(27.4% 0.072 132.109);
+  --personalization-swatch: oklch(76.8% 0.233 130.85);
+}
+
+:root[data-accent-color="orange"],
+[data-accent-swatch="orange"] {
+  --personalization-light: oklch(55.3% 0.195 38.402);
+  --personalization-light-foreground: oklch(98.5% 0 none);
+  --personalization-dark: oklch(75% 0.183 55.934);
+  --personalization-dark-foreground: oklch(26.6% 0.079 36.259);
+  --personalization-swatch: oklch(70.5% 0.213 47.604);
+}
+
+:root[data-accent-color="pink"],
+[data-accent-swatch="pink"] {
+  --personalization-light: oklch(52.5% 0.223 3.958);
+  --personalization-light-foreground: oklch(98.5% 0 none);
+  --personalization-dark: oklch(71.8% 0.202 349.761);
+  --personalization-dark-foreground: oklch(28.4% 0.109 3.907);
+  --personalization-swatch: oklch(65.6% 0.241 354.308);
+}
+
+:root[data-accent-color="red"],
+[data-accent-swatch="red"] {
+  --personalization-light: oklch(57.7% 0.245 27.325);
+  --personalization-light-foreground: oklch(98.5% 0 none);
+  --personalization-dark: oklch(70.4% 0.191 22.216);
+  --personalization-dark-foreground: oklch(25.8% 0.092 26.042);
+  --personalization-swatch: oklch(63.7% 0.237 25.331);
+}
+
+:root[data-accent-color="rose"],
+[data-accent-swatch="rose"] {
+  --personalization-light: oklch(51.4% 0.222 16.935);
+  --personalization-light-foreground: oklch(98.5% 0 none);
+  --personalization-dark: oklch(71.2% 0.194 13.428);
+  --personalization-dark-foreground: oklch(27.1% 0.105 12.094);
+  --personalization-swatch: oklch(64.5% 0.246 16.439);
+}
+
+:root[data-accent-color="teal"],
+[data-accent-swatch="teal"] {
+  --personalization-light: oklch(51.1% 0.096 186.391);
+  --personalization-light-foreground: oklch(98.5% 0 none);
+  --personalization-dark: oklch(77.7% 0.152 181.912);
+  --personalization-dark-foreground: oklch(27.7% 0.046 192.524);
+  --personalization-swatch: oklch(70.4% 0.14 182.503);
+}
+
+:root[data-accent-color="violet"],
+[data-accent-swatch="violet"] {
+  --personalization-light: oklch(54.1% 0.281 293.009);
+  --personalization-light-foreground: oklch(98.5% 0 none);
+  --personalization-dark: oklch(70.2% 0.183 293.541);
+  --personalization-dark-foreground: oklch(28.3% 0.141 291.089);
+  --personalization-swatch: oklch(60.6% 0.25 292.717);
+}
+
+:root {
+  --primary: var(--personalization-light);
+  --primary-foreground: var(--personalization-light-foreground);
+  --ring: var(--primary);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-ring: var(--ring);
+  --sidebar-accent: color-mix(in oklch, var(--primary) 12%, var(--sidebar));
+  --sidebar-accent-foreground: var(--foreground);
+}
+
+:root.dark {
+  --primary: var(--personalization-dark);
+  --primary-foreground: var(--personalization-dark-foreground);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(.light):not(.dark) {
+    --primary: var(--personalization-dark);
+    --primary-foreground: var(--personalization-dark-foreground);
+  }
+}
+
+[data-accent-swatch] {
+  background-color: var(--personalization-swatch);
+}

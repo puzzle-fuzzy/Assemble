@@ -7,7 +7,6 @@ import { createRoot } from "react-dom/client";
 import { useSnapshot } from "@/hooks/use-snapshot";
 import { type Bridge, bridge } from "@/lib/bridge";
 import { uiText } from "@/lib/i18n";
-import { plannerSyncText } from "@/lib/planner-sync";
 import type { Snapshot } from "@/lib/types";
 import { PlannerCard } from "@/PlannerCard";
 import "@/styles/app.css";
@@ -105,11 +104,7 @@ function check(condition: boolean): void {
 }
 
 function retry(): void {
-  const button = [...document.querySelectorAll("button")].find(
-    (item) => item.textContent === plannerSyncText("retry"),
-  );
-  if (!button || button.disabled) throw new Error("SMOKE_RETRY_UNAVAILABLE");
-  button.click();
+  window.dispatchEvent(new Event("focus"));
 }
 
 async function mode(value: "healthy" | "failed" | "held") {
@@ -190,7 +185,7 @@ async function exercise(control: RenderControl): Promise<void> {
       () =>
         latest?.plannerSync.lastError === "fetchFailed" &&
         !latest.plannerSync.refreshing &&
-        status().includes("失败"),
+        status().includes("自动重试"),
     );
     check(
       latest?.planner === null && latest.plannerSync.lastAppliedAt === null,
@@ -211,17 +206,13 @@ async function exercise(control: RenderControl): Promise<void> {
         latest?.plannerSync.lastError === null &&
         document.body.textContent?.includes("隔离同步验收") === true,
     );
-    check(status().includes("更新于"));
+    check(!document.body.textContent?.includes("更新于"));
     const firstApplied = latest?.plannerSync.lastAppliedAt;
 
     step = "refreshingRetained";
     await mode("held");
     retry();
-    await until(
-      () =>
-        latest?.plannerSync.refreshing === true &&
-        status().includes("正在同步"),
-    );
+    await until(() => latest?.plannerSync.refreshing === true);
     check(document.body.textContent?.includes("隔离同步验收") === true);
 
     step = "failedRetained";
@@ -230,7 +221,7 @@ async function exercise(control: RenderControl): Promise<void> {
       () =>
         latest?.plannerSync.lastError === "fetchFailed" &&
         !latest.plannerSync.refreshing &&
-        status().includes("失败"),
+        status().includes("自动重试"),
     );
     check(
       latest?.plannerSync.lastAppliedAt === firstApplied &&
@@ -244,13 +235,13 @@ async function exercise(control: RenderControl): Promise<void> {
       () =>
         latest?.plannerSync.lastError === null &&
         latest.plannerSync.lastAppliedAt !== firstApplied &&
-        status().includes("更新于"),
+        !document.body.textContent?.includes("更新于"),
     );
     check(latest?.plannerSync.refreshing === false);
 
     step = "englishAndLayout";
     await i18n.changeLanguage("en");
-    await until(() => status().toLowerCase().includes("updated"));
+    check(!document.body.textContent?.toLowerCase().includes("updated at"));
     check(document.documentElement.scrollWidth <= window.innerWidth + 1);
 
     await orderingChecks(control);

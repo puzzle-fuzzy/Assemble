@@ -14,6 +14,7 @@
 mod commands;
 mod drive_preview;
 mod drive_tree;
+mod icons;
 mod launch;
 mod local_sites;
 mod logging;
@@ -170,7 +171,9 @@ pub fn run() -> Result<(), StartupError> {
 /// 测试里带着更新插件的模拟应用也用它：那个插件要读到配置里 `plugins.updater` 那一段才肯初始化。
 /// 宏只能展开一次（它定义的符号不能重复），所以两处共用这一个函数。
 fn context<R: tauri::Runtime>() -> tauri::Context<R> {
-    tauri::generate_context!()
+    let mut context = tauri::generate_context!();
+    context.set_default_window_icon(Some(icons::window()));
+    context
 }
 
 /// 先停入口，再等待下载和原生宿主连接收尾，最后删除本实例的临时桥接凭据。

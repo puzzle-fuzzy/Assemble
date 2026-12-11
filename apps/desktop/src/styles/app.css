@@ -1,4 +1,5 @@
 @import "@assemble/ui/styles.css";
+@import "./personalization.css";
 @source "../../../../packages/media/src";
 
 @layer base {
@@ -16,29 +17,21 @@
   }
 }
 
-/* shadcn 预设 b27I2r68 的 Neutral / Blue 配色覆盖桌面端的共享中性色。 */
+/* 背景与辅助控件保持中性色，主题色由个性化设置控制。 */
 body {
-  --primary: oklch(0.488 0.243 264.376);
-  --primary-foreground: oklch(0.97 0.014 254.604);
   --secondary: oklch(0.967 0.001 286.375);
   --secondary-foreground: oklch(0.21 0.006 285.885);
-  --sidebar-primary: oklch(0.546 0.245 262.881);
-  --sidebar-primary-foreground: var(--primary-foreground);
 }
 
 .dark body {
-  --primary: oklch(0.424 0.199 265.638);
   --secondary: oklch(0.274 0.006 286.033);
   --secondary-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.623 0.214 259.815);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not(.light):not(.dark) body {
-    --primary: oklch(0.424 0.199 265.638);
     --secondary: oklch(0.274 0.006 286.033);
     --secondary-foreground: oklch(0.985 0 0);
-    --sidebar-primary: oklch(0.623 0.214 259.815);
   }
 }
 

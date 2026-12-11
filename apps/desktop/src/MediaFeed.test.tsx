@@ -49,6 +49,109 @@ const view = (source: MediaClient) => (
     presentation="grid"
   />
 );
+
+test("自动同步完整已加载范围，保留旧卡片直到新名单就绪，并移除已经删除的条目", async () => {
+  let updating = false;
+  const first = later<MediaList>();
+  const requests: number[] = [];
+  const source = client({
+    list: async (query) => {
+      const index = query?.page ?? 1;
+      requests.push(index);
+      if (updating)
+        return index === 1 ? first.promise : page(2, ["保留", "新影片"], 48);
+      return page(
+        index,
+        index === 1 ? ["旧甲", "旧乙"] : ["保留", "待删除"],
+        60,
+      );
+    },
+  });
+  const result = await render(view(source));
+  await settle();
+  await click(button(result.host, "加载更多"));
+  updating = true;
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  expect(text(result.host)).toContain("待删除");
+  expect(text(result.host)).toContain("旧甲");
+  await act(async () => first.resolve(page(1, ["新甲", "新乙"], 48)));
+  await settle();
+  expect(requests).toEqual([1, 2, 1, 2]);
+  expect(text(result.host)).toContain("新甲");
+  expect(text(result.host)).toContain("新影片");
+  expect(text(result.host)).not.toContain("待删除");
+  expect(button(result.host, "刷新")).toBeUndefined();
+});
+
+test("后台对账发现授权失效时清掉已显示内容并转交登录处理", async () => {
+  let expired = false;
+  const failures: string[] = [];
+  const source = client({
+    list: async () => {
+      if (expired) throw { status: 401 };
+      return page(1, ["账户影片"], 1);
+    },
+  });
+  const result = await render(
+    <MediaWorkspace
+      accountKey="one"
+      client={source}
+      imageLoader={async () => ""}
+      presentation="grid"
+      onAccessFailure={(value) => failures.push(value)}
+      canEdit={false}
+    />,
+  );
+  await settle();
+  expired = true;
+  await act(async () => {
+    window.dispatchEvent(new Event("online"));
+  });
+  await settle();
+  expect(text(result.host)).not.toContain("账户影片");
+  expect(failures).toEqual(["signedOut"]);
+});
+
+test("连续自动对账未变化的条目不会重新读取封面", async () => {
+  let images = 0;
+  const source = client({
+    list: async () => {
+      const result = page(1, ["不变影片"], 1);
+      const first = result.items[0];
+      if (!first) throw new Error("MISSING_ENTRY");
+      first.poster = {
+        assetId: "poster-stable",
+        width: 200,
+        height: 300,
+        contentType: "image/png",
+      };
+      return result;
+    },
+  });
+  await render(
+    <MediaWorkspace
+      accountKey="one"
+      client={source}
+      presentation="grid"
+      canEdit={false}
+      imageLoader={async () => {
+        images++;
+        return "data:image/png;base64,YQ==";
+      }}
+    />,
+  );
+  await settle();
+  expect(images).toBe(1);
+  for (let round = 0; round < 2; round++) {
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await settle();
+  }
+  expect(images).toBe(1);
+});
 function later<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((done) => {

@@ -537,7 +537,9 @@ function CollectionEditor({
         ) ?? []),
       ]
         .find((row) => row.dataset.tableRow === id)
-        ?.querySelector<HTMLButtonElement>("[data-table-drag-handle]")
+        ?.querySelector<HTMLButtonElement>(
+          '[data-table-drag-handle]:not(:disabled), [data-table-column="actions"] button:not(:disabled)',
+        )
         ?.focus({ preventScroll: true });
   }, [members]);
   const [q, setQ] = useState("");

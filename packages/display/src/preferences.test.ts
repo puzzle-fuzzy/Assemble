@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { runInNewContext } from "node:vm";
-import { bootstrapDisplay, DISPLAY_STORAGE_KEY } from "./bootstrap";
+import {
+  ACCENT_COLORS,
+  bootstrapDisplay,
+  DISPLAY_STORAGE_KEY,
+} from "./bootstrap";
 import { createDisplayStore } from "./preferences";
 
 function environment(stored: string | null = null, dark = false) {
@@ -68,6 +72,8 @@ describe("共享语言与外观偏好", () => {
       language: "zh-CN",
       theme: "system",
       resolvedTheme: "dark",
+      accentColor: "blue",
+      radius: 10,
     });
     env.system(false);
     expect(env.doc.documentElement.className).toBe("light");
@@ -116,6 +122,8 @@ describe("共享语言与外观偏好", () => {
       language: "zh-CN",
       theme: "system",
       resolvedTheme: "dark",
+      accentColor: "blue",
+      radius: 10,
     });
     expect(updates).toBe(2);
     expect(env.values.size).toBe(0);
@@ -146,10 +154,101 @@ describe("共享语言与外观偏好", () => {
   });
 
   test("首屏脚本独立执行，不依赖模块变量或 React", () => {
-    const env = environment('{"language":"en","theme":"dark"}');
+    const env = environment(
+      '{"language":"en","theme":"dark","accentColor":"emerald","radius":12}',
+    );
     const source = `(${bootstrapDisplay.toString()})(window,document,${JSON.stringify(DISPLAY_STORAGE_KEY)})`;
     runInNewContext(source, { window: env.win, document: env.doc });
     expect(env.doc.documentElement.lang).toBe("en");
     expect(env.doc.documentElement.className).toBe("dark");
+    expect(env.doc.documentElement.dataset.accentColor).toBe("emerald");
+    expect(env.doc.documentElement.style.getPropertyValue("--radius")).toBe(
+      "0.75rem",
+    );
+  });
+
+  test("个性化恢复、跨窗口同步及重置保留语言和深浅选择", () => {
+    const env = environment(
+      '{"language":"en","theme":"dark","accentColor":"amber","radius":0}',
+    );
+    const store = createDisplayStore(env.win, env.doc);
+    expect(store.getDisplayPreferences()).toMatchObject({
+      accentColor: "amber",
+      radius: 0,
+    });
+    expect(env.doc.documentElement.style.getPropertyValue("--radius")).toBe(
+      "0rem",
+    );
+    store.setLanguage("zh-CN");
+    store.setTheme("light");
+    expect(store.getDisplayPreferences()).toMatchObject({
+      accentColor: "amber",
+      radius: 0,
+    });
+    store.setAccentColor("violet");
+    store.setRadius(16);
+    expect(
+      JSON.parse(env.storage.getItem(DISPLAY_STORAGE_KEY) ?? "{}"),
+    ).toEqual({ theme: "light", accentColor: "violet", radius: 16 });
+    env.sync(
+      '{"language":"en","theme":"dark","accentColor":"cyan","radius":4}',
+    );
+    expect(store.getDisplayPreferences()).toMatchObject({
+      accentColor: "cyan",
+      radius: 4,
+    });
+    expect(env.doc.documentElement.dataset.accentColor).toBe("cyan");
+    expect(env.doc.documentElement.style.getPropertyValue("--radius")).toBe(
+      "0.25rem",
+    );
+    store.resetPersonalization();
+    expect(store.getDisplayPreferences()).toEqual({
+      language: "en",
+      theme: "dark",
+      resolvedTheme: "dark",
+      accentColor: "blue",
+      radius: 10,
+    });
+    expect(env.storage.getItem(DISPLAY_STORAGE_KEY)).toBe(
+      '{"language":"en","theme":"dark"}',
+    );
+    store.dispose();
+  });
+
+  test("每个可选主题都能在重新启动后恢复", () => {
+    for (const accentColor of ACCENT_COLORS) {
+      const env = environment();
+      const store = createDisplayStore(env.win, env.doc);
+      store.setAccentColor(accentColor);
+      store.dispose();
+      const restored = createDisplayStore(env.win, env.doc);
+      expect(restored.getDisplayPreferences().accentColor).toBe(accentColor);
+      expect(env.doc.documentElement.dataset.accentColor).toBe(accentColor);
+      restored.dispose();
+    }
+  });
+
+  test("拒绝损坏的主题和圆角，存储禁用仍即时生效", () => {
+    for (const radius of [-1, 17, 2.5, "10", null]) {
+      const env = environment(
+        JSON.stringify({ accentColor: "url(https://invalid)", radius }),
+      );
+      const store = createDisplayStore(env.win, env.doc);
+      expect(store.getDisplayPreferences()).toMatchObject({
+        accentColor: "blue",
+        radius: 10,
+      });
+      store.setRadius(Number.NaN);
+      store.setRadius(17);
+      expect(store.getDisplayPreferences().radius).toBe(10);
+      env.block();
+      store.setAccentColor("rose");
+      store.setRadius(8);
+      expect(env.doc.documentElement.dataset.accentColor).toBe("rose");
+      expect(env.doc.documentElement.style.getPropertyValue("--radius")).toBe(
+        "0.5rem",
+      );
+      store.dispose();
+    }
   });
 });

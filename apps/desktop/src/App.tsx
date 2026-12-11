@@ -5,6 +5,7 @@
 import { useDisplayPreferences } from "@assemble/display";
 import type { MediaPageLocation } from "@assemble/media/components/workspace";
 import { Alert, AlertAction, AlertDescription } from "@assemble/ui/alert";
+import { DataTableProvider } from "@assemble/ui/data-table";
 import type { DriveTreeLocation } from "@assemble/ui/drive-tree-browser";
 import {
   Field,
@@ -26,8 +27,10 @@ import {
 } from "@assemble/ui/item";
 import { LoadingState } from "@assemble/ui/loading-state";
 import { PageBreadcrumbs } from "@assemble/ui/page-breadcrumbs";
-import { ArrowDownToLine, ArrowUpToLine } from "lucide-react";
+import { ArrowDownToLine, ArrowUpToLine, TextCursorInput } from "lucide-react";
+import type { ReactNode } from "react";
 import {
+  type CSSProperties,
   Fragment,
   lazy,
   Suspense,
@@ -103,6 +106,7 @@ import { noticeText } from "@/lib/notice-text";
 import type { RemoteBridge } from "@/lib/remote";
 import { remoteText } from "@/lib/remote-i18n";
 import type { SharedTextBridge } from "@/lib/shared-text";
+import { sharedTextText } from "@/lib/shared-text-i18n";
 import {
   formatSize,
   formatSpace,
@@ -120,6 +124,7 @@ import type {
   TransferView,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { PersonalizationSettings } from "@/PersonalizationSettings";
 import { RemoteBanner, RemotePage } from "@/RemotePage";
 import { SharedTextDialog } from "@/SharedTextDialog";
 import { UploadControls } from "@/UploadControls";
@@ -134,7 +139,7 @@ const MediaPage = lazy(() =>
 
 import type { SystemNotification } from "@assemble/ui/lib/system-notifications";
 import { PlannerCard } from "@/PlannerCard";
-import { DesktopSystemNotifications } from "@/SystemNotifications";
+import { DesktopNotificationPlacement } from "@/SystemNotifications";
 
 export interface AppProps {
   /** 默认使用真实的桥接；测试时注入替身。 */
@@ -167,6 +172,10 @@ export function App({
   const [section, setSection] = useState<Section>("transfers");
   const [updateOpen, setUpdateOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [notificationHeaderHost, setNotificationHeaderHost] =
+    useState<HTMLDivElement | null>(null);
+  const [notificationSidebarHost, setNotificationSidebarHost] =
+    useState<HTMLDivElement | null>(null);
   const aboutInvoker = useRef<HTMLElement | null>(null);
   useEffect(() => {
     let active = true;
@@ -323,6 +332,16 @@ export function App({
     sharedTextTrigger.current = trigger;
     setSharedTextOpenFor(sharedTextScope);
   }
+  const sharedTextAction = (
+    <Button
+      variant="outline"
+      aria-haspopup="dialog"
+      onClick={(event) => openSharedText(event.currentTarget)}
+    >
+      <TextCursorInput data-icon="inline-start" aria-hidden="true" />
+      {sharedTextText("title")}
+    </Button>
+  );
 
   async function signOut() {
     if (accountAction.current) return;
@@ -373,7 +392,7 @@ export function App({
   }
 
   return (
-    <>
+    <DataTableProvider showReorderColumn={false}>
       <Toaster
         theme={resolvedTheme}
         closeButton
@@ -385,16 +404,24 @@ export function App({
         onOpenChange={setAboutOpen}
         onCloseFocus={() => aboutInvoker.current?.focus()}
       />
-      <SidebarProvider className="h-dvh min-h-0 items-stretch">
+      <SidebarProvider
+        className="h-dvh min-h-0 items-stretch"
+        style={{ "--sidebar-width": "20rem" } as CSSProperties}
+      >
         <DesktopSidebar
           section={section}
           onNavigate={navigate}
-          onOpenSharedText={openSharedText}
           overlayTitlebar={overlayTitlebar || windowsTitlebar}
           canCollapse={windowsTitlebar}
           session={snapshot?.session}
           pending={accountPending}
           onSignOut={() => void signOut()}
+          accountActions={
+            <div
+              ref={setNotificationSidebarHost}
+              className="shrink-0 empty:hidden"
+            />
+          }
           onNavigateFocus={() => contentHeading.current?.focus()}
         />
         <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
@@ -409,7 +436,6 @@ export function App({
               <DesktopMobileMenu
                 section={section}
                 onNavigate={navigate}
-                onOpenSharedText={openSharedText}
                 onNavigateFocus={() => contentHeading.current?.focus()}
               />
               <PageBreadcrumbs
@@ -461,61 +487,70 @@ export function App({
                 onOpenChange={setUpdateOpen}
                 onError={setActionError}
               />
-              <DesktopSystemNotifications
-                key={accountId ?? "local"}
-                source={source}
-                view={snapshot?.systemNotifications}
-                onNavigate={openSystemNotification}
-                canNavigate={(item) =>
-                  item.content.type === "sessionExpired" ||
-                  (item.content.type === "transferFailed" &&
-                    (snapshot?.transfers.some(
-                      (transfer) =>
-                        item.content.type === "transferFailed" &&
-                        transfer.id === item.content.transferId,
-                    ) ??
-                      false)) ||
-                  (item.content.type === "downloadFailed" &&
-                    (snapshot?.downloads.tasks.some(
-                      (task) =>
-                        item.content.type === "downloadFailed" &&
-                        task.id === item.content.taskId,
-                    ) ??
-                      false))
-                }
+              <div
+                ref={setNotificationHeaderHost}
+                className="shrink-0 empty:hidden"
               />
               <WindowPinButton source={source} />
               {windowsTitlebar && <WindowControls source={source} />}
             </div>
           </header>
-          <ScrollArea className="min-h-0 min-w-0 flex-1 [&>[data-slot=scroll-area-viewport]]:overscroll-y-contain">
+          <div className="shrink-0 px-4">
+            <ErrorToast message={loadError} />
+            <RemoteBanner
+              key={accountId ?? "remote-signedOut"}
+              source={remoteSource}
+              view={snapshot?.remote ?? { sessions: [] }}
+              ownId={
+                snapshot?.session.phase === "signedIn"
+                  ? snapshot.session.device.id
+                  : null
+              }
+              onOpen={() => navigate("remote")}
+            />
+            {snapshot?.notice ? (
+              <NoticeLine
+                notice={snapshot.notice}
+                onDismiss={() => void dismiss(source)}
+              />
+            ) : null}
+            <ErrorToast
+              message={
+                actionError
+                  ? messageFor(toBridgeError({ code: actionError }))
+                  : null
+              }
+            />
+          </div>
+          {section === "memos" ? (
+            <section
+              id="view-memos"
+              aria-label={memoText("title")}
+              className="min-h-0 flex-1 pt-1"
+            >
+              <Suspense
+                fallback={
+                  <LoadingState
+                    className="h-64 w-full"
+                    label={memoText("loading")}
+                  />
+                }
+              >
+                <MemosPage
+                  key={accountId ?? "signedOut"}
+                  source={memoSource}
+                  accountId={accountId}
+                  onSignIn={() => navigate("account")}
+                />
+              </Suspense>
+            </section>
+          ) : null}
+          <ScrollArea
+            hidden={section === "memos"}
+            className="min-h-0 min-w-0 flex-1 [&>[data-slot=scroll-area-viewport]]:overscroll-y-contain"
+          >
             {/* Card 的外描边需要留在滚动区内，避免顶部贴边时被视口裁掉。 */}
             <div className="@container mx-auto flex w-full min-w-0 flex-col gap-4 p-4 pt-1">
-              <ErrorToast message={loadError} />
-              <RemoteBanner
-                key={accountId ?? "remote-signedOut"}
-                source={remoteSource}
-                view={snapshot?.remote ?? { sessions: [] }}
-                ownId={
-                  snapshot?.session.phase === "signedIn"
-                    ? snapshot.session.device.id
-                    : null
-                }
-                onOpen={() => navigate("remote")}
-              />
-              {snapshot?.notice ? (
-                <NoticeLine
-                  notice={snapshot.notice}
-                  onDismiss={() => void dismiss(source)}
-                />
-              ) : null}
-              <ErrorToast
-                message={
-                  actionError
-                    ? messageFor(toBridgeError({ code: actionError }))
-                    : null
-                }
-              />
               {/* 只隐藏非当前页面，同一账户的草稿与进行中的操作继续保留。 */}
               {section === "localSites" && (
                 <section
@@ -568,10 +603,12 @@ export function App({
                 hidden={section !== "drive"}
               >
                 <DriveWorkspace
+                  active={section === "drive"}
                   key={accountId ?? "signedOut"}
                   source={source}
                   snapshot={snapshot}
                   onLocationChange={updateDriveLocation}
+                  toolbarActions={sharedTextAction}
                   progress={snapshot?.transfers
                     .filter(
                       (item) =>
@@ -596,6 +633,7 @@ export function App({
                       source={source}
                       snapshot={snapshot}
                       onError={setActionError}
+                      toolbarActions={sharedTextAction}
                       query={queries.drive ?? ""}
                       onQueryChange={(value) =>
                         setQueries((previous) => ({
@@ -648,6 +686,7 @@ export function App({
                   >
                     {uiText("softwareUpdates")}
                   </Button>
+                  <PersonalizationSettings />
                   <LaunchCard
                     source={source}
                     snapshot={snapshot}
@@ -675,25 +714,6 @@ export function App({
                         );
                     }}
                   />
-                </section>
-              ) : null}
-              {section === "memos" ? (
-                <section id="view-memos" aria-label={memoText("title")}>
-                  <Suspense
-                    fallback={
-                      <LoadingState
-                        className="h-64 w-full"
-                        label={memoText("loading")}
-                      />
-                    }
-                  >
-                    <MemosPage
-                      key={accountId ?? "signedOut"}
-                      source={memoSource}
-                      accountId={accountId}
-                      onSignIn={() => navigate("account")}
-                    />
-                  </Suspense>
                 </section>
               ) : null}
               {section === "media" ? (
@@ -749,6 +769,32 @@ export function App({
             </div>
           </ScrollArea>
         </main>
+        <DesktopNotificationPlacement
+          key={accountId ?? "local"}
+          headerHost={notificationHeaderHost}
+          sidebarHost={notificationSidebarHost}
+          canCollapse={windowsTitlebar}
+          source={source}
+          view={snapshot?.systemNotifications}
+          onNavigate={openSystemNotification}
+          canNavigate={(item) =>
+            item.content.type === "sessionExpired" ||
+            (item.content.type === "transferFailed" &&
+              (snapshot?.transfers.some(
+                (transfer) =>
+                  item.content.type === "transferFailed" &&
+                  transfer.id === item.content.transferId,
+              ) ??
+                false)) ||
+            (item.content.type === "downloadFailed" &&
+              (snapshot?.downloads.tasks.some(
+                (task) =>
+                  item.content.type === "downloadFailed" &&
+                  task.id === item.content.taskId,
+              ) ??
+                false))
+          }
+        />
       </SidebarProvider>
       <SharedTextDialog
         key={sharedTextScope}
@@ -770,7 +816,7 @@ export function App({
           navigate("account");
         }}
       />
-    </>
+    </DataTableProvider>
   );
 }
 
@@ -1436,7 +1482,12 @@ function DriveCard({
   onError,
   query,
   onQueryChange,
-}: CardProps & { query: string; onQueryChange: (query: string) => void }) {
+  toolbarActions,
+}: CardProps & {
+  query: string;
+  onQueryChange: (query: string) => void;
+  toolbarActions?: ReactNode;
+}) {
   const [pending, setPending] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const uploadStarting = useRef(false);
@@ -1535,7 +1586,7 @@ function DriveCard({
             ? `${uiText("usedSpace")}: ${formatSpace(drive.usedBytes)} · ${uiText("serverAvailableSpace")}: ${formatSpace(Math.max(0, drive.limitBytes - drive.usedBytes))}`
             : uiText("loadingCloudDriveEllipsis")}
         </CardDescription>
-        <CardAction className="flex min-w-0 flex-1 items-center gap-2 self-center sm:max-w-xs">
+        <CardAction className="flex min-w-0 flex-1 flex-wrap items-center gap-2 self-center sm:max-w-lg">
           <Input
             className="min-w-0 flex-1"
             aria-label={uiText("searchCloudDrive")}
@@ -1552,6 +1603,7 @@ function DriveCard({
           >
             {preparing ? uiText("preparing") : uiText("upload")}
           </Button>
+          {toolbarActions}
         </CardAction>
       </CardHeader>
       <CardContent className="flex flex-col">
@@ -1765,7 +1817,7 @@ function LaunchCard({ source, snapshot, onError }: CardProps) {
               <FieldDescription
                 className={cn(
                   "wrap-anywhere",
-                  receivePath !== null && "select-text",
+                  receivePath !== null && "break-all select-text",
                 )}
               >
                 {receivePath ??
