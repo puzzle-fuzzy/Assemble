@@ -183,19 +183,11 @@ export function PosterCard({
         className="poster-art"
       />
       <div className="poster-caption">
-        <div className="poster-heading">
-          <h3 className="poster-title">
-            <SiteLink href={href} title={item.title}>
-              {item.title}
-            </SiteLink>
-          </h3>
-          {item.year !== null && (
-            <span className="poster-year">{item.year}</span>
-          )}
-        </div>
-        {item.overview?.trim() && (
-          <p className="poster-overview">{item.overview}</p>
-        )}
+        <h3 className="poster-title">
+          <SiteLink href={href} title={item.title}>
+            {item.title}
+          </SiteLink>
+        </h3>
       </div>
     </article>
   );

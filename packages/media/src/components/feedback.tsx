@@ -7,8 +7,21 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@assemble/ui/empty";
+import { useUiTranslation } from "@assemble/ui/lib/i18n";
 import { LoadingState } from "@assemble/ui/loading-state";
-import { FilmIcon, RefreshCwIcon } from "lucide-react";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@assemble/ui/select";
+import {
+  ChevronsLeftIcon,
+  ChevronsRightIcon,
+  FilmIcon,
+  RefreshCwIcon,
+} from "lucide-react";
 import { mediaErrorCode } from "../hooks/use-media-task";
 import { useMediaTranslation } from "../i18n";
 
@@ -67,15 +80,18 @@ export function MediaPagination({
   total,
   pageSize,
   onPage,
+  onPageSizeChange,
   pending,
 }: {
   page: number;
   total: number;
   pageSize: number;
   onPage: (value: number) => void;
+  onPageSizeChange?: (value: number) => void;
   pending?: boolean;
 }) {
   const { t } = useMediaTranslation();
+  const { t: ui } = useUiTranslation();
   const pages = Math.max(1, Math.ceil(total / pageSize));
   return (
     <nav
@@ -85,7 +101,39 @@ export function MediaPagination({
       <p className="text-sm text-muted-foreground">
         {t("common.page", { total, page, pages })}
       </p>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        {onPageSizeChange && (
+          <>
+            <Select
+              value={String(pageSize)}
+              onValueChange={(value) => onPageSizeChange(Number(value))}
+            >
+              <SelectTrigger
+                className="w-20"
+                aria-label={ui("table.rowsPerPage")}
+                disabled={pending}
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent side="top">
+                {[10, 20, 30, 40, 50].map((size) => (
+                  <SelectItem key={size} value={String(size)}>
+                    {size}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Button
+              variant="outline"
+              size="icon"
+              disabled={pending || page <= 1}
+              aria-label={ui("table.first")}
+              onClick={() => onPage(1)}
+            >
+              <ChevronsLeftIcon aria-hidden="true" />
+            </Button>
+          </>
+        )}
         <Button
           variant="outline"
           size="default"
@@ -102,6 +150,17 @@ export function MediaPagination({
         >
           {t("common.next")}
         </Button>
+        {onPageSizeChange && (
+          <Button
+            variant="outline"
+            size="icon"
+            disabled={pending || page >= pages}
+            aria-label={ui("table.last")}
+            onClick={() => onPage(pages)}
+          >
+            <ChevronsRightIcon aria-hidden="true" />
+          </Button>
+        )}
       </div>
     </nav>
   );

@@ -85,6 +85,8 @@ test("cards use native responsive picture sources without claiming variant width
   expect(host.querySelector("a")?.getAttribute("href")).toBe(
     "/movies/catalog/tmdb/movie/42",
   );
+  expect(host.querySelector(".poster-caption")?.textContent).toBe(item.title);
+  expect(host.querySelector("a")?.title).toBe(item.title);
 });
 
 test("original preview images retain the original variant and dimensions", () => {

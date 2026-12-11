@@ -50,6 +50,7 @@ export function MediaPage({
       ) : (
         <MediaWorkspace
           key={accountId}
+          presentation="grid"
           client={client}
           toolbarActions={
             onBrowseLibrary ? (

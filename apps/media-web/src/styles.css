@@ -80,19 +80,13 @@
   font-size: 0.875rem;
 }
 
-.poster-heading {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
 .poster-grid {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 2rem 1.5rem;
 }
 
-/* 每页预留十二个卡位，末页、缺简介与翻页等待都不挪动分页器。 */
+/* 每页预留十二个卡位，末页与翻页等待都不挪动分页器。 */
 .shelf-grid {
   --shelf-columns: 6;
   --shelf-rows: 2;
@@ -104,7 +98,7 @@
           (100cqi - (var(--shelf-columns) - 1) * var(--shelf-column-gap)) /
           var(--shelf-columns) *
           1.5 +
-          6.4rem
+          2.2rem
         ),
         auto
       )
@@ -145,46 +139,17 @@
 }
 
 .poster-title {
-  flex: 1;
   min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 0.875rem;
   font-weight: 550;
   line-height: 1.6;
 }
 
 .poster-caption {
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-}
-
-.shelf-grid .poster-caption {
-  min-block-size: 5.6rem;
-}
-
-.shelf-grid .poster-title {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: clip;
-}
-
-.poster-year {
-  flex-shrink: 0;
-  color: var(--muted-foreground);
-  font-size: 0.75rem;
-}
-
-.poster-overview {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: clip;
-  color: var(--muted-foreground);
-  font-size: 0.75rem;
-  line-height: 1.65;
+  min-block-size: 1.4rem;
 }
 
 /* 卡片标题是原生链接；独立的缺图重试按钮仍可单独获得焦点。 */

@@ -95,7 +95,7 @@ export interface MediaPageLocation {
 export interface MediaWorkspaceProps {
   listLocation?: string;
   focusEntryId?: string | null;
-  presentation?: "default" | "management";
+  presentation?: "default" | "grid" | "management";
   toolbarActions?: ReactNode;
   client: MediaClient;
   imageLoader: ImageLoader;
@@ -265,6 +265,47 @@ function WorkspaceContent({
       setCredits,
     );
   }
+  const typeFilter = (
+    <DataTableColumnFilter
+      label={t("entry.mediaType")}
+      value={query.mediaType ?? "all"}
+      options={(["all", "movie", "tv"] as const).map((value) => ({
+        value,
+        label: t(`type.${value}`),
+      }))}
+      onValueChange={(value) => {
+        if (value !== "all" && value !== "movie" && value !== "tv") return;
+        setQuery((previous) => ({
+          ...previous,
+          mediaType: value === "all" ? undefined : value,
+          page: 1,
+        }));
+      }}
+    />
+  );
+  const statusFilter = (
+    <DataTableColumnFilter
+      label={t("entry.status")}
+      value={query.status ?? "all"}
+      options={(["all", "planned", "watching", "completed"] as const).map(
+        (value) => ({ value, label: t(`status.${value}`) }),
+      )}
+      onValueChange={(value) => {
+        if (
+          value !== "all" &&
+          value !== "planned" &&
+          value !== "watching" &&
+          value !== "completed"
+        )
+          return;
+        setQuery((previous) => ({
+          ...previous,
+          status: value === "all" ? undefined : value,
+          page: 1,
+        }));
+      }}
+    />
+  );
   const columns: DataTableColumn<MediaEntry>[] = [
     {
       id: "title",
@@ -294,24 +335,7 @@ function WorkspaceContent({
     {
       id: "type",
       label: t("entry.mediaType"),
-      header: (
-        <DataTableColumnFilter
-          label={t("entry.mediaType")}
-          value={query.mediaType ?? "all"}
-          options={(["all", "movie", "tv"] as const).map((value) => ({
-            value,
-            label: t(`type.${value}`),
-          }))}
-          onValueChange={(value) => {
-            if (value !== "all" && value !== "movie" && value !== "tv") return;
-            setQuery((previous) => ({
-              ...previous,
-              mediaType: value === "all" ? undefined : value,
-              page: 1,
-            }));
-          }}
-        />
-      ),
+      header: typeFilter,
       cell: (entry) =>
         presentation === "management" ? (
           t(`type.${entry.mediaType}`)
@@ -329,29 +353,7 @@ function WorkspaceContent({
     {
       id: "status",
       label: t("entry.status"),
-      header: (
-        <DataTableColumnFilter
-          label={t("entry.status")}
-          value={query.status ?? "all"}
-          options={(["all", "planned", "watching", "completed"] as const).map(
-            (value) => ({ value, label: t(`status.${value}`) }),
-          )}
-          onValueChange={(value) => {
-            if (
-              value !== "all" &&
-              value !== "planned" &&
-              value !== "watching" &&
-              value !== "completed"
-            )
-              return;
-            setQuery((previous) => ({
-              ...previous,
-              status: value === "all" ? undefined : value,
-              page: 1,
-            }));
-          }}
-        />
-      ),
+      header: statusFilter,
       cell: (entry) =>
         presentation === "management" ? (
           t(`status.${entry.status}`)
@@ -388,6 +390,163 @@ function WorkspaceContent({
         ]
       : []),
   ];
+  const pending = listTask.pending || detailTask.pending;
+  const items =
+    listTask.pending || (detailTask.pending && presentation !== "management")
+      ? EMPTY_ENTRIES
+      : (list?.items ?? EMPTY_ENTRIES);
+  const pagination = {
+    page: list?.page ?? query.page ?? 1,
+    pageSize: list?.pageSize ?? query.pageSize ?? defaultPageSize,
+    total: list?.total ?? 0,
+    pending,
+    onChange: (page: number, pageSize: number) =>
+      setQuery((previous) => ({
+        ...previous,
+        page: pageSize === previous.pageSize ? page : 1,
+        pageSize,
+      })),
+  };
+  const toolbar = (
+    <search
+      aria-label={t("list.query")}
+      className={
+        presentation === "management" ? "w-full max-w-80" : "w-full max-w-sm"
+      }
+    >
+      <form
+        aria-label={t("list.query")}
+        onSubmit={(event) => {
+          event.preventDefault();
+          setSelected(null);
+          setQuery((previous) => ({
+            ...previous,
+            q: q.trim() || undefined,
+            page: 1,
+          }));
+        }}
+      >
+        <FieldGroup>
+          <Field>
+            <FieldLabel htmlFor={`${prefix}-q`} className="sr-only">
+              {t("list.query")}
+            </FieldLabel>
+            <div className="flex items-center gap-2">
+              <InputGroup>
+                <InputGroupInput
+                  ref={searchInput}
+                  id={`${prefix}-q`}
+                  type="search"
+                  name="q"
+                  placeholder={t(
+                    presentation === "management"
+                      ? "publication.search"
+                      : "list.placeholder",
+                  )}
+                  value={q}
+                  maxLength={300}
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  enterKeyHint="search"
+                  className="[&::-webkit-search-cancel-button]:appearance-none"
+                  onChange={(event) => setQ(event.target.value)}
+                />
+                {(q || query.q || query.mediaType || query.status) && (
+                  <InputGroupAddon align="inline-end" className="py-0">
+                    <InputGroupButton
+                      size="icon"
+                      aria-label={t("list.reset")}
+                      title={t("list.reset")}
+                      onClick={() => {
+                        setQ("");
+                        setSelected(null);
+                        setQuery((previous) => ({
+                          page: 1,
+                          pageSize: previous.pageSize ?? defaultPageSize,
+                          sort: "updated",
+                        }));
+                        searchInput.current?.focus();
+                      }}
+                    >
+                      <XIcon aria-hidden="true" />
+                    </InputGroupButton>
+                  </InputGroupAddon>
+                )}
+              </InputGroup>
+              <Button
+                type="submit"
+                size="default"
+                variant={presentation === "management" ? "outline" : "default"}
+              >
+                {presentation !== "management" && (
+                  <SearchIcon data-icon="inline-start" aria-hidden="true" />
+                )}
+                {t("common.search")}
+              </Button>
+            </div>
+          </Field>
+        </FieldGroup>
+      </form>
+    </search>
+  );
+  const actions = (
+    <>
+      {toolbarActions}
+      <Button
+        variant="outline"
+        size="default"
+        disabled={listTask.pending}
+        onClick={() => {
+          detailTask.cancel();
+          setSelected(null);
+          setRevision((value) => value + 1);
+        }}
+      >
+        {presentation !== "management" && (
+          <RefreshCwIcon data-icon="inline-start" />
+        )}
+        {t("common.refresh")}
+      </Button>
+      {allowed && (
+        <>
+          <Button
+            variant={presentation === "management" ? "default" : "outline"}
+            size="default"
+            onClick={() => setEditor("new")}
+          >
+            <PlusIcon data-icon="inline-start" />
+            {t("common.create")}
+          </Button>
+          <Button
+            variant="outline"
+            size="default"
+            onClick={() => setImporting(true)}
+          >
+            <SearchIcon data-icon="inline-start" />
+            {t("common.import")}
+          </Button>
+        </>
+      )}
+    </>
+  );
+  const emptyState =
+    listTask.pending || detailTask.pending ? (
+      <MediaLoading />
+    ) : listTask.error ? (
+      <MediaError
+        error={listTask.error}
+        retry={() => setRevision((value) => value + 1)}
+      />
+    ) : (
+      <p className="text-sm text-muted-foreground">
+        {t(
+          query.q || query.mediaType || query.status
+            ? "common.noMatches"
+            : "common.empty",
+        )}
+      </p>
+    );
   return (
     <div className="@container/media flex min-w-0 flex-col gap-4">
       <MediaError error={detailTask.error} />
@@ -464,163 +623,64 @@ function WorkspaceContent({
             />
           </CardContent>
         </Card>
+      ) : presentation === "grid" ? (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            {toolbar}
+            <div className="flex flex-wrap items-center gap-2">{actions}</div>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            {typeFilter}
+            {statusFilter}
+          </div>
+          {items.length > 0 ? (
+            <ul
+              aria-label={t("list.showing")}
+              className="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,8.5rem),1fr))] gap-x-4 gap-y-5"
+            >
+              {items.map((entry) => (
+                <li key={entry.id} className="relative min-w-0">
+                  <MediaImage
+                    image={entry.poster}
+                    imageLoader={imageLoader}
+                    alt={entry.title}
+                    compact
+                    className="rounded-lg [&_.media-image-retry]:relative [&_.media-image-retry]:z-10"
+                  />
+                  <button
+                    type="button"
+                    className="mt-2 block w-full min-w-0 text-left text-sm leading-5 after:absolute after:inset-0 after:rounded-lg hover:underline focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-offset-2 focus-visible:after:ring-offset-background"
+                    aria-label={t("common.details", { title: entry.title })}
+                    title={entry.title}
+                    onClick={() => openEntry(entry.id)}
+                  >
+                    <span className="block truncate">{entry.title}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="grid min-h-24 place-items-center">{emptyState}</div>
+          )}
+          <MediaPagination
+            page={pagination.page}
+            pageSize={pagination.pageSize}
+            total={pagination.total}
+            pending={pagination.pending}
+            onPage={(page) => pagination.onChange(page, pagination.pageSize)}
+            onPageSizeChange={(pageSize) => pagination.onChange(1, pageSize)}
+          />
+        </>
       ) : (
         <DataTable
           variant={presentation}
           label={t("list.showing")}
-          data={
-            listTask.pending ||
-            (detailTask.pending && presentation !== "management")
-              ? EMPTY_ENTRIES
-              : (list?.items ?? EMPTY_ENTRIES)
-          }
+          data={items}
           columns={columns}
           getRowLabel={(entry) => entry.title}
-          pagination={{
-            page: list?.page ?? query.page ?? 1,
-            pageSize: list?.pageSize ?? query.pageSize ?? defaultPageSize,
-            total: list?.total ?? 0,
-            pending: listTask.pending || detailTask.pending,
-            onChange: (page, pageSize) =>
-              setQuery((previous) => ({
-                ...previous,
-                page: pageSize === previous.pageSize ? page : 1,
-                pageSize,
-              })),
-          }}
-          toolbar={
-            <search
-              aria-label={t("list.query")}
-              className={
-                presentation === "management"
-                  ? "w-full max-w-80"
-                  : "w-full max-w-sm"
-              }
-            >
-              <form
-                aria-label={t("list.query")}
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  setSelected(null);
-                  setQuery((previous) => ({
-                    ...previous,
-                    q: q.trim() || undefined,
-                    page: 1,
-                  }));
-                }}
-              >
-                <FieldGroup>
-                  <Field>
-                    <FieldLabel htmlFor={`${prefix}-q`} className="sr-only">
-                      {t("list.query")}
-                    </FieldLabel>
-                    <div className="flex items-center gap-2">
-                      <InputGroup>
-                        <InputGroupInput
-                          ref={searchInput}
-                          id={`${prefix}-q`}
-                          type="search"
-                          name="q"
-                          placeholder={t(
-                            presentation === "management"
-                              ? "publication.search"
-                              : "list.placeholder",
-                          )}
-                          value={q}
-                          maxLength={300}
-                          autoCorrect="off"
-                          autoCapitalize="none"
-                          spellCheck={false}
-                          enterKeyHint="search"
-                          className="[&::-webkit-search-cancel-button]:appearance-none"
-                          onChange={(event) => setQ(event.target.value)}
-                        />
-                        {(q || query.q || query.mediaType || query.status) && (
-                          <InputGroupAddon align="inline-end" className="py-0">
-                            <InputGroupButton
-                              size="icon"
-                              aria-label={t("list.reset")}
-                              title={t("list.reset")}
-                              onClick={() => {
-                                setQ("");
-                                setSelected(null);
-                                setQuery((previous) => ({
-                                  page: 1,
-                                  pageSize:
-                                    previous.pageSize ?? defaultPageSize,
-                                  sort: "updated",
-                                }));
-                                searchInput.current?.focus();
-                              }}
-                            >
-                              <XIcon aria-hidden="true" />
-                            </InputGroupButton>
-                          </InputGroupAddon>
-                        )}
-                      </InputGroup>
-                      <Button
-                        type="submit"
-                        size="default"
-                        variant={
-                          presentation === "management" ? "outline" : "default"
-                        }
-                      >
-                        {presentation !== "management" && (
-                          <SearchIcon
-                            data-icon="inline-start"
-                            aria-hidden="true"
-                          />
-                        )}
-                        {t("common.search")}
-                      </Button>
-                    </div>
-                  </Field>
-                </FieldGroup>
-              </form>
-            </search>
-          }
-          actions={
-            <>
-              {toolbarActions}
-              <Button
-                variant="outline"
-                size="default"
-                disabled={listTask.pending}
-                onClick={() => {
-                  detailTask.cancel();
-                  setSelected(null);
-                  setRevision((value) => value + 1);
-                }}
-              >
-                {presentation !== "management" && (
-                  <RefreshCwIcon data-icon="inline-start" />
-                )}
-                {t("common.refresh")}
-              </Button>
-              {allowed && (
-                <>
-                  <Button
-                    variant={
-                      presentation === "management" ? "default" : "outline"
-                    }
-                    size="default"
-                    onClick={() => setEditor("new")}
-                  >
-                    <PlusIcon data-icon="inline-start" />
-                    {t("common.create")}
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="default"
-                    onClick={() => setImporting(true)}
-                  >
-                    <SearchIcon data-icon="inline-start" />
-                    {t("common.import")}
-                  </Button>
-                </>
-              )}
-            </>
-          }
+          pagination={pagination}
+          toolbar={toolbar}
+          actions={actions}
           rowActions={(entry) => [
             {
               label: t("common.viewDetails"),
@@ -644,24 +704,7 @@ function WorkspaceContent({
                 ]
               : []),
           ]}
-          emptyState={
-            listTask.pending || detailTask.pending ? (
-              <MediaLoading />
-            ) : listTask.error ? (
-              <MediaError
-                error={listTask.error}
-                retry={() => setRevision((value) => value + 1)}
-              />
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                {t(
-                  query.q || query.mediaType || query.status
-                    ? "common.noMatches"
-                    : "common.empty",
-                )}
-              </p>
-            )
-          }
+          emptyState={emptyState}
         />
       )}
       {presentation === "management" && (

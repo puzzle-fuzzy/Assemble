@@ -127,7 +127,15 @@ test("登录后直接维护共享记录，浏览全站调用固定入口", async
   await settle();
   await click(button(view.host, "影视"));
   await settle();
-  expect(text(view.host)).toContain("共享片名");
+  const tile = button(view.host, "查看 共享片名 的详情")?.closest("li");
+  expect(tile?.parentElement?.tagName).toBe("UL");
+  expect(tile?.firstElementChild?.getAttribute("data-image-state")).toBe(
+    "missing",
+  );
+  expect(tile?.querySelector(".truncate")?.textContent).toBe("共享片名");
+  expect(tile?.querySelector("button")?.title).toBe("共享片名");
+  expect(tile?.textContent).not.toContain("A Film");
+  expect(tile?.textContent).not.toContain("2026");
   await click(button(view.host, "浏览全站片库"));
   expect(auth.calls).toContain("openPublicMedia");
   expect(media.calls.some((path) => path.includes("/private/"))).toBe(false);
