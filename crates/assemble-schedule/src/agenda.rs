@@ -186,6 +186,7 @@ mod tests {
     fn schedule(start: &str, end: Option<&str>, repeat: Repeat) -> Schedule {
         let start = at(start);
         Schedule {
+            participants: Vec::new(),
             id: "series".into(),
             version: 3,
             status: ScheduleStatus::Upcoming,

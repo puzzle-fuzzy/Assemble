@@ -11,7 +11,8 @@
     "scripting",
     "storage",
     "webRequest",
-    "nativeMessaging"
+    "nativeMessaging",
+    "contextMenus"
   ],
   "optional_host_permissions": ["http://*/*", "https://*/*"],
   "action": {

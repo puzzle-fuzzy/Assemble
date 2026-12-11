@@ -5,7 +5,7 @@ import zh from "../_locales/zh_CN/messages.json";
 import manifest from "../manifest.json";
 import { NATIVE_HOST } from "./protocol";
 
-test("安装清单仅保留主动检测、可选网络权限和本机宿主", () => {
+test("安装清单仅保留主动检测、选区菜单、可选网络权限和本机宿主", () => {
   expect(manifest.manifest_version).toBe(3);
   expect([...manifest.permissions].sort()).toEqual(
     [
@@ -14,6 +14,7 @@ test("安装清单仅保留主动检测、可选网络权限和本机宿主", ()
       "storage",
       "webRequest",
       "nativeMessaging",
+      "contextMenus",
     ].sort(),
   );
   expect([...manifest.optional_host_permissions].sort()).toEqual([

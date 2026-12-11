@@ -14,6 +14,7 @@
 
 pub mod agenda;
 pub mod archive;
+pub mod contacts;
 pub mod locations;
 pub mod notifications;
 pub mod reminders;
@@ -123,11 +124,13 @@ async fn planner_of_after(
     .fetch_all(&mut *tx)
     .await?;
     let navigation = locations::listing(&mut *tx, account_id).await?;
+    let mut schedules: Vec<_> = schedules.iter().map(schedules::ScheduleRow::view).collect();
+    contacts::fill_schedules(&mut tx, account_id, &mut schedules).await?;
     tx.commit().await?;
     Ok(Planner {
         revision,
         navigation,
-        schedules: schedules.iter().map(schedules::ScheduleRow::view).collect(),
+        schedules,
         reminders: reminders.iter().map(reminders::ReminderRow::view).collect(),
         notifications: notifications
             .iter()

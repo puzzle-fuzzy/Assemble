@@ -1,6 +1,8 @@
 //! Chrome 只经长度前缀 JSON 调用此宿主；标准输出禁止混入日志与凭据。
 use assemble_download::browser;
-use assemble_protocol::browser::{BrowserDownload, BrowserMessage, BrowserReply};
+use assemble_protocol::browser::{
+    BROWSER_MEMO_BYTES, BROWSER_MESSAGE_BYTES, BrowserDownload, BrowserMessage, BrowserReply,
+};
 use assemble_store::secret::system_secret_store;
 use serde::Deserialize;
 use std::io::{Read, Write};
@@ -19,13 +21,15 @@ struct HostConfig {
 fn read_message(reader: &mut impl Read) -> Option<BrowserMessage> {
     let mut size = [0; 4];
     reader.read_exact(&mut size).ok()?;
-    let size = u32::from_ne_bytes(size);
-    if size == 0 || size > 65_536 {
+    let size = u32::from_ne_bytes(size) as usize;
+    if size == 0 || size > BROWSER_MEMO_BYTES {
         return None;
     }
-    let mut bytes = vec![0; size as usize];
+    let mut bytes = vec![0; size];
     reader.read_exact(&mut bytes).ok()?;
-    serde_json::from_slice(&bytes).ok()
+    let message = serde_json::from_slice(&bytes).ok()?;
+    (size <= BROWSER_MESSAGE_BYTES || matches!(message, BrowserMessage::SaveMemo { .. }))
+        .then_some(message)
 }
 
 fn reply(writer: &mut impl Write, value: &BrowserReply) -> std::io::Result<()> {
@@ -82,14 +86,6 @@ async fn main() {
     let response = if let (Some(config), Some(message), Some(store)) =
         (config(), message, system_secret_store())
     {
-        let request = match message {
-            BrowserMessage::Hello => None,
-            BrowserMessage::Download { request_id, input } => Some(BrowserDownload {
-                request_id,
-                input,
-                via: None,
-            }),
-        };
         let mut connected = browser::send(&store, &config.app_id, None).await;
         if !connected.ok
             && connected.error_code.as_deref() == Some(browser::NOT_CONNECTED)
@@ -107,7 +103,20 @@ async fn main() {
             .await;
         }
         if connected.ok {
-            browser::send(&store, &config.app_id, request.as_ref()).await
+            match message {
+                BrowserMessage::Hello => connected,
+                BrowserMessage::Download { request_id, input } => {
+                    let request = BrowserDownload {
+                        request_id,
+                        input,
+                        via: None,
+                    };
+                    browser::send(&store, &config.app_id, Some(&request)).await
+                }
+                BrowserMessage::SaveMemo { input } => {
+                    browser::send_memo(&store, &config.app_id, &input).await
+                }
+            }
         } else {
             connected
         }
@@ -120,14 +129,18 @@ async fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn frame(json: &[u8]) -> Vec<u8> {
+        let mut bytes = u32::try_from(json.len()).unwrap().to_ne_bytes().to_vec();
+        bytes.extend(json);
+        bytes
+    }
+
     #[test]
     fn frames_are_bounded_and_replies_cannot_contain_secrets() {
         assert!(read_message(&mut &u32::MAX.to_ne_bytes()[..]).is_none());
-        let json = br#"{"type":"hello"}"#;
-        let mut frame = u32::try_from(json.len()).unwrap().to_ne_bytes().to_vec();
-        frame.extend(json);
         assert!(matches!(
-            read_message(&mut &frame[..]),
+            read_message(&mut &frame(br#"{"type":"hello"}"#)[..]),
             Some(BrowserMessage::Hello)
         ));
         let mut frame = Vec::new();
@@ -139,5 +152,23 @@ mod tests {
         for forbidden in ["token", "password", "cookie", "url", "path"] {
             assert!(!String::from_utf8_lossy(&frame[4..]).contains(forbidden));
         }
+    }
+
+    #[test]
+    fn only_memos_can_use_the_larger_message_frame() {
+        let body = "文字".repeat(33_000);
+        let json =
+            serde_json::json!({"type":"saveMemo","input":{"requestId":"memo-1","body":body}});
+        let encoded = serde_json::to_vec(&json).unwrap();
+        assert!(encoded.len() > BROWSER_MESSAGE_BYTES);
+        let Some(BrowserMessage::SaveMemo { input }) = read_message(&mut &frame(&encoded)[..])
+        else {
+            panic!("memo frame was rejected");
+        };
+        assert_eq!(input.body, body);
+
+        let mut hello = vec![b' '; BROWSER_MESSAGE_BYTES];
+        hello.extend(br#"{"type":"hello"}"#);
+        assert!(read_message(&mut &frame(&hello)[..]).is_none());
     }
 }

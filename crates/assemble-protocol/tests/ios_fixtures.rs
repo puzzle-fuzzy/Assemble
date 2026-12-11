@@ -78,6 +78,7 @@ fn content(
 
 fn schedule(id: &str, content: ScheduleContent, status: ScheduleStatus, version: i64) -> Schedule {
     Schedule {
+        participants: Vec::new(),
         id: id.to_owned(),
         version,
         status,

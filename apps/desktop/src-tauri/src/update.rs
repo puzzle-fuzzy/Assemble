@@ -231,7 +231,13 @@ async fn watch_for_idle(app: AppHandle) {
             continue;
         }
         let hidden = main_window_hidden(&app);
-        let busy = busy(&state.snapshot());
+        let local_sites_busy = !app
+            .state::<crate::local_sites::LocalSiteState>()
+            .services
+            .list()
+            .await
+            .is_empty();
+        let busy = busy(&state.snapshot()) || local_sites_busy;
         if watch.observe(hidden, busy, Instant::now()) == Decision::Apply {
             match apply(&app, true) {
                 // 重启已经提出去了：不再看，免得又提一次。

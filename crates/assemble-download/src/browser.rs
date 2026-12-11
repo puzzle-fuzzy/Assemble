@@ -1,9 +1,16 @@
 //! Chrome 原生宿主与桌面进程之间的本机通道；端口和随机凭据只存系统钥匙串。
 use std::collections::HashMap;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use assemble_protocol::browser::{BrowserDownload, BrowserReply};
+use assemble_protocol::browser::{
+    BROWSER_MEMO_BYTES, BROWSER_MESSAGE_BYTES, BROWSER_VERSION, BrowserDownload, BrowserMemo,
+    BrowserReply,
+};
+use assemble_protocol::error::codes::UNAUTHORIZED;
+use assemble_protocol::memo::MemoCreate;
 use assemble_protocol::primitives::{is_valid_id, to_hex};
 use assemble_store::secret::{SecretKey, SecretStore, SecretString};
 use axum::{
@@ -28,6 +35,10 @@ mod assistant_routes;
 pub const NOT_CONNECTED: &str = "BROWSER_NOT_CONNECTED";
 pub const KEYCHAIN_UNAVAILABLE: &str = "BROWSER_KEYCHAIN_UNAVAILABLE";
 pub const INVALID_REQUEST: &str = "BROWSER_INVALID_REQUEST";
+pub const MEMO_UNAVAILABLE: &str = "BROWSER_MEMO_UNAVAILABLE";
+pub const MEMO_SAVE_FAILED: &str = "BROWSER_MEMO_SAVE_FAILED";
+const CANCELLED: &str = "CANCELLED";
+const MEMO_ROUTE: &str = "/v1/memo";
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -54,11 +65,15 @@ fn proof(token: &str, nonce: &str) -> Option<String> {
     Some(to_hex(&mac.finalize().into_bytes()))
 }
 
+type MemoResult = Pin<Box<dyn Future<Output = Result<(), &'static str>> + Send>>;
+type SaveMemo = Arc<dyn Fn(MemoCreate) -> MemoResult + Send + Sync>;
+
 struct BridgeState {
     token: SecretString,
     manager: Arc<DownloadManager>,
     accepted: tokio::sync::Mutex<HashMap<String, (String, Instant, String)>>,
     selected: Arc<dyn Fn() + Send + Sync>,
+    save_memo: Option<SaveMemo>,
 }
 
 pub struct BrowserServer {
@@ -88,6 +103,36 @@ impl BrowserServer {
         app_id: &str,
         selected: impl Fn() + Send + Sync + 'static,
     ) -> Result<Self, &'static str> {
+        Self::start_inner(manager, store, app_id, selected, None).await
+    }
+
+    pub async fn start_with_memo<Fut>(
+        manager: Arc<DownloadManager>,
+        store: Arc<dyn SecretStore>,
+        app_id: &str,
+        selected: impl Fn() + Send + Sync + 'static,
+        save_memo: impl Fn(MemoCreate) -> Fut + Send + Sync + 'static,
+    ) -> Result<Self, &'static str>
+    where
+        Fut: Future<Output = Result<(), &'static str>> + Send + 'static,
+    {
+        Self::start_inner(
+            manager,
+            store,
+            app_id,
+            selected,
+            Some(Arc::new(move |input| Box::pin(save_memo(input)))),
+        )
+        .await
+    }
+
+    async fn start_inner(
+        manager: Arc<DownloadManager>,
+        store: Arc<dyn SecretStore>,
+        app_id: &str,
+        selected: impl Fn() + Send + Sync + 'static,
+        save_memo: Option<SaveMemo>,
+    ) -> Result<Self, &'static str> {
         let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
             .await
             .map_err(|_| NOT_CONNECTED)?;
@@ -108,11 +153,18 @@ impl BrowserServer {
             manager,
             accepted: tokio::sync::Mutex::new(HashMap::new()),
             selected: Arc::new(selected),
+            save_memo,
         });
         let protected = Router::new()
             .route("/v1/download", post(download))
             .route("/v1/status", get(status))
             .merge(assistant_routes::router())
+            .layer(DefaultBodyLimit::max(BROWSER_MESSAGE_BYTES))
+            .merge(
+                Router::new()
+                    .route(MEMO_ROUTE, post(memo))
+                    .layer(DefaultBodyLimit::max(BROWSER_MEMO_BYTES)),
+            )
             .layer(middleware::from_fn_with_state(
                 Arc::clone(&state),
                 authorize,
@@ -120,7 +172,6 @@ impl BrowserServer {
         let router = Router::new()
             .route("/v1/challenge", get(challenge))
             .merge(protected)
-            .layer(DefaultBodyLimit::max(65_536))
             .with_state(state);
         let cancel = CancellationToken::new();
         let stopped = cancel.clone();
@@ -226,6 +277,23 @@ async fn status() -> Json<BrowserReply> {
     Json(BrowserReply::success(None))
 }
 
+async fn memo(
+    State(state): State<Arc<BridgeState>>,
+    body: Result<Json<BrowserMemo>, JsonRejection>,
+) -> Json<BrowserReply> {
+    let Some(save) = &state.save_memo else {
+        return Json(BrowserReply::failure(MEMO_UNAVAILABLE));
+    };
+    let Some(request) = body.ok().and_then(|Json(input)| input.into_memo()) else {
+        return Json(BrowserReply::failure(INVALID_REQUEST));
+    };
+    Json(match save(request).await {
+        Ok(()) => BrowserReply::success(None),
+        Err(code @ (UNAUTHORIZED | CANCELLED)) => BrowserReply::failure(code),
+        Err(_) => BrowserReply::failure(MEMO_SAVE_FAILED),
+    })
+}
+
 async fn download(
     State(state): State<Arc<BridgeState>>,
     body: Result<Json<BrowserDownload>, JsonRejection>,
@@ -291,6 +359,40 @@ pub async fn send(
     }
 }
 
+pub async fn send_memo(
+    store: &dyn SecretStore,
+    app_id: &str,
+    request: &BrowserMemo,
+) -> BrowserReply {
+    match exchange_memo(store, app_id, request).await {
+        Ok(reply) => reply,
+        Err(code) => BrowserReply::failure(code),
+    }
+}
+
+async fn exchange_memo(
+    store: &dyn SecretStore,
+    app_id: &str,
+    request: &BrowserMemo,
+) -> Result<BrowserReply, &'static str> {
+    let body = serde_json::to_value(request).map_err(|_| INVALID_REQUEST)?;
+    let reply = decode_reply(
+        local_request(store, app_id, reqwest::Method::POST, MEMO_ROUTE, Some(body)).await?,
+    )?;
+    match (reply.ok, reply.task_id, reply.error_code.as_deref()) {
+        (true, None, None) => Ok(BrowserReply::success(None)),
+        (
+            false,
+            None,
+            Some(
+                code @ (INVALID_REQUEST | MEMO_UNAVAILABLE | MEMO_SAVE_FAILED | UNAUTHORIZED
+                | CANCELLED),
+            ),
+        ) => Ok(BrowserReply::failure(code)),
+        _ => Err(NOT_CONNECTED),
+    }
+}
+
 async fn exchange(
     store: &dyn SecretStore,
     app_id: &str,
@@ -305,10 +407,12 @@ async fn exchange(
     } else {
         (reqwest::Method::GET, "/v1/status", None)
     };
-    let reply: BrowserReply =
-        serde_json::from_value(local_request(store, app_id, method, path, body).await?)
-            .map_err(|_| NOT_CONNECTED)?;
-    if reply.version != 1 {
+    decode_reply(local_request(store, app_id, method, path, body).await?)
+}
+
+fn decode_reply(value: serde_json::Value) -> Result<BrowserReply, &'static str> {
+    let reply: BrowserReply = serde_json::from_value(value).map_err(|_| NOT_CONNECTED)?;
+    if reply.version != BROWSER_VERSION {
         return Err(NOT_CONNECTED);
     }
     Ok(reply)
@@ -370,6 +474,9 @@ pub(crate) async fn local_request(
         .send()
         .await
         .map_err(|_| NOT_CONNECTED)?;
+    if path == MEMO_ROUTE && response.status() == reqwest::StatusCode::NOT_FOUND {
+        return Err(MEMO_UNAVAILABLE);
+    }
     // 文件清单可明显大于视频摘要；只扩展预览应答，挑战与状态仍保持小上限。
     small_json(
         response,
@@ -757,6 +864,19 @@ mod tests {
             .unwrap();
         assert_eq!(response.status(), StatusCode::FORBIDDEN);
         assert!(send(store.as_ref(), "test.bridge", None).await.ok);
+        assert_eq!(
+            send_memo(
+                store.as_ref(),
+                "test.bridge",
+                &BrowserMemo {
+                    request_id: "memo-1".into(),
+                    title: None,
+                    body: "选中的文本".into(),
+                },
+            )
+            .await,
+            BrowserReply::failure(MEMO_UNAVAILABLE)
+        );
         let mut request = BrowserDownload {
             request_id: "once".into(),
             via: None,
@@ -790,6 +910,97 @@ mod tests {
         manager.shutdown().await;
         bridge.shutdown().await;
         assert!(store.get(&key("test.bridge")).unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn memo_requires_auth_accepts_long_text_and_returns_only_a_receipt() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = Arc::new(MemorySecretStore::new());
+        let manager = DownloadManager::open(
+            folder.path().join("history.json"),
+            folder.path().to_owned(),
+            MediaTools::test_available(),
+            |_| {},
+        )
+        .unwrap();
+        let saved = Arc::new(Mutex::new(Vec::new()));
+        let received = Arc::clone(&saved);
+        let bridge = BrowserServer::start_with_memo(
+            Arc::clone(&manager),
+            store.clone(),
+            "test.memo",
+            || panic!("a memo must not focus a browser download"),
+            move |memo| {
+                let received = Arc::clone(&received);
+                async move {
+                    if memo.request_id == "failed" {
+                        return Err("private error must not reach the extension");
+                    }
+                    received.lock().unwrap().push(memo);
+                    Ok(())
+                }
+            },
+        )
+        .await
+        .unwrap();
+        let stored = store.get(&key("test.memo")).unwrap().unwrap();
+        let endpoint: Endpoint = serde_json::from_str(stored.expose()).unwrap();
+        let url = format!("http://127.0.0.1:{}{MEMO_ROUTE}", endpoint.port);
+        let client = reqwest::Client::new();
+        let mut input = BrowserMemo {
+            request_id: "memo-1".into(),
+            title: Some("原文".into()),
+            body: format!(" \t<em>原文</em>\r\n{} ", "选".repeat(95_000)),
+        };
+        let response = client.post(&url).json(&input).send().await.unwrap();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        let response = client
+            .post(&url)
+            .bearer_auth(&endpoint.token.0)
+            .header("origin", "https://example.test")
+            .json(&input)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        assert!(saved.lock().unwrap().is_empty());
+
+        let reply = send_memo(store.as_ref(), "test.memo", &input).await;
+        assert_eq!(reply, BrowserReply::success(None));
+        assert_eq!(saved.lock().unwrap().len(), 1);
+        assert_eq!(saved.lock().unwrap()[0].content.text, input.body);
+        assert_eq!(saved.lock().unwrap()[0].content.title, "原文");
+        assert!(manager.view().tasks.is_empty());
+
+        let response = client
+            .post(&url)
+            .bearer_auth(&endpoint.token.0)
+            .header("content-type", "application/json")
+            .body(format!(
+                "{}{{\"requestId\":\"large\",\"body\":\"text\"}}",
+                " ".repeat(BROWSER_MEMO_BYTES)
+            ))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            response.json::<BrowserReply>().await.unwrap(),
+            BrowserReply::failure(INVALID_REQUEST)
+        );
+        input.body = "😀".repeat(50_001);
+        assert_eq!(
+            send_memo(store.as_ref(), "test.memo", &input).await,
+            BrowserReply::failure(INVALID_REQUEST)
+        );
+        input.request_id = "failed".into();
+        input.body = "示例".into();
+        assert_eq!(
+            send_memo(store.as_ref(), "test.memo", &input).await,
+            BrowserReply::failure(MEMO_SAVE_FAILED)
+        );
+        assert_eq!(saved.lock().unwrap().len(), 1);
+        manager.shutdown().await;
+        bridge.shutdown().await;
     }
 
     #[tokio::test]

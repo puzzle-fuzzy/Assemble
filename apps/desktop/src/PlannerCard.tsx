@@ -27,13 +27,16 @@ import type {
   ScheduleView,
   Snapshot,
 } from "@/lib/types";
+import { PlannerAgendaBrowser } from "@/PlannerAgendaBrowser";
 import { type Draft, type Form, PlannerForm } from "@/PlannerForm";
+import { PlannerPeople } from "@/PlannerParticipants";
 import {
   type Act,
   NotificationRow,
   ReminderRow,
   ScheduleRow,
 } from "@/PlannerRows";
+import { PlannerScheduleDetail } from "@/PlannerScheduleDetail";
 
 export interface PlannerCardProps {
   source: Bridge;
@@ -68,7 +71,17 @@ export function PlannerCard({
   const [pending, setPending] = useState(false);
   const [form, setForm] = useState<Form | null>(null);
   const [showForm, setShowForm] = useState(false);
+  const [tab, setTab] = useState<"recent" | "calendar" | "year" | "contacts">(
+    "recent",
+  );
+  const [detail, setDetail] = useState<{
+    identity: string;
+    id: string;
+    occurrence?: { startAt: string; endAt?: string; version: number };
+  } | null>(null);
+  const [peopleRevision, setPeopleRevision] = useState(0);
   function edit(next: Form) {
+    setDetail(null);
     setForm(next);
     setShowForm(true);
   }
@@ -124,6 +137,9 @@ export function PlannerCard({
     setPending(false);
     setForm(null);
     setShowForm(false);
+    setTab("recent");
+    setDetail(null);
+    setPeopleRevision(0);
   }, [currentScope]);
 
   const refresh = useCallback(async () => {
@@ -193,6 +209,7 @@ export function PlannerCard({
   const compose = planner?.compose ?? null;
   useEffect(() => {
     if (scope.current === currentScope && compose !== null) {
+      setTab("recent");
       setForm({ kind: compose, original: null });
       setShowForm(true);
     }
@@ -202,7 +219,11 @@ export function PlannerCard({
   const focused = useRef<HTMLLIElement | null>(null);
   const focus = planner?.focus ?? null;
   useEffect(() => {
-    if (focus !== null) setShowForm(false);
+    if (focus !== null) {
+      setShowForm(false);
+      setTab("recent");
+      setDetail(null);
+    }
   }, [focus]);
   useEffect(() => {
     if (focus === null || !active || showForm) return;
@@ -213,6 +234,7 @@ export function PlannerCard({
 
   if (snapshot == null || snapshot.session.phase !== "signedIn") return null;
   const deviceName = snapshot.session.device.name;
+  const sessionIdentity = `${snapshot.session.account.id}:${snapshot.session.device.id}`;
 
   /** 做一件事；返回稳定错误码，成功时为 null。 */
   const act: Act = async (what) => {
@@ -367,11 +389,76 @@ export function PlannerCard({
           {plannerSyncText("retry")}
         </Button>
       </div>
+      {!showForm ? (
+        <fieldset
+          className="flex gap-2 px-6 pb-4"
+          aria-label={uiText("schedule")}
+        >
+          {(["recent", "calendar", "year", "contacts"] as const).map((mode) => (
+            <Button
+              key={mode}
+              variant={tab === mode ? "default" : "outline"}
+              size="sm"
+              aria-pressed={tab === mode}
+              onClick={() => setTab(mode)}
+            >
+              {uiText(
+                mode === "recent"
+                  ? "plannerRecent"
+                  : mode === "calendar"
+                    ? "plannerCalendar"
+                    : mode === "year"
+                      ? "plannerYear"
+                      : "plannerContacts",
+              )}
+            </Button>
+          ))}
+        </fieldset>
+      ) : null}
+      {detail?.identity === signedInAs ? (
+        <PlannerScheduleDetail
+          key={`${signedInAs}:${detail.id}`}
+          source={source}
+          scheduleId={detail.id}
+          occurrence={detail.occurrence}
+          onClose={() => setDetail(null)}
+          onEdit={(item) => edit({ kind: "schedule", original: item })}
+          onChanged={() => {
+            setPeopleRevision((value) => value + 1);
+            void refresh();
+          }}
+        />
+      ) : null}
+      {tab !== "recent" ? (
+        <CardContent hidden={showForm}>
+          <PlannerAgendaBrowser
+            key={`${signedInAs}:${tab}`}
+            source={source}
+            mode={tab}
+            revision={`${planner?.revision ?? ""}:${peopleRevision}`}
+            query={query}
+            onOpenSchedule={(entry) =>
+              setDetail({
+                identity: sessionIdentity,
+                id: entry.schedule.id,
+                occurrence: {
+                  startAt: entry.occurrenceAt,
+                  endAt: entry.occurrenceEndAt,
+                  version: entry.schedule.version,
+                },
+              })
+            }
+            onNewSchedule={(date) =>
+              edit({ kind: "schedule", original: null, initialDate: date })
+            }
+          />
+        </CardContent>
+      ) : null}
       {form ? (
         <CardContent hidden={!showForm}>
           <PlannerForm
             // 换一张表单就是换一份草稿：重新挂一个，上一张里写的不会带过来。
-            key={`${form.kind}:${original?.id ?? "new"}`}
+            key={`${form.kind}:${original?.id ?? "new"}:${form.initialDate ?? ""}`}
             form={form}
             pending={pending}
             onSave={(draft) => save(form, draft)}
@@ -380,7 +467,7 @@ export function PlannerCard({
           />
         </CardContent>
       ) : null}
-      {!showForm && planner === null && refreshing ? (
+      {!showForm && tab === "recent" && planner === null && refreshing ? (
         <CardContent>
           <LoadingState
             className="h-32 w-full"
@@ -388,7 +475,7 @@ export function PlannerCard({
           />
         </CardContent>
       ) : null}
-      {!showForm && planner ? (
+      {!showForm && tab === "recent" && planner ? (
         <CardContent className="flex flex-col gap-4">
           {shownEntries.length === 0 &&
           notifications.length === 0 &&
@@ -485,6 +572,17 @@ export function PlannerCard({
                 {shownEntries.map((entry, index) =>
                   "schedule" in entry ? (
                     <ScheduleRow
+                      leading={
+                        <PlannerPeople
+                          contacts={entry.schedule.participants ?? []}
+                        />
+                      }
+                      onOpenDetail={() =>
+                        setDetail({
+                          identity: sessionIdentity,
+                          id: entry.schedule.id,
+                        })
+                      }
                       locations={
                         planner.navigation?.find(
                           (binding) =>

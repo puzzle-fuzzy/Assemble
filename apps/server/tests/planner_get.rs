@@ -244,6 +244,7 @@ async fn seed_schedule(
         .bind(id).bind(account).bind(&content.title).bind(start).bind(content.end_at.map(Timestamp::as_millis))
         .bind(&content.notes).bind(spelling(&status)).bind(updated - 5_000).bind(updated).execute(pool).await.unwrap();
     Schedule {
+        participants: Vec::new(),
         id: id.into(),
         version: 11,
         status,

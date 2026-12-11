@@ -20,7 +20,11 @@ use tokio_util::sync::CancellationToken;
 
 use support::*;
 
-const TOOLS: [&str; 57] = [
+const TOOLS: [&str; 61] = [
+    "assemble_planner_contacts",
+    "assemble_planner_contact_create",
+    "assemble_schedule_participants",
+    "assemble_schedule_participants_set",
     "assemble_planner_query",
     "assemble_planner_unhandled",
     "assemble_life_capture_create",
@@ -304,6 +308,69 @@ async fn the_client_is_told_what_this_is_and_which_tools_exist() {
         hint("assemble_schedule_set_status"),
         (None, None, Some(true))
     );
+}
+
+#[tokio::test]
+async fn participant_tools_publish_scoped_schemas_and_safe_annotations() {
+    let fixture = fixture().await;
+    let client = connected(
+        fixture.server.origin.clone(),
+        Arc::new(MemorySecretStore::new()),
+    )
+    .await;
+    let listed = client.list_tools(None).await.unwrap().tools;
+    for (name, read_only, required) in [
+        ("assemble_planner_contacts", true, vec![]),
+        ("assemble_planner_contact_create", false, vec!["name"]),
+        ("assemble_schedule_participants", true, vec!["id"]),
+        (
+            "assemble_schedule_participants_set",
+            false,
+            vec!["contactIds", "id", "version"],
+        ),
+    ] {
+        let tool = listed.iter().find(|tool| tool.name == name).unwrap();
+        let annotations = tool.annotations.as_ref().unwrap();
+        assert_eq!(annotations.read_only_hint, Some(read_only));
+        assert_eq!(annotations.destructive_hint, Some(false));
+        let mut actual: Vec<&str> = tool
+            .input_schema
+            .get("required")
+            .and_then(serde_json::Value::as_array)
+            .map_or_default(|items| items.iter().map(|item| item.as_str().unwrap()).collect());
+        actual.sort_unstable();
+        assert_eq!(actual, required, "{name}");
+        assert!(
+            tool.input_schema
+                .get("properties")
+                .and_then(|properties| properties.get("accountId"))
+                .is_none()
+        );
+        if !read_only {
+            assert_eq!(tool.input_schema["additionalProperties"], false);
+        }
+    }
+    let query = listed
+        .iter()
+        .find(|tool| tool.name == "assemble_planner_query")
+        .unwrap();
+    assert!(query.input_schema["properties"].get("contactId").is_some());
+    assert!(
+        !query.input_schema["required"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("contactId"))
+    );
+    assert!(
+        client
+            .peer_info()
+            .unwrap()
+            .instructions
+            .as_deref()
+            .unwrap()
+            .contains("Ting 是独立参与人标签")
+    );
+    client.cancel().await.unwrap();
 }
 
 #[tokio::test]

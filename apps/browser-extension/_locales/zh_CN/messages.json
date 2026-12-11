@@ -1,6 +1,22 @@
 {
-  "extensionName": { "message": "Assemble 视频下载" },
+  "extensionName": { "message": "Assemble" },
   "extensionDescription": {
-    "message": "发现当前网页的视频与 M3U8，交给本机 Assemble 下载。"
-  }
+    "message": "把网页选中的文字保存到 Assemble 备忘录，也可以下载视频和 M3U8。"
+  },
+  "memoSave": { "message": "保存到备忘录" },
+  "memoDismiss": { "message": "关闭划词提示" },
+  "memoSaving": { "message": "正在保存" },
+  "memoSaved": { "message": "已保存到备忘录" },
+  "memoTooLong": { "message": "选中的文字太长，请缩小选区。" },
+  "memoUpgrade": { "message": "请更新 Assemble 桌面端后再试。" },
+  "memoInvalid": { "message": "请选择网页正文中的有效文字。" },
+  "memoDisconnected": {
+    "message": "未连接到 Assemble，请检查浏览器连接组件。"
+  },
+  "memoKeychainUnavailable": {
+    "message": "无法读取本机连接，请打开 Assemble 后重试。"
+  },
+  "memoUnauthorized": { "message": "请先在 Assemble 桌面端登录。" },
+  "memoCancelled": { "message": "账号已切换，请核对后重试。" },
+  "memoFailed": { "message": "未能保存备忘录，请重试。" }
 }

@@ -10,6 +10,7 @@
 | ---------------- | ------------------------------------------------------------- |
 | `from`、`until`  | 必填、带时区的 RFC 3339，精确到毫秒，半开区间 `[from, until)` |
 | `kind`           | `all`（默认）、`schedule`、`reminder`                         |
+| `contactId`      | 可选，筛选与该联系人关联的日程，需同时传 `kind=schedule`      |
 | `scheduleStatus` | 可选，`upcoming`、`done`、`cancelled`，筛当前系列状态         |
 | `reminderStatus` | 可选，`scheduled`、`fired`、`dismissed`、`cancelled`          |
 | `order`          | `asc`（默认）或 `desc`                                        |
@@ -51,11 +52,17 @@
 
 ## 接入与升级
 
-Rust 客户端方法为 `Client::planner_agenda`、`Client::unhandled_reminders`，校验参数后发具名 GET 请求；409、400 和 422 原样交给调用方，不自动拼页或覆盖冲突。Q3 已接入具名 MCP 查询工具；Mac 桌面的今天／本周／历史查询界面尚未实现，不能由 MCP 接线推导它已经可用。
+Rust 客户端方法为 `Client::planner_agenda`、`Client::unhandled_reminders`，校验参数后发具名 GET 请求；409、400 和 422 原样交给调用方，不自动拼页或覆盖冲突。
+
+### 桌面日历与一起的人
+
+日程页的「日历」按月切换，选择日期后打开当天的日程列表，也可以用选中的日期预填新日程。「全年」从十二个月定位日期，「联系人」按人浏览该年关联的日程。三个入口都沿用同一个日程标识打开详情。在详情里维护「一起的人」，姓名标签显示在独立的标题前，例如 `Ting` `观看《悲惨世界》`。
+
+`GET/POST /v1/planner/contacts` 读取和创建账户私有联系人。`GET /v1/schedules/{id}/participants` 返回联系人及日程版本，`PUT` 接受当前 `version` 和完整的 `contactIds` 列表。实际变更同时推进日程版本和账户修订号，并写入审计。遇到版本冲突时重新读回日程后再选择。旧客户端编辑日程时会保留已有联系人。迁移 `0027_schedule_participants.sql` 增加联系人和关联表。
 
 ### MCP 查询
 
-`assemble_planner_query` 接受与时间窗接口一致的 camelCase 参数 `from`、`until`、`kind`、`scheduleStatus`、`reminderStatus`、`order`、`pageSize`、`cursor`。`assemble_planner_unhandled` 接受固定 `through` 以及 `order`、`pageSize`、`cursor`。时间必须带偏移且精确到整毫秒；工具拒绝亚毫秒或闰秒被静默归一化。完整工具清单见 [MCP 说明](../../apps/mcp/README.md)。
+`assemble_planner_query` 接受与时间窗接口一致的 camelCase 参数 `from`、`until`、`kind`、`contactId`、`scheduleStatus`、`reminderStatus`、`order`、`pageSize`、`cursor`。按联系人筛选时，工具会将省略的 `kind` 或 `all` 归一化为 `schedule`。`assemble_planner_unhandled` 接受固定 `through` 以及 `order`、`pageSize`、`cursor`。时间必须带偏移且精确到整毫秒；工具拒绝亚毫秒或闰秒被静默归一化。联系人和参与人使用 `assemble_planner_contacts`、`assemble_planner_contact_create`、`assemble_schedule_participants`、`assemble_schedule_participants_set`。完整工具清单见 [MCP 说明](../../apps/mcp/README.md)。
 
 工具返回真实 DTO 的 JSON，保留规范化 `query`、`readAt`、字符串 `revision`、`entries` 和可选 `nextCursor`，不自动拼页。继续使用同一筛选、边界、顺序和页大小，原样传回游标；未耗尽游标不能声称查询完整或没有冲突。收到 `QUERY_STALE` 要丢弃已拼接页并重新查询，`INVALID_CURSOR` 从首页重查，`QUERY_TOO_COMPLEX` 缩短窗口或增加筛选。未处理查询翻页时固定 `through`，不在每一页重新取现在时间。
 

@@ -24,6 +24,7 @@
 pub mod agenda;
 pub mod browser;
 pub mod config;
+pub mod contacts;
 mod diagnostics;
 pub mod downloads;
 pub mod drive;

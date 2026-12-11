@@ -19,6 +19,7 @@ pub mod inbox;
 pub mod receive;
 pub mod resume;
 pub mod send_menu;
+pub mod static_menu;
 
 pub use inbox::{Inbox, ReceiveFailure, Received, accept, resolve, sweep_staging};
 pub use receive::{

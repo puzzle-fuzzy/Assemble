@@ -10,12 +10,12 @@ const child = Bun.spawn(["bunx", "vite", "build"], {
   stderr: "inherit",
 });
 if ((await child.exited) !== 0) process.exit(1);
-for (const entry of ["background", "detector"]) {
+for (const entry of ["background", "detector", "clipper"]) {
   const result = await Bun.build({
     entrypoints: [join(root, `src/${entry}.ts`)],
     outdir: join(root, "dist"),
     target: "browser",
-    format: entry === "detector" ? "iife" : "esm",
+    format: entry === "background" ? "esm" : "iife",
     minify: true,
   });
   if (!result.success) throw new Error(`extension ${entry} build failed`);

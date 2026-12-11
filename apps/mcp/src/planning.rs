@@ -545,6 +545,7 @@ mod tests {
             created_by: "ZCode 的助手".into(),
             created_at: at(start),
             updated_at: at(start),
+            participants: Vec::new(),
             content: ScheduleContent {
                 repeat,
                 ..content(title, start, hours)

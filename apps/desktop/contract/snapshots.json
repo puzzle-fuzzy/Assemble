@@ -374,6 +374,7 @@
           "repeatUntil": null,
           "remindBefore": null,
           "notes": "三楼小会议室",
+          "participants": [{ "id": "contact-1", "name": "小林" }],
           "occurrences": [
             "2026-11-25T01:00:00.000Z",
             "2026-11-26T01:00:00.000Z",

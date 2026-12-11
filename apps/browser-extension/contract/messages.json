@@ -10,6 +10,18 @@
         "pageUrl": "https://example.test/watch",
         "title": "示例 <video>"
       }
+    },
+    {
+      "type": "saveMemo",
+      "input": {
+        "requestId": "memo-1",
+        "title": "选中文本",
+        "body": " 第一段\r\n<em>保持纯文本</em> "
+      }
+    },
+    {
+      "type": "saveMemo",
+      "input": { "requestId": "memo-2", "body": "没有指定标题" }
     }
   ],
   "replies": [

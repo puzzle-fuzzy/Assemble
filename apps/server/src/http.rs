@@ -205,6 +205,7 @@ pub fn router(state: Shared) -> Router {
         .merge(drive_file_routes())
         // 日程规划：日程、提醒与通知。改动带着版本号，新建可以带幂等键。
         .route("/v1/planner", get(crate::planner::planner))
+        .merge(crate::planner::contacts::routes())
         .merge(planner_resource_routes())
         .route("/v1/schedules", post(crate::planner::schedules::create))
         .route(

@@ -57,6 +57,8 @@ pub struct Query {
     pub until: String,
     #[serde(default)]
     pub kind: Kind,
+    /// 本人联系人标签 id；有此筛选时省略 kind 或 all 均查询日程，不接受 reminder。
+    pub contact_id: Option<String>,
     pub schedule_status: Option<ScheduleFilter>,
     pub reminder_status: Option<ReminderFilter>,
     #[serde(default)]
@@ -92,10 +94,17 @@ impl Query {
     fn protocol(&self) -> Result<agenda::Query, Failure> {
         let mut value = agenda::Query::new(time(&self.from)?, time(&self.until)?);
         value.kind = match self.kind {
+            Kind::All if self.contact_id.is_some() => agenda::Kind::Schedule,
             Kind::All => agenda::Kind::All,
             Kind::Schedule => agenda::Kind::Schedule,
             Kind::Reminder => agenda::Kind::Reminder,
         };
+        if self.contact_id.is_some() && matches!(self.kind, Kind::Reminder) {
+            return Err(Failure::Rejected(
+                "contactId 只能筛选日程参与人，不能与 kind=reminder 一起查询。".into(),
+            ));
+        }
+        value.contact_id.clone_from(&self.contact_id);
         value.schedule_status = self.schedule_status.map(|status| match status {
             ScheduleFilter::Upcoming => ScheduleStatus::Upcoming,
             ScheduleFilter::Done => ScheduleStatus::Done,
@@ -240,5 +249,31 @@ mod tests {
                 Failure::Rejected(_)
             ));
         }
+    }
+
+    #[test]
+    fn contact_filters_select_schedules_without_changing_legacy_unfiltered_queries() {
+        let base = serde_json::json!({
+            "from":"2026-12-01T00:00:00+08:00",
+            "until":"2027-01-01T00:00:00+08:00"
+        });
+        let parse = |value| serde_json::from_value::<Query>(value).unwrap().protocol();
+        assert_eq!(parse(base.clone()).unwrap().kind, agenda::Kind::All);
+        let mut filtered = base;
+        filtered["contactId"] = serde_json::json!("contact-example");
+        for kind in [None, Some("all"), Some("schedule")] {
+            let mut input = filtered.clone();
+            if let Some(kind) = kind {
+                input["kind"] = serde_json::json!(kind);
+            }
+            let query = parse(input).unwrap();
+            assert_eq!(query.kind, agenda::Kind::Schedule);
+            assert_eq!(query.contact_id.as_deref(), Some("contact-example"));
+        }
+        filtered["kind"] = serde_json::json!("reminder");
+        assert!(parse(filtered.clone()).is_err());
+        filtered["kind"] = serde_json::json!("schedule");
+        filtered["contactId"] = serde_json::json!("");
+        assert!(parse(filtered).is_err());
     }
 }

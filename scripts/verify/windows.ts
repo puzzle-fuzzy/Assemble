@@ -29,4 +29,27 @@ const child = Bun.spawn(command, {
   stdout: "inherit",
   stderr: "inherit",
 });
-process.exit(await child.exited);
+const result = await child.exited;
+if (result !== 0) process.exit(result);
+// 本机静态服务的规则与文件系统适配也检查 Windows；仅检查库，避免引入 HTTP 测试的 TLS 依赖。
+const localSites = Bun.spawn(
+  [
+    "cargo",
+    "clippy",
+    "-p",
+    "assemble-local-sites",
+    "--lib",
+    "--target",
+    "x86_64-pc-windows-msvc",
+    "--",
+    "-D",
+    "warnings",
+  ],
+  {
+    cwd: fileURLToPath(new URL("../..", import.meta.url)),
+    stdin: "ignore",
+    stdout: "inherit",
+    stderr: "inherit",
+  },
+);
+process.exit(await localSites.exited);

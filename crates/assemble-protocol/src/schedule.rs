@@ -196,6 +196,8 @@ pub struct Schedule {
     pub created_by: String,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub participants: Vec<crate::contacts::Contact>,
     #[serde(flatten)]
     pub content: ScheduleContent,
 }

@@ -36,7 +36,7 @@ export interface NativeReply {
   errorCode: string | null;
 }
 export type PopupRequest =
-  | { type: "scan" | "list" | "status" }
+  | { type: "scan" | "list" | "status" | "enableMemoClipper" }
   | { type: "capture"; enabled: boolean }
   | { type: "download"; id: string };
 export type PopupReply =

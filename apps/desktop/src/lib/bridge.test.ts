@@ -6,6 +6,7 @@ import type { BridgeError as BridgeErrorType } from "@/lib/bridge";
 import { isMemo, isMemoList } from "@/lib/memos";
 import type { Snapshot } from "@/lib/types";
 import mediaSamples from "../../../../packages/media/contract/snapshots.json";
+import localSitesSamples from "../../contract/local-sites.json";
 import memoSamples from "../../contract/memos.json";
 
 type InvokeCall = { command: string; args: Record<string, unknown> };
@@ -77,6 +78,7 @@ const {
   SNAPSHOT_EVENT,
   BridgeError,
   bridge,
+  localSitesBridge,
   mediaBridge,
   memoBridge,
   remoteBridge,
@@ -87,6 +89,134 @@ const {
 const { messageFor } = await import("@/lib/messages");
 
 describe("桥接", () => {
+  test("日历和联系人使用具名命令，并核对日程响应", async () => {
+    calls.length = 0;
+    rejectWith = null;
+    const contact = { id: "contact-1", name: "小林" };
+    const query = {
+      from: "2026-01-01T00:00:00+08:00",
+      until: "2027-01-01T00:00:00+08:00",
+      kind: "schedule",
+      contactId: contact.id,
+    } as const;
+    const schedule = {
+      id: "schedule-1",
+      version: 2,
+      status: "upcoming" as const,
+      title: "看电影",
+      repeat: "none" as const,
+      participants: [contact],
+    };
+    const startAt = "2026-12-11T11:30:00.000Z";
+    const page = {
+      revision: "2",
+      entries: [{ kind: "schedule" as const, occurrenceAt: startAt, schedule }],
+    };
+    const detail = {
+      ...schedule,
+      createdBy: "示例账号",
+      location: null,
+      startAt,
+      endAt: null,
+      repeatUntil: null,
+      notes: null,
+      remindBefore: null,
+      occurrences: [],
+    };
+    const participants = { version: 2, contacts: [contact] };
+
+    respondWith = page;
+    expect(await bridge.plannerAgenda(query)).toEqual(page);
+    respondWith = [contact];
+    expect(await bridge.plannerContacts()).toEqual([contact]);
+    respondWith = contact;
+    expect(await bridge.plannerContactCreate(contact.name)).toEqual(contact);
+    respondWith = detail;
+    expect(await bridge.scheduleGet(schedule.id)).toEqual(detail);
+    respondWith = participants;
+    expect(await bridge.scheduleParticipants(schedule.id)).toEqual(
+      participants,
+    );
+    expect(
+      await bridge.setScheduleParticipants(schedule.id, 1, [contact.id]),
+    ).toEqual(participants);
+    expect(calls).toEqual([
+      { command: "planner_agenda", args: { query } },
+      { command: "planner_contacts", args: {} },
+      { command: "planner_contact_create", args: { name: contact.name } },
+      { command: "schedule_get", args: { id: schedule.id } },
+      { command: "schedule_participants", args: { id: schedule.id } },
+      {
+        command: "set_schedule_participants",
+        args: { id: schedule.id, version: 1, contactIds: [contact.id] },
+      },
+    ]);
+    respondWith = { ...page, revision: 2 };
+    await expect(bridge.plannerAgenda(query)).rejects.toMatchObject({
+      code: "INVALID_RESPONSE",
+    });
+    respondWith = { ...detail, participants: [contact.name] };
+    await expect(bridge.scheduleGet(schedule.id)).rejects.toMatchObject({
+      code: "INVALID_RESPONSE",
+    });
+    respondWith = STATE;
+  });
+
+  test("本机静态服务使用具名命令，只传服务标识，拒绝路径和外部地址响应", async () => {
+    calls.length = 0;
+    rejectWith = null;
+    const site = localSitesSamples.sites[0];
+    respondWith = localSitesSamples.sites;
+    expect(await localSitesBridge.list()).toEqual(localSitesSamples.sites);
+    respondWith = site;
+    expect(await localSitesBridge.chooseAndStart()).toEqual(site);
+    respondWith = null;
+    expect(await localSitesBridge.chooseAndStart()).toBeNull();
+    await localSitesBridge.stop("site-parent");
+    await localSitesBridge.open("site-parent");
+    await localSitesBridge.copy("site-parent");
+    expect(calls).toEqual([
+      { command: "local_sites_list", args: {} },
+      { command: "local_sites_choose", args: {} },
+      { command: "local_sites_choose", args: {} },
+      { command: "local_sites_stop", args: { id: "site-parent" } },
+      { command: "local_sites_open", args: { id: "site-parent" } },
+      { command: "local_sites_copy", args: { id: "site-parent" } },
+    ]);
+    respondWith = [{ ...site, root: "/private/data" }];
+    await expect(localSitesBridge.list()).rejects.toMatchObject({
+      code: "INVALID_STATE",
+    });
+    respondWith = [{ ...site, urls: ["https://example.com/"] }];
+    await expect(localSitesBridge.list()).rejects.toMatchObject({
+      code: "INVALID_STATE",
+    });
+    respondWith = STATE;
+  });
+
+  test("静态服务定位修订不消费冷启动请求，重新挂载仍可定位", async () => {
+    let focused = 0;
+    respondWith = "1";
+    const stop = await localSitesBridge.subscribeFocus?.(() => {
+      focused += 1;
+    });
+    expect(focused).toBe(1);
+    expect(listeners.has("assemble://local-sites-focus")).toBe(true);
+    stop?.();
+    expect(listeners.has("assemble://local-sites-focus")).toBe(false);
+    const next = await localSitesBridge.subscribeFocus?.(() => {
+      focused += 1;
+    });
+    expect(focused).toBe(2);
+    next?.();
+    respondWith = "invalid";
+    await expect(
+      localSitesBridge.subscribeFocus?.(() => {}),
+    ).rejects.toMatchObject({ code: "INVALID_STATE" });
+    expect(listeners.has("assemble://local-sites-focus")).toBe(false);
+    respondWith = STATE;
+  });
+
   test("窗口置顶只走具名命令且核验原生返回值", async () => {
     calls.length = 0;
     rejectWith = null;

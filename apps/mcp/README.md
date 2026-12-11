@@ -1,6 +1,6 @@
 # Assemble MCP
 
-`assemble-mcp` 把当前账户的业务能力接到 Codex、ZCode 等 MCP 客户端。它使用标准输入输出提供 57 个具名工具，没有通用 HTTP、SQL、文件路径或剪贴板工具。规则与接口沿用 `assemble-protocol` 和 `assemble-client`。
+`assemble-mcp` 把当前账户的业务能力接到 Codex、ZCode 等 MCP 客户端。它使用标准输入输出提供 61 个具名工具，没有通用 HTTP、SQL、文件路径或剪贴板工具。规则与接口沿用 `assemble-protocol` 和 `assemble-client`。
 
 ## 接入
 
@@ -10,26 +10,38 @@
 
 ## 工具清单
 
-### 日程、提醒与通知（14 个）
+### 日程、参与人、提醒与通知（18 个）
 
-| 工具                           | 用途                                                   |
-| ------------------------------ | ------------------------------------------------------ |
-| `assemble_planner`             | 近期工作名单、当前时间和未读通知；不是完整历史         |
-| `assemble_planner_query`       | 指定时间窗的完整分页查询，含日程发生项、提醒和状态筛选 |
-| `assemble_planner_unhandled`   | 固定截止时刻及以前所有未处理提醒的分页查询             |
-| `assemble_schedule_get`        | 按标识读取完整当前日程和版本                           |
-| `assemble_schedule_create`     | 新建日程；可显式传稳定 `requestId`                     |
-| `assemble_schedule_update`     | 携带版本修改日程的指定字段                             |
-| `assemble_schedule_set_status` | 将整个系列标成 `upcoming`、`done` 或 `cancelled`       |
-| `assemble_schedule_delete`     | 按用户要求携带版本删除日程及关联通知                   |
-| `assemble_reminder_get`        | 按标识读取完整当前提醒和版本                           |
-| `assemble_reminder_create`     | 新建一次性提醒；可显式传稳定 `requestId`               |
-| `assemble_reminder_update`     | 携带版本修改尚未到点的提醒                             |
-| `assemble_reminder_set_status` | 将提醒标成 `dismissed` 或 `cancelled`                  |
-| `assemble_reminder_delete`     | 按用户要求携带版本删除提醒及关联通知                   |
-| `assemble_notifications_read`  | 将指定通知或全部通知标成已读                           |
+| 工具                                 | 用途                                                   |
+| ------------------------------------ | ------------------------------------------------------ |
+| `assemble_planner`                   | 近期工作名单、当前时间和未读通知；不是完整历史         |
+| `assemble_planner_query`             | 指定时间窗的完整分页查询，含日程发生项、提醒和状态筛选 |
+| `assemble_planner_unhandled`         | 固定截止时刻及以前所有未处理提醒的分页查询             |
+| `assemble_planner_contacts`          | 读取本人全部联系人标签及 id                            |
+| `assemble_planner_contact_create`    | 按明确要求添加本人联系人姓名标签                       |
+| `assemble_schedule_participants`     | 按日程 id 读取完整当前参与人及最新版本                 |
+| `assemble_schedule_participants_set` | 携带版本设置完整参与人 id 列表，空数组明确清空         |
+| `assemble_schedule_get`              | 按标识读取完整当前日程和版本                           |
+| `assemble_schedule_create`           | 新建日程；可显式传稳定 `requestId`                     |
+| `assemble_schedule_update`           | 携带版本修改日程的指定字段                             |
+| `assemble_schedule_set_status`       | 将整个系列标成 `upcoming`、`done` 或 `cancelled`       |
+| `assemble_schedule_delete`           | 按用户要求携带版本删除日程及关联通知                   |
+| `assemble_reminder_get`              | 按标识读取完整当前提醒和版本                           |
+| `assemble_reminder_create`           | 新建一次性提醒；可显式传稳定 `requestId`               |
+| `assemble_reminder_update`           | 携带版本修改尚未到点的提醒                             |
+| `assemble_reminder_set_status`       | 将提醒标成 `dismissed` 或 `cancelled`                  |
+| `assemble_reminder_delete`           | 按用户要求携带版本删除提醒及关联通知                   |
+| `assemble_notifications_read`        | 将指定通知或全部通知标成已读                           |
 
 通知已读、日程过点和查询到过去场次都不能证明事情已经完成。重复日程的状态属于整个系列，不支持只完成其中一场。更新冲突时返回完整当前资源供重新判断，不自动覆盖。
+
+### 联系人与参与人
+
+联系人是当前账户私有的姓名标签，不是其他账户、设备或通讯录授权。Ting 是独立参与人标签，日程标题只写活动，例如“晚餐”；不要把人名拼进标题充当参与人关系。这些工具不发邀请、不授予别人日程权限，也不给联系人发送通知。
+
+按明确要求添加参与人时，先调用 `assemble_planner_contacts`（arguments 为 `{}`）读取已有 `{id,name}`，缺少标签时再用 `assemble_planner_contact_create`，例如 `{"name":"Ting"}`。随后用 `assemble_schedule_get` 核对目标活动，再调用 `assemble_schedule_participants`，例如 `{"id":"schedule-example"}`；结果是 `{version,contacts}`，不受近期名单裁剪。
+
+将用户要求的完整目标集合交给 `assemble_schedule_participants_set`，例如 `{"id":"schedule-example","version":3,"contactIds":["contact-example"]}`。空数组表示明确清空全部参与人；它不是增量追加接口。冲突时重读参与人和最新版本再判断，不自动重试覆盖。修改活动标题或备注沿用 `assemble_schedule_update`，参与人关联独立保存，不由旧客户端的整份内容替换清空。
 
 ### 私人文字、整理作业与最小任务（20 个）
 
@@ -133,9 +145,11 @@
 
 将其交给 `assemble_planner_query`；时间窗是 `[from, until)`，最长 366 天。时间必须带偏移并可精确表示为整毫秒，不静默截断更细精度或归一化闰秒。状态筛选为可选 `scheduleStatus`／`reminderStatus`，选择单一种类时不能筛另一种类。调用 `assemble_planner_unhandled` 则提供固定 `through`，例如 `{"through":"2026-12-01T18:00:00+08:00","pageSize":100}`，涵盖截止时刻及以前尚为 `scheduled`／`fired` 的提醒。
 
+按参与人筛选时传入 `contactId`，使用联系人列表中的真实 id，不按标题或姓名子串匹配。此时省略 `kind` 或传 `all` 均查询 `schedule`；显式 `reminder` 会拒绝。续页保持同一 `contactId` 和其他条件，参与人变动导致 `QUERY_STALE` 时整批重查；未传 `contactId` 的旧查询语义不变。
+
 两种查询都返回真实 `query`、`readAt`、十进制字符串 `revision`、`entries` 和可选 `nextCursor`。续页原样传入游标，保持其他参数不变；必须耗尽游标才能称完整或据此判断没有安排。`revision` 不转为 JavaScript 浮点数。`QUERY_STALE` 丢弃已拼接的旧页后重查；`INVALID_CURSOR` 从首页重查；`QUERY_TOO_COMPLEX` 缩短窗口或增加筛选，不能将失败说成无冲突。完整字段与场次语义见 [查询手册](../../docs/runbooks/planner-query.md)。
 
-此处记录的是 MCP 查询接线。Mac 桌面的今天／本周／历史等 Q3 查询界面尚未实现，不能由工具测试推导其已经可用。
+此处记录的是 MCP 查询接线。桌面与 iOS 的查询界面分别按各自的接线和验收记录确认，不能由工具测试推导其已经可用。
 
 ## A1：稳定请求标识与旧键
 
@@ -166,5 +180,7 @@ stdout 只承载 MCP 协议，诊断仅写 stderr。即使设置 `RUST_LOG=debug
 2026-12-01 `6a0b572` 基线的本机验证记录：`cargo test -p assemble-mcp` 的 73 项测试、`cargo test -p assemble-server --test planner` 的 18 项测试通过。新增真实 MCP 测试使用一次性本地服务、合成账户和内存凭据，实际覆盖 19 个 life 工具、Q3 分页及失效、A1 重放、冻结后新增资料留待下一批、submit 不执行业务、明确采纳／忽略和敏感哨兵不进诊断。真实子进程另验证 debug／trace 与畸形初始化；独立 skill 合成前向评估的结果通过当前协议反序列化和校验。
 
 本次按日补记另以真实 MCP 协议核对两日独立回顾、同键重放及冲突、所选真实版本、来源变化失效，以及自动水位、原件和运行中批次保持不变；敏感哨兵同样只出现在正常协议结果中。客户端 `life::tests` 的 5 项测试通过，包括新具名路径的实际请求体和无效输入不发请求。当前完整候选的整仓验证与发布结果另记，不沿用基线测试数量代替。
+
+联系人与参与人的本轮定向验证分别通过 MCP 库测试 41 项、真实协议联系人测试 2 项、安全日志测试 3 项和 stdio 测试 7 项，共 53 项；`cargo clippy --locked -p assemble-mcp --all-targets -- -D warnings` 通过。实际核对 61 个具名工具及 schema、姓名标签与活动标题分离、同名归一化复用、重复参与人去重、旧版本拒绝、旧内容编辑保留关联、跨账户拒绝，以及按参与人关联筛选的分页和修订失效；联系人姓名哨兵只在正常工具结果中返回，不进入诊断。测试仅使用一次性服务、合成账户与内存凭据，没有操作真实日程。
 
 验收回执只保存命令、范围、测试数量、结果和固定分类，不复制输入或输出原文。上述证据不等同于正式部署、客户端安装、真实每日自动化运行或 iOS 正式发布；整仓验证和发布结果由对应报告另记。

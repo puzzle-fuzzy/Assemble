@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use assemble_device::send_menu;
+use assemble_device::static_menu;
 use tauri::{AppHandle, Manager, Runtime};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
@@ -36,9 +37,21 @@ where
 pub fn forwarded<R: Runtime>(
     app: &AppHandle<R>,
     requests: &UnboundedSender<FileBatch>,
+    site_requests: &UnboundedSender<PathBuf>,
     arguments: &[String],
     cwd: &str,
 ) {
+    if arguments
+        .iter()
+        .any(|argument| argument == static_menu::SERVE_FOLDER_FLAG)
+    {
+        if let Some(folder) = static_menu::folder_to_serve(arguments, Path::new(cwd)) {
+            let _ = site_requests.send(folder);
+        } else {
+            state::show_main(app);
+        }
+        return;
+    }
     match send_menu::files_to_send(arguments, Path::new(cwd)) {
         Some(files) => {
             if !files.is_empty() {

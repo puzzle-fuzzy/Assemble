@@ -93,6 +93,8 @@ pub struct Query {
     pub schedule_status: Option<ScheduleStatus>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reminder_status: Option<ReminderStatus>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contact_id: Option<String>,
     #[serde(default)]
     pub order: Order,
     #[serde(default = "default_page_size")]
@@ -109,6 +111,7 @@ impl Query {
             kind: Kind::All,
             schedule_status: None,
             reminder_status: None,
+            contact_id: None,
             order: Order::Asc,
             page_size: DEFAULT_PAGE_SIZE,
             cursor: None,
@@ -120,6 +123,9 @@ impl Query {
         validate_page(self.page_size, self.cursor.as_deref())?;
         if (self.kind == Kind::Schedule && self.reminder_status.is_some())
             || (self.kind == Kind::Reminder && self.schedule_status.is_some())
+            || self.contact_id.as_deref().is_some_and(|id| {
+                self.kind != Kind::Schedule || !crate::contacts::valid_contact_id(id)
+            })
         {
             return Err(QueryProblem::InvalidFilter);
         }
@@ -253,6 +259,8 @@ pub struct ScheduleSummary {
     pub version: i64,
     pub status: ScheduleStatus,
     pub title: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub participants: Vec<crate::contacts::Contact>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub location: Option<Location>,
     pub repeat: Repeat,
@@ -265,6 +273,7 @@ impl From<&Schedule> for ScheduleSummary {
             version: schedule.version,
             status: schedule.status,
             title: schedule.content.title.clone(),
+            participants: schedule.participants.clone(),
             location: schedule.content.location.clone(),
             repeat: schedule.content.repeat,
         }
@@ -382,6 +391,36 @@ mod tests {
 
     fn query() -> Query {
         Query::new(at("2026-01-01T00:00:00Z"), at("2026-01-02T00:00:00Z"))
+    }
+
+    #[test]
+    fn contact_filters_are_schedule_only_and_preserved_in_cursor_bindings() {
+        let mut filtered = query();
+        assert!(
+            serde_json::to_value(&filtered)
+                .unwrap()
+                .get("contactId")
+                .is_none()
+        );
+        filtered.contact_id = Some("contact-one".into());
+        assert_eq!(filtered.validate(), Err(QueryProblem::InvalidFilter));
+        filtered.kind = Kind::Schedule;
+        assert!(filtered.valid());
+        assert_eq!(
+            serde_json::to_value(&filtered).unwrap()["contactId"],
+            "contact-one"
+        );
+        filtered.cursor = Some("opaque-cursor".into());
+        let normalized = filtered.normalized();
+        assert!(normalized.cursor.is_none());
+        assert_eq!(normalized.contact_id.as_deref(), Some("contact-one"));
+        filtered.contact_id = Some("contact-two".into());
+        assert_ne!(normalized, filtered.normalized());
+        filtered.kind = Kind::Reminder;
+        assert_eq!(filtered.validate(), Err(QueryProblem::InvalidFilter));
+        filtered.kind = Kind::Schedule;
+        filtered.contact_id = Some(String::new());
+        assert_eq!(filtered.validate(), Err(QueryProblem::InvalidFilter));
     }
 
     #[test]
@@ -551,6 +590,7 @@ mod tests {
     #[test]
     fn page_entries_are_summaries_and_occurrence_keys_do_not_collapse_a_series() {
         let source = Schedule {
+            participants: Vec::new(),
             id: "series".into(),
             version: 9,
             status: ScheduleStatus::Done,

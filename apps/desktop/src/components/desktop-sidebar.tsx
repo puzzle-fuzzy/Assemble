@@ -27,6 +27,7 @@ import {
   Cloud,
   Download,
   Film,
+  Globe,
   InfoIcon,
   LogOutIcon,
   MenuIcon,
@@ -39,6 +40,7 @@ import {
 import { useRef } from "react";
 import { downloadText } from "@/lib/download-i18n";
 import { uiText, useDesktopTranslation } from "@/lib/i18n";
+import { localSitesText } from "@/lib/local-sites-i18n";
 import { memoText } from "@/lib/memo-i18n";
 import { remoteText } from "@/lib/remote-i18n";
 import { sharedTextText } from "@/lib/shared-text-i18n";
@@ -49,6 +51,7 @@ export function desktopModules() {
     { id: "transfers", label: uiText("fileTransfers"), icon: ArrowLeftRight },
     { id: "drive", label: uiText("cloudDrive"), icon: Cloud },
     { id: "downloads", label: downloadText("title"), icon: Download },
+    { id: "localSites", label: localSitesText("title"), icon: Globe },
     { id: "media", label: uiText("moviesAndTV"), icon: Film },
     { id: "memos", label: memoText("title"), icon: NotebookPen },
     { id: "sharedText", label: sharedTextText("title"), icon: TextCursorInput },

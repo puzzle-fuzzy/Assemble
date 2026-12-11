@@ -7,9 +7,13 @@ import type {
   DeviceView,
   DriveView,
   LaunchState,
+  PlannerAgendaPage,
+  PlannerAgendaQuery,
+  PlannerContact,
   PlannerView,
   ReminderContent,
   ScheduleContent,
+  ScheduleParticipants,
   ServiceView,
   Snapshot,
   TransferView,
@@ -558,6 +562,52 @@ export class FakeBridge implements Bridge {
 
   plannerRefresh() {
     return this.answer("plannerRefresh", this.current);
+  }
+
+  plannerAgenda(query: PlannerAgendaQuery) {
+    return this.answer<PlannerAgendaPage>(
+      `plannerAgenda:${query.contactId ?? "all"}`,
+      { revision: this.current.planner?.revision ?? "0", entries: [] },
+    );
+  }
+
+  plannerContacts() {
+    return this.answer<PlannerContact[]>("plannerContacts", []);
+  }
+
+  plannerContactCreate(name: string) {
+    return this.answer(`plannerContactCreate:${name}`, { id: name, name });
+  }
+
+  scheduleGet(id: string) {
+    const schedule = this.current.planner?.schedules.find(
+      (item) => item.id === id,
+    );
+    if (!schedule) return Promise.reject(new Error("test schedule not found"));
+    return this.answer(`scheduleGet:${id}`, schedule);
+  }
+
+  scheduleParticipants(id: string) {
+    const schedule = this.current.planner?.schedules.find(
+      (item) => item.id === id,
+    );
+    return this.answer<ScheduleParticipants>(`scheduleParticipants:${id}`, {
+      contacts: schedule?.participants ?? [],
+      version: schedule?.version ?? 1,
+    });
+  }
+
+  setScheduleParticipants(id: string, version: number, contactIds: string[]) {
+    return this.answer<ScheduleParticipants>(
+      `setScheduleParticipants:${id}:${version}:${contactIds.join(",")}`,
+      {
+        version: version + 1,
+        contacts: contactIds.map((contactId) => ({
+          id: contactId,
+          name: contactId,
+        })),
+      },
+    );
   }
 
   scheduleCreate(content: ScheduleContent) {

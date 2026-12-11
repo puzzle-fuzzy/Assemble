@@ -187,6 +187,7 @@
   },
   "notice": {
     "fixed": {
+      "localSitesStartFailed": "Unable to serve this folder. Check that it still exists and can be read.",
       "sessionExpired": "Your sign-in has expired. Sign in again.",
       "deviceSessionExpired": "This device's sign-in has expired. Sign in again.",
       "signOutPending": "Unable to sign out: the server has not revoked this device's sign-in. Connect to the network and try again.",

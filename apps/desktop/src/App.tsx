@@ -60,9 +60,11 @@ import { DrivePreviewAction } from "@/DrivePreview";
 import { DriveRenameAction } from "@/DriveRenameDialog";
 import { DriveWorkspace } from "@/DriveWorkspace";
 import { useSnapshot } from "@/hooks/use-snapshot";
+import { LocalSitesPage } from "@/LocalSitesPage";
 import {
   type Bridge,
   bridge,
+  localSitesBridge,
   type MediaBridge,
   mediaBridge,
   memoBridge,
@@ -77,6 +79,8 @@ import {
   uiText,
   useDesktopTranslation,
 } from "@/lib/i18n";
+import type { LocalSitesBridge } from "@/lib/local-sites";
+import { localSitesText } from "@/lib/local-sites-i18n";
 import { memoText } from "@/lib/memo-i18n";
 import type { MemoBridge } from "@/lib/memos";
 import { messageFor } from "@/lib/messages";
@@ -127,6 +131,7 @@ export interface AppProps {
   memoBridge?: MemoBridge;
   remoteBridge?: RemoteBridge;
   sharedTextBridge?: SharedTextBridge;
+  localSitesBridge?: LocalSitesBridge;
 }
 
 const LOGIN_TIMEOUT_MESSAGE = "等待浏览器登录超时，请重试。";
@@ -138,6 +143,7 @@ export function App({
   memoBridge: memoSource = memoBridge,
   remoteBridge: remoteSource = remoteBridge,
   sharedTextBridge: sharedTextOverride,
+  localSitesBridge: localSitesSource = localSitesBridge,
 }: AppProps) {
   useDesktopTranslation();
   const { resolvedTheme } = useDisplayPreferences();
@@ -146,6 +152,23 @@ export function App({
   const accountAction = useRef(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [section, setSection] = useState<Section>("transfers");
+  useEffect(() => {
+    let active = true;
+    let stop: (() => void) | undefined;
+    void localSitesSource
+      .subscribeFocus?.(() => {
+        if (active) setSection("localSites");
+      })
+      .then((unlisten) => {
+        if (active) stop = unlisten;
+        else unlisten();
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      stop?.();
+    };
+  }, [localSitesSource]);
   const [mediaLocation, setMediaLocation] = useState<MediaPageLocation | null>(
     null,
   );
@@ -421,6 +444,7 @@ export function App({
                 </Alert>
               ) : null}
               {phase !== "signedIn" &&
+              section !== "localSites" &&
               section !== "media" &&
               section !== "settings" &&
               section !== "downloads" &&
@@ -451,6 +475,14 @@ export function App({
                 </Empty>
               ) : null}
               {/* 只隐藏非当前页面，同一账户的草稿与进行中的操作继续保留。 */}
+              {section === "localSites" && (
+                <section
+                  id="view-localSites"
+                  aria-label={localSitesText("title")}
+                >
+                  <LocalSitesPage source={localSitesSource} />
+                </section>
+              )}
               <section
                 id="view-downloads"
                 aria-label={

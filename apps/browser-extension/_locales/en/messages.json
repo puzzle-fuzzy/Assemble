@@ -1,6 +1,30 @@
 {
-  "extensionName": { "message": "Assemble Video Downloader" },
+  "extensionName": { "message": "Assemble" },
   "extensionDescription": {
-    "message": "Find videos and M3U8 on the current page and download them with Assemble on this computer."
-  }
+    "message": "Save selected web text to Assemble Memos and download videos and M3U8."
+  },
+  "memoSave": { "message": "Save to Memos" },
+  "memoDismiss": { "message": "Dismiss selection tool" },
+  "memoSaving": { "message": "Saving" },
+  "memoSaved": { "message": "Saved to Memos" },
+  "memoTooLong": { "message": "The selection is too long. Select less text." },
+  "memoUpgrade": {
+    "message": "Update the Assemble desktop app and try again."
+  },
+  "memoInvalid": {
+    "message": "Select text in the page content and try again."
+  },
+  "memoDisconnected": {
+    "message": "Assemble is disconnected. Check the browser connection component."
+  },
+  "memoKeychainUnavailable": {
+    "message": "The local connection is unavailable. Open Assemble and try again."
+  },
+  "memoUnauthorized": {
+    "message": "Sign in to the Assemble desktop app first."
+  },
+  "memoCancelled": {
+    "message": "The account changed. Check your account and try again."
+  },
+  "memoFailed": { "message": "Could not save the memo. Try again." }
 }

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act } from "react";
 import { App } from "@/App";
 import { BridgeError } from "@/lib/bridge";
+import type { LocalSitesBridge } from "@/lib/local-sites";
 import {
   button,
   card,
@@ -26,11 +27,41 @@ import {
   openAccountMenu,
   renderApp,
 } from "@/test-support/render-app";
+import localSitesSamples from "../contract/local-sites.json";
 
 beforeEach(() => document.body.replaceChildren());
 afterEach(cleanup);
 
 describe("主窗口导航", () => {
+  test("未登录可管理本机静态服务，文件夹右键请求定位到服务和端口名单", async () => {
+    let focus: (() => void) | undefined;
+    const sites: LocalSitesBridge = {
+      list: async () => localSitesSamples.sites,
+      chooseAndStart: async () => null,
+      stop: async () => {},
+      open: async () => {},
+      copy: async () => {},
+      subscribe: async () => () => {},
+      subscribeFocus: async (listener) => {
+        focus = listener;
+        return () => {
+          focus = undefined;
+        };
+      },
+    };
+    const source = new FakeBridge(snapshot({ phase: "signedOut" }));
+    const view = await render(<App bridge={source} localSitesBridge={sites} />);
+    await settle();
+    await act(async () => focus?.());
+    await settle();
+    expect(view.host.querySelector("#view-localSites")).not.toBeNull();
+    expect(view.host.textContent).toContain("43121");
+    expect(view.host.textContent).toContain("43122");
+    expect(
+      view.host.querySelector("#view-localSites")?.textContent,
+    ).not.toContain("系统浏览器登录");
+  });
+
   test("顶栏最右侧可以切换置顶，失败时保留原状态", async () => {
     const source = new FakeBridge(snapshot({ phase: "signedOut" }));
     const view = await render(<App overlayTitlebar bridge={source} />);

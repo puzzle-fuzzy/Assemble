@@ -29,6 +29,8 @@ import type { Form } from "@/PlannerForm";
 export type Act = (what: () => Promise<unknown>) => Promise<string | null>;
 
 interface ItemProps<T> {
+  leading?: ReactNode;
+  onOpenDetail?: () => void;
   locations?: Location[];
   source: Bridge;
   item: T;
@@ -42,6 +44,7 @@ interface ItemProps<T> {
 
 /** 名单里的一行：左边是说清楚的一叠文字，右边是几个按钮。 */
 function Row({
+  leading,
   title,
   by,
   actions,
@@ -50,6 +53,7 @@ function Row({
   locations = [],
   onOpen,
 }: {
+  leading?: ReactNode;
   title: string;
   /** 记下它的设备；就是这台电脑时为 null。 */
   by: string | null;
@@ -64,6 +68,7 @@ function Row({
       {separated ? <Separator className="absolute inset-x-0 top-0" /> : null}
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
+          {leading}
           <h3 className="truncate text-sm font-medium" title={title}>
             <LocatedText text={title} locations={locations} onOpen={onOpen} />
           </h3>
@@ -232,6 +237,8 @@ export function NotificationRow({
 }
 
 export function ScheduleRow({
+  leading,
+  onOpenDetail,
   locations: bindings = [],
   source,
   item,
@@ -255,6 +262,7 @@ export function ScheduleRow({
   };
   return (
     <Row
+      leading={leading}
       locations={locations}
       onOpen={onOpen}
       separated={separated}
@@ -272,6 +280,16 @@ export function ScheduleRow({
           />
         ) : (
           <>
+            {onOpenDetail ? (
+              <Button
+                size="default"
+                variant="outline"
+                disabled={pending}
+                onClick={onOpenDetail}
+              >
+                {uiText("plannerOpenDetail")}
+              </Button>
+            ) : null}
             {/* 重复的日程没有"办完"的那一天：要停就取消。 */}
             {item.repeat === "none" ? (
               <Button

@@ -199,9 +199,50 @@ export interface ReminderContent {
 /** 一条提醒的状态。`fired` 是到点了、还没说"看过了"。 */
 export type ReminderStatus = "scheduled" | "fired" | "dismissed" | "cancelled";
 
+export interface PlannerContact {
+  id: string;
+  name: string;
+}
+
+export interface ScheduleParticipants {
+  version: number;
+  contacts: PlannerContact[];
+}
+
+export interface PlannerAgendaQuery {
+  from: string;
+  until: string;
+  kind: "schedule";
+  contactId?: string;
+  cursor?: string;
+  pageSize?: number;
+}
+
+export interface PlannerAgendaEntry {
+  kind: "schedule";
+  occurrenceAt: string;
+  occurrenceEndAt?: string;
+  schedule: {
+    id: string;
+    version: number;
+    status: "upcoming" | "done" | "cancelled";
+    title: string;
+    location?: Location;
+    repeat: Repeat;
+    participants?: PlannerContact[];
+  };
+}
+
+export interface PlannerAgendaPage {
+  revision: string;
+  entries: PlannerAgendaEntry[];
+  nextCursor?: string;
+}
+
 /** 还在进行中的一条日程。 */
 export interface ScheduleView {
   id: string;
+  status?: "upcoming" | "done" | "cancelled";
   /** 每改一次加一。改动时要带上看到的那个版本。 */
   version: number;
   /** 建立它的那台设备当时叫什么：助手写的和手建的，分得开。 */
@@ -215,6 +256,7 @@ export interface ScheduleView {
   /** 提前多少分钟提醒；到点才提醒时为 null。 */
   remindBefore: number | null;
   notes: string | null;
+  participants?: PlannerContact[];
   /** 一次性未来安排保留开始时刻；重复日程展开七天，按时间排。 */
   occurrences: string[];
 }

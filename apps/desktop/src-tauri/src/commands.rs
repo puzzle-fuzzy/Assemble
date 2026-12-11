@@ -16,6 +16,69 @@ use crate::state::{AppState, LaunchState, launch_state};
 use crate::tray;
 
 #[tauri::command]
+pub async fn local_sites_list(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+) -> Result<Vec<assemble_local_sites::ServiceView>, CommandError> {
+    crate::local_sites::require_main(window.label())?;
+    Ok(app
+        .state::<crate::local_sites::LocalSiteState>()
+        .services
+        .list()
+        .await)
+}
+
+#[tauri::command]
+pub async fn local_sites_choose(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+) -> Result<Option<assemble_local_sites::ServiceView>, CommandError> {
+    crate::local_sites::require_main(window.label())?;
+    crate::local_sites::choose(&app).await
+}
+
+#[tauri::command]
+pub async fn local_sites_stop(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    id: String,
+) -> Result<(), CommandError> {
+    crate::local_sites::require_main(window.label())?;
+    crate::local_sites::stop(&app, &id).await
+}
+
+#[tauri::command]
+pub async fn local_sites_open(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    id: String,
+) -> Result<(), CommandError> {
+    crate::local_sites::require_main(window.label())?;
+    crate::local_sites::open(&app, &id).await
+}
+
+#[tauri::command]
+pub async fn local_sites_copy(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    id: String,
+) -> Result<(), CommandError> {
+    crate::local_sites::require_main(window.label())?;
+    crate::local_sites::copy(&app, &id).await
+}
+
+#[tauri::command]
+pub fn local_sites_focus_revision(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+) -> Result<String, CommandError> {
+    crate::local_sites::require_main(window.label())?;
+    Ok(crate::local_sites::focus_revision(
+        &app.state::<crate::local_sites::LocalSiteState>(),
+    ))
+}
+
+#[tauri::command]
 pub fn main_window_always_on_top(
     window: tauri::WebviewWindow,
     enabled: Option<bool>,
@@ -1512,6 +1575,123 @@ pub async fn planner_refresh(app: AppHandle) -> Result<crate::state::Snapshot, C
     }
 }
 
+fn planner_owner(state: &AppState) -> Result<crate::planner::Session, CommandError> {
+    state
+        .planner_session()
+        .ok_or_else(|| CommandError::from(&assemble_client::ClientError::Cancelled))
+}
+
+fn planner_result<T>(
+    state: &AppState,
+    owner: &crate::planner::Session,
+    value: Result<T, assemble_client::ClientError>,
+) -> Result<T, CommandError> {
+    if !state.planner_current(owner) {
+        return Err(CommandError::from(&assemble_client::ClientError::Cancelled));
+    }
+    value.map_err(|error| planner_error(&error))
+}
+
+#[tauri::command]
+pub async fn planner_agenda(
+    app: AppHandle,
+    query: assemble_protocol::agenda::Query,
+) -> Result<assemble_protocol::agenda::Page, CommandError> {
+    let state = app.state::<AppState>();
+    let owner = planner_owner(&state)?;
+    let options = RequestOptions::new(&owner.cancel);
+    planner_result(
+        &state,
+        &owner,
+        state.client.planner_agenda(&query, &options).await,
+    )
+}
+
+#[tauri::command]
+pub async fn schedule_get(
+    app: AppHandle,
+    id: String,
+) -> Result<crate::planner::ScheduleView, CommandError> {
+    let state = app.state::<AppState>();
+    let owner = planner_owner(&state)?;
+    let options = RequestOptions::new(&owner.cancel);
+    let schedule = planner_result(&state, &owner, state.client.schedule(&id, &options).await)?;
+    let mut view = crate::planner::schedule_view(&schedule, vec![schedule.content.start_at]);
+    view.status = Some(schedule.status);
+    Ok(view)
+}
+
+#[tauri::command]
+pub async fn planner_contacts(
+    app: AppHandle,
+) -> Result<Vec<assemble_protocol::contacts::Contact>, CommandError> {
+    let state = app.state::<AppState>();
+    let owner = planner_owner(&state)?;
+    let options = RequestOptions::new(&owner.cancel);
+    planner_result(
+        &state,
+        &owner,
+        state.client.planner_contacts(&options).await,
+    )
+}
+
+#[tauri::command]
+pub async fn planner_contact_create(
+    app: AppHandle,
+    name: String,
+) -> Result<assemble_protocol::contacts::Contact, CommandError> {
+    let state = app.state::<AppState>();
+    let owner = planner_owner(&state)?;
+    let options = RequestOptions::new(&owner.cancel);
+    let input = assemble_protocol::contacts::ContactCreate { name };
+    planner_result(
+        &state,
+        &owner,
+        state.client.planner_contact_create(&input, &options).await,
+    )
+}
+
+#[tauri::command]
+pub async fn schedule_participants(
+    app: AppHandle,
+    id: String,
+) -> Result<assemble_protocol::contacts::ScheduleParticipants, CommandError> {
+    let state = app.state::<AppState>();
+    let owner = planner_owner(&state)?;
+    let options = RequestOptions::new(&owner.cancel);
+    planner_result(
+        &state,
+        &owner,
+        state.client.schedule_participants(&id, &options).await,
+    )
+}
+
+#[tauri::command]
+pub async fn set_schedule_participants(
+    app: AppHandle,
+    id: String,
+    version: i64,
+    contact_ids: Vec<String>,
+) -> Result<assemble_protocol::contacts::ScheduleParticipants, CommandError> {
+    let state = app.state::<AppState>();
+    let owner = planner_owner(&state)?;
+    let options = RequestOptions::new(&owner.cancel);
+    let input = assemble_protocol::contacts::SetScheduleParticipants {
+        version,
+        contact_ids,
+    };
+    let changed = planner_result(
+        &state,
+        &owner,
+        state
+            .client
+            .set_schedule_participants(&id, &input, &options)
+            .await,
+    )?;
+    settle_planner(&state, &owner).await;
+    planner_result(&state, &owner, Ok(changed))
+}
+
 /// 新建一条日程。带一个新的幂等键：请求超时之后重试，不会建出两条。
 #[tauri::command]
 pub async fn schedule_create(
@@ -1904,15 +2084,36 @@ pub async fn memo_get(app: AppHandle, id: String) -> Result<Memo, CommandError> 
 }
 #[tauri::command]
 pub async fn memo_create(app: AppHandle, input: MemoCreate) -> Result<Memo, CommandError> {
-    let state = app.state::<AppState>();
-    let call = memo_call(&state)?;
+    create_private_memo(&app.state::<AppState>(), &input).await
+}
+
+async fn create_private_memo<R: tauri::Runtime>(
+    state: &AppState<R>,
+    input: &MemoCreate,
+) -> Result<Memo, CommandError> {
+    let call = memo_call(state)?;
     call.finish(
-        &state,
+        state,
         state
             .client
-            .memo_create(&input, &RequestOptions::new(&call.cancel))
+            .memo_create(input, &RequestOptions::new(&call.cancel))
             .await,
     )
+}
+
+pub(crate) async fn save_browser_memo<R: tauri::Runtime>(
+    state: &AppState<R>,
+    input: &MemoCreate,
+) -> Result<(), &'static str> {
+    // 与桌面手写备忘录使用同一会话分界，浏览器只收到保存回执。
+    create_private_memo(state, input)
+        .await
+        .map(|_| ())
+        .map_err(|error| match error.code.as_str() {
+            "UNAUTHORIZED" => "UNAUTHORIZED",
+            "CANCELLED" => "CANCELLED",
+            _ => assemble_download::browser::MEMO_SAVE_FAILED,
+        })
 }
 #[tauri::command]
 pub async fn memo_update(
@@ -2281,6 +2482,17 @@ mod tests {
         ));
         let state = app.state::<AppState<tauri::test::MockRuntime>>();
         assert_eq!(memo_call(&state).err().unwrap().code, "UNAUTHORIZED");
+        let request = MemoCreate {
+            request_id: "browser-selection".into(),
+            content: assemble_protocol::memo::MemoContent {
+                title: "网页摘录".into(),
+                text: "一段选中的原文".into(),
+            },
+        };
+        assert_eq!(
+            save_browser_memo(&state, &request).await,
+            Err("UNAUTHORIZED")
+        );
         let old = MediaCall::new(&state);
         assert_eq!(old.finish(&state, Ok(42)).unwrap(), 42);
         state.begin_session();
@@ -2302,6 +2514,113 @@ mod tests {
             current.finish(&state, Ok(44)).unwrap_err().code,
             "CANCELLED"
         );
+    }
+
+    #[tokio::test]
+    async fn browser_selection_saves_the_original_text_once_in_the_signed_in_memos() {
+        use assemble_download::{DownloadManager, MediaTools, browser};
+        use assemble_protocol::{browser::BrowserMemo, device::NewDevice, primitives::Platform};
+        use assemble_server::{SecretString, accounts, devices, http::TestServer, secrets};
+        use assemble_store::secret::MemorySecretStore;
+        use std::sync::Arc;
+
+        let directory = tempfile::tempdir().unwrap();
+        let mut server = TestServer::start_default(directory.path()).await.unwrap();
+        let account = accounts::create(
+            &server.state.pool,
+            "browser-memo-test",
+            "Browser Memo Test",
+            SecretString::new("test account password for browser clipping"),
+        )
+        .await
+        .unwrap();
+        let token = secrets::random_token().unwrap();
+        let device = devices::register(
+            &server.state.pool,
+            &account.id,
+            &NewDevice {
+                name: "Chrome memo test".into(),
+                platform: Platform::Macos,
+            },
+            &secrets::token_digest(token.expose()),
+        )
+        .await
+        .unwrap();
+
+        let app = tauri::test::mock_app();
+        let client = assemble_client::Client::new(server.origin.clone()).unwrap();
+        client.set_bearer(Some(token));
+        let state = AppState::new(
+            app.handle().clone(),
+            client,
+            None,
+            crate::state::Settings::default(),
+            directory.path().join("Downloads"),
+            Arc::new(SilentNotifications),
+        );
+        state.set_session(crate::state::SessionView::SignedIn {
+            account: (&account.public()).into(),
+            device: (&devices::to_device(device, true)).into(),
+        });
+        state.begin_session();
+        app.manage(state);
+
+        let downloads = DownloadManager::open(
+            directory.path().join("downloads.json"),
+            directory.path().join("Downloads"),
+            MediaTools::discover(),
+            |_| {},
+        )
+        .unwrap();
+        let store = Arc::new(MemorySecretStore::new());
+        let desktop = app.handle().clone();
+        let app_id = "test.browser-memos";
+        let bridge = browser::BrowserServer::start_with_memo(
+            downloads,
+            store.clone(),
+            app_id,
+            || {},
+            move |input| {
+                let desktop = desktop.clone();
+                async move {
+                    save_browser_memo(
+                        &desktop.state::<AppState<tauri::test::MockRuntime>>(),
+                        &input,
+                    )
+                    .await
+                }
+            },
+        )
+        .await
+        .unwrap();
+        let input = BrowserMemo {
+            request_id: "same-browser-selection".into(),
+            title: None,
+            body: " \t网页第一行\n<script>plain text</script> 🙂\n ".into(),
+        };
+        for _ in 0..2 {
+            let reply = browser::send_memo(store.as_ref(), app_id, &input).await;
+            assert!(reply.ok);
+            assert_eq!(reply.task_id, None);
+        }
+        let state = app.state::<AppState<tauri::test::MockRuntime>>();
+        let owner = memo_call(&state).unwrap();
+        let options = RequestOptions::new(&owner.cancel);
+        let list = state
+            .client
+            .memo_list(&MemoQuery::default(), &options)
+            .await
+            .unwrap();
+        assert_eq!(list.total, 1);
+        let memo = state
+            .client
+            .memo_get(&list.items[0].id, &options)
+            .await
+            .unwrap();
+        assert_eq!(memo.content.title, "网页第一行");
+        assert_eq!(memo.content.text, input.body);
+        bridge.shutdown().await;
+        server.stop().await;
     }
 
     #[test]

@@ -1,0 +1,32 @@
+{
+  "title": "局域网静态服务",
+  "description": "同一局域网内可访问正在共享的文件夹，退出 Assemble 后服务会停止。",
+  "running": "正在运行 {{count}} 个服务",
+  "choose": "选择文件夹并开启",
+  "starting": "正在开启…",
+  "refresh": "刷新",
+  "loading": "正在读取服务…",
+  "folder": "文件夹",
+  "port": "端口",
+  "addresses": "访问地址",
+  "actions": "操作",
+  "copy": "复制地址",
+  "copyNamed": "复制 {{name}}（端口 {{port}}）的地址",
+  "copied": "访问地址已复制。",
+  "open": "打开",
+  "openNamed": "打开 {{name}}（端口 {{port}}）",
+  "stop": "停止",
+  "stopping": "正在停止…",
+  "stopNamed": "停止 {{name}}（端口 {{port}}）",
+  "empty": "还没有开启的静态服务",
+  "emptyDescription": "右键文件夹或在这里选择文件夹，即可开启服务。",
+  "readFailed": "无法读取服务列表，请刷新重试。",
+  "watchFailed": "自动刷新暂不可用，可手动刷新服务列表。",
+  "errors": {
+    "LOCAL_SITES_INVALID_FOLDER": "无法共享所选文件夹，请检查文件夹是否存在并可读取。",
+    "LOCAL_SITES_NOT_FOUND": "这个服务已经停止，请刷新服务列表。",
+    "LOCAL_SITES_START_FAILED": "静态服务未能开启，请重试。",
+    "LOCAL_SITES_STOP_FAILED": "静态服务未能停止，请重试。",
+    "LOCAL_SITES_FAILED": "操作未完成，请重试。"
+  }
+}

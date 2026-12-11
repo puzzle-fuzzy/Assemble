@@ -28,6 +28,9 @@ use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
 
 use assemble_protocol::agenda;
+use assemble_protocol::contacts::{
+    Contact, ContactCreate, ScheduleParticipants, SetScheduleParticipants,
+};
 use assemble_protocol::device::{Device, DeviceListing, RenameDeviceInput};
 use assemble_protocol::drive::{DriveFile, DriveListing, RenameInput};
 use assemble_protocol::error::ApiErrorBody;
@@ -765,6 +768,9 @@ impl Client {
         if let Some(status) = query.reminder_status {
             call = call.query("reminderStatus", wire_string(status)?);
         }
+        if let Some(contact) = &query.contact_id {
+            call = call.query("contactId", contact.clone());
+        }
         if let Some(cursor) = &query.cursor {
             call = call.query("cursor", cursor.clone());
         }
@@ -801,6 +807,46 @@ impl Client {
             options,
         )
         .await
+    }
+
+    pub async fn planner_contacts(
+        &self,
+        options: &RequestOptions<'_>,
+    ) -> Result<Vec<Contact>, ClientError> {
+        self.call_json(Call::get("/v1/planner/contacts"), options)
+            .await
+    }
+
+    pub async fn planner_contact_create(
+        &self,
+        input: &ContactCreate,
+        options: &RequestOptions<'_>,
+    ) -> Result<Contact, ClientError> {
+        self.call_json(
+            Call::get("/v1/planner/contacts").post(Payload::Json(json(input)?)),
+            options,
+        )
+        .await
+    }
+
+    pub async fn schedule_participants(
+        &self,
+        id: &str,
+        options: &RequestOptions<'_>,
+    ) -> Result<ScheduleParticipants, ClientError> {
+        let path = format!("/v1/schedules/{}/participants", id_segment(id)?);
+        self.call_json(Call::get(&path), options).await
+    }
+
+    pub async fn set_schedule_participants(
+        &self,
+        id: &str,
+        input: &SetScheduleParticipants,
+        options: &RequestOptions<'_>,
+    ) -> Result<ScheduleParticipants, ClientError> {
+        let path = format!("/v1/schedules/{}/participants", id_segment(id)?);
+        self.call_json(Call::get(&path).put(Payload::Json(json(input)?)), options)
+            .await
     }
 
     /// 按标识读取完整提醒，不推进到点状态或修改通知。

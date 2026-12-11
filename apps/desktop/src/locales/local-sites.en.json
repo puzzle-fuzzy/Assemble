@@ -1,0 +1,33 @@
+{
+  "title": "LAN static services",
+  "description": "Shared folders are available on the local network. Services stop when Assemble quits.",
+  "running_one": "{{count}} service running",
+  "running_other": "{{count}} services running",
+  "choose": "Choose a folder and start",
+  "starting": "Starting…",
+  "refresh": "Refresh",
+  "loading": "Loading services…",
+  "folder": "Folder",
+  "port": "Port",
+  "addresses": "Addresses",
+  "actions": "Actions",
+  "copy": "Copy address",
+  "copyNamed": "Copy address for {{name}} (port {{port}})",
+  "copied": "Address copied.",
+  "open": "Open",
+  "openNamed": "Open {{name}} (port {{port}})",
+  "stop": "Stop",
+  "stopping": "Stopping…",
+  "stopNamed": "Stop {{name}} (port {{port}})",
+  "empty": "No static services running",
+  "emptyDescription": "Right-click a folder or choose one here to start a service.",
+  "readFailed": "Could not load services. Refresh to try again.",
+  "watchFailed": "Automatic updates are unavailable. Refresh the list manually.",
+  "errors": {
+    "LOCAL_SITES_INVALID_FOLDER": "The selected folder cannot be shared. Check that it exists and is readable.",
+    "LOCAL_SITES_NOT_FOUND": "This service has already stopped. Refresh the list.",
+    "LOCAL_SITES_START_FAILED": "The static service could not start. Try again.",
+    "LOCAL_SITES_STOP_FAILED": "The static service could not stop. Try again.",
+    "LOCAL_SITES_FAILED": "The action could not be completed. Try again."
+  }
+}

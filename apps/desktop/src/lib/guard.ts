@@ -14,11 +14,15 @@ import type {
   Location,
   Notice,
   NotificationView,
+  PlannerAgendaEntry,
+  PlannerAgendaPage,
+  PlannerContact,
   PlannerSync,
   PlannerView,
   Platform,
   ReminderView,
   Repeat,
+  ScheduleParticipants,
   ScheduleView,
   SendMenuState,
   ServiceTarget,
@@ -256,11 +260,72 @@ function isLocation(value: unknown): value is Location {
   );
 }
 
-function isScheduleView(value: unknown): value is ScheduleView {
+export function isPlannerContact(value: unknown): value is PlannerContact {
+  return isRecord(value) && hasString(value, "id") && hasString(value, "name");
+}
+
+export function isPlannerContacts(value: unknown): value is PlannerContact[] {
+  return Array.isArray(value) && value.every(isPlannerContact);
+}
+
+export function isScheduleParticipants(
+  value: unknown,
+): value is ScheduleParticipants {
+  return (
+    isRecord(value) &&
+    typeof value.version === "number" &&
+    isPlannerContacts(value.contacts)
+  );
+}
+
+function isPlannerAgendaEntry(value: unknown): value is PlannerAgendaEntry {
+  if (
+    !isRecord(value) ||
+    value.kind !== "schedule" ||
+    !isRecord(value.schedule)
+  ) {
+    return false;
+  }
+  const schedule = value.schedule;
+  return (
+    hasString(value, "occurrenceAt") &&
+    (value.occurrenceEndAt === undefined ||
+      typeof value.occurrenceEndAt === "string") &&
+    hasString(schedule, "id") &&
+    typeof schedule.version === "number" &&
+    (schedule.status === "upcoming" ||
+      schedule.status === "done" ||
+      schedule.status === "cancelled") &&
+    hasString(schedule, "title") &&
+    (schedule.location === undefined || isLocation(schedule.location)) &&
+    isRepeat(schedule.repeat) &&
+    (schedule.participants === undefined ||
+      isPlannerContacts(schedule.participants))
+  );
+}
+
+export function isPlannerAgendaPage(
+  value: unknown,
+): value is PlannerAgendaPage {
+  return (
+    isRecord(value) &&
+    typeof value.revision === "string" &&
+    /^(0|[1-9][0-9]*)$/.test(value.revision) &&
+    Array.isArray(value.entries) &&
+    value.entries.every(isPlannerAgendaEntry) &&
+    (value.nextCursor === undefined || typeof value.nextCursor === "string")
+  );
+}
+
+export function isScheduleView(value: unknown): value is ScheduleView {
   return (
     isRecord(value) &&
     hasString(value, "id") &&
     typeof value.version === "number" &&
+    (value.status === undefined ||
+      value.status === "upcoming" ||
+      value.status === "done" ||
+      value.status === "cancelled") &&
     hasString(value, "createdBy") &&
     hasString(value, "title") &&
     (value.location === null || isLocation(value.location)) &&
@@ -270,6 +335,8 @@ function isScheduleView(value: unknown): value is ScheduleView {
     (value.repeatUntil === null || typeof value.repeatUntil === "string") &&
     (value.remindBefore === null || typeof value.remindBefore === "number") &&
     (value.notes === null || typeof value.notes === "string") &&
+    (value.participants === undefined ||
+      isPlannerContacts(value.participants)) &&
     Array.isArray(value.occurrences) &&
     value.occurrences.every((at) => typeof at === "string")
   );

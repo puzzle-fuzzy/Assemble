@@ -36,7 +36,20 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
-import { isSnapshot, isUpdateView } from "@/lib/guard";
+import {
+  isPlannerAgendaPage,
+  isPlannerContact,
+  isPlannerContacts,
+  isScheduleParticipants,
+  isScheduleView,
+  isSnapshot,
+  isUpdateView,
+} from "@/lib/guard";
+import {
+  isLocalSite,
+  isLocalSites,
+  type LocalSitesBridge,
+} from "@/lib/local-sites";
 import { isMemo, isMemoList, type MemoBridge } from "@/lib/memos";
 import {
   isAudioPlayback,
@@ -48,8 +61,13 @@ import {
 import { isSharedText, type SharedTextBridge } from "@/lib/shared-text";
 import type {
   LaunchState,
+  PlannerAgendaPage,
+  PlannerAgendaQuery,
+  PlannerContact,
   ReminderContent,
   ScheduleContent,
+  ScheduleParticipants,
+  ScheduleView,
   Snapshot,
   UpdateView,
 } from "@/lib/types";
@@ -160,6 +178,16 @@ export interface Bridge {
   dismissNotice(): Promise<Snapshot>;
   /** 向服务端要一份最新的日程名单。 */
   plannerRefresh(): Promise<Snapshot>;
+  plannerAgenda(query: PlannerAgendaQuery): Promise<PlannerAgendaPage>;
+  plannerContacts(): Promise<PlannerContact[]>;
+  plannerContactCreate(name: string): Promise<PlannerContact>;
+  scheduleGet(id: string): Promise<ScheduleView>;
+  scheduleParticipants(id: string): Promise<ScheduleParticipants>;
+  setScheduleParticipants(
+    id: string,
+    version: number,
+    contactIds: string[],
+  ): Promise<ScheduleParticipants>;
   /** 新建一条日程。每次提交带一个新的幂等键，重试不会建出两条。 */
   scheduleCreate(content: ScheduleContent): Promise<Snapshot>;
   /** 整份替换一条日程的内容。 */
@@ -405,6 +433,20 @@ export const bridge: Bridge = {
   systemNotificationsRead: (items) =>
     checked(() => invoke<unknown>("system_notifications_read", { items })),
   plannerRefresh: () => checked(() => invoke<unknown>("planner_refresh")),
+  plannerAgenda: (query) =>
+    plannerRead(isPlannerAgendaPage, "planner_agenda", { query }),
+  plannerContacts: () => plannerRead(isPlannerContacts, "planner_contacts"),
+  plannerContactCreate: (name) =>
+    plannerRead(isPlannerContact, "planner_contact_create", { name }),
+  scheduleGet: (id) => plannerRead(isScheduleView, "schedule_get", { id }),
+  scheduleParticipants: (id) =>
+    plannerRead(isScheduleParticipants, "schedule_participants", { id }),
+  setScheduleParticipants: (id, version, contactIds) =>
+    plannerRead(isScheduleParticipants, "set_schedule_participants", {
+      id,
+      version,
+      contactIds,
+    }),
   scheduleCreate: (content) =>
     checked(() => invoke<unknown>("schedule_create", { content })),
   scheduleUpdate: (id, version, content) =>
@@ -445,6 +487,54 @@ export const bridge: Bridge = {
     }),
 };
 
+export const localSitesBridge: LocalSitesBridge = {
+  list: () => mediaInvoke("local_sites_list", {}, isLocalSites),
+  chooseAndStart: () =>
+    mediaInvoke(
+      "local_sites_choose",
+      {},
+      (value): value is import("./local-sites").LocalSite | null =>
+        value === null || isLocalSite(value),
+    ),
+  stop: (id) => run(() => invoke<void>("local_sites_stop", { id })),
+  open: (id) => run(() => invoke<void>("local_sites_open", { id })),
+  copy: (id) => run(() => invoke<void>("local_sites_copy", { id })),
+  subscribe: (changed) =>
+    listen("assemble://local-sites-changed", () => changed()),
+  subscribeFocus: async (changed) => {
+    let active = true;
+    let previous = 0n;
+    const check = async () => {
+      const revision = await mediaInvoke(
+        "local_sites_focus_revision",
+        {},
+        (value): value is string =>
+          typeof value === "string" &&
+          /^(0|[1-9][0-9]{0,19})$/.test(value) &&
+          BigInt(value) <= 18446744073709551615n,
+      );
+      if (active && BigInt(revision) > previous) {
+        previous = BigInt(revision);
+        changed();
+      }
+    };
+    const stop = await listen("assemble://local-sites-focus", () => {
+      void check().catch(() => {});
+    });
+    try {
+      await check();
+    } catch (error) {
+      active = false;
+      stop();
+      throw error;
+    }
+    return () => {
+      active = false;
+      stop();
+    };
+  },
+};
+
 function requireDownloadPreview(value: unknown): DownloadPreview {
   if (!isDownloadPreview(value))
     throw new BridgeError("INVALID_RESPONSE", "invalid download preview");
@@ -454,6 +544,17 @@ function requireDownloadPreview(value: unknown): DownloadPreview {
 /** 取回一份状态，并在交界处核对它的形状。 */
 async function checked(load: () => Promise<unknown>): Promise<Snapshot> {
   return requireSnapshot(await run(load));
+}
+
+async function plannerRead<T>(
+  validate: (value: unknown) => value is T,
+  command: string,
+  args?: Record<string, unknown>,
+): Promise<T> {
+  const value = await run(() => invoke<unknown>(command, args));
+  if (!validate(value))
+    throw new BridgeError("INVALID_RESPONSE", "invalid planner response");
+  return value;
 }
 
 /** 取回自动更新的状态，并在交界处核对它的形状。 */

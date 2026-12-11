@@ -159,6 +159,9 @@ async fn window_page(
     let revision = revision(&mut tx, account).await?;
     let read_at = Timestamp::now();
     after_revision.await;
+    if let Some(contact_id) = &input.contact_id {
+        super::contacts::require_contact(&mut tx, account, contact_id).await?;
+    }
     let binding = BoundQuery::Window(input.normalized());
     let after = input
         .cursor
@@ -171,9 +174,9 @@ async fn window_page(
         let status = input.schedule_status.map(|value| super::spelling(&value));
         // 分开时点、长区间和重复候选，让 SQLite 使用各自的范围索引；精确相交由共用规则判断。
         for sql in [
-            "SELECT * FROM schedules WHERE account_id=? AND repeat='none' AND end_at IS NULL AND start_at>=? AND start_at<? AND (? IS NULL OR status=?) LIMIT ?",
-            "SELECT * FROM schedules WHERE account_id=? AND repeat='none' AND end_at IS NOT NULL AND end_at>? AND start_at<? AND (? IS NULL OR status=?) LIMIT ?",
-            "SELECT * FROM schedules WHERE account_id=? AND repeat<>'none' AND (repeat_until IS NULL OR repeat_until>=?-COALESCE(end_at-start_at,0)) AND start_at<? AND (? IS NULL OR status=?) LIMIT ?",
+            "SELECT * FROM schedules WHERE account_id=? AND repeat='none' AND end_at IS NULL AND start_at>=? AND start_at<? AND (? IS NULL OR status=?) AND (? IS NULL OR EXISTS(SELECT 1 FROM schedule_participants sp WHERE sp.account_id=schedules.account_id AND sp.schedule_id=schedules.id AND sp.contact_id=?)) LIMIT ?",
+            "SELECT * FROM schedules WHERE account_id=? AND repeat='none' AND end_at IS NOT NULL AND end_at>? AND start_at<? AND (? IS NULL OR status=?) AND (? IS NULL OR EXISTS(SELECT 1 FROM schedule_participants sp WHERE sp.account_id=schedules.account_id AND sp.schedule_id=schedules.id AND sp.contact_id=?)) LIMIT ?",
+            "SELECT * FROM schedules WHERE account_id=? AND repeat<>'none' AND (repeat_until IS NULL OR repeat_until>=?-COALESCE(end_at-start_at,0)) AND start_at<? AND (? IS NULL OR status=?) AND (? IS NULL OR EXISTS(SELECT 1 FROM schedule_participants sp WHERE sp.account_id=schedules.account_id AND sp.schedule_id=schedules.id AND sp.contact_id=?)) LIMIT ?",
         ] {
             let mut rows = sqlx::query_as::<_, ScheduleRow>(sql)
                 .bind(account)
@@ -181,6 +184,8 @@ async fn window_page(
                 .bind(input.until.as_millis())
                 .bind(status.as_deref())
                 .bind(status.as_deref())
+                .bind(input.contact_id.as_deref())
+                .bind(input.contact_id.as_deref())
                 .bind(budget.remaining())
                 .fetch(&mut *tx);
             while let Some(row) = rows.try_next().await? {
@@ -225,8 +230,9 @@ async fn window_page(
             }
         }
     }
+    let (mut entries, more) = selection.finish();
+    fill_participants(&mut tx, account, &mut entries).await?;
     tx.commit().await?;
-    let (entries, more) = selection.finish();
     let next_cursor = if more {
         entries
             .last()
@@ -242,6 +248,28 @@ async fn window_page(
         entries,
         next_cursor,
     })
+}
+
+/// 同一页只批量读取一次系列关联，全部场次与参与人仍来自同一数据库快照。
+async fn fill_participants(
+    connection: &mut SqliteConnection,
+    account: &str,
+    entries: &mut [Entry],
+) -> Result<(), sqlx::Error> {
+    let ids: Vec<_> = entries
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::Schedule { schedule, .. } => Some(schedule.id.clone()),
+            Entry::Reminder { .. } => None,
+        })
+        .collect();
+    let participants = super::contacts::participants_for(connection, account, &ids).await?;
+    for entry in entries {
+        if let Entry::Schedule { schedule, .. } = entry {
+            schedule.participants = participants.get(&schedule.id).cloned().unwrap_or_default();
+        }
+    }
+    Ok(())
 }
 
 fn invalid_query(problem: QueryProblem) -> ApiError {

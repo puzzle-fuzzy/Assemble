@@ -181,6 +181,7 @@
   },
   "notice": {
     "fixed": {
+      "localSitesStartFailed": "无法开启此文件夹的静态服务，请确认文件夹仍存在且可以读取。",
       "sessionExpired": "登录已失效，请重新登录。",
       "deviceSessionExpired": "这台设备的登录已失效，请重新登录。",
       "signOutPending": "暂时无法退出：这台设备的登录还没有在服务端撤销。请联网后重试。",

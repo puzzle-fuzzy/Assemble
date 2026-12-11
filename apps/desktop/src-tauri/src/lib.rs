@@ -15,6 +15,7 @@ mod commands;
 mod drive_preview;
 mod drive_tree;
 mod launch;
+mod local_sites;
 mod logging;
 mod notify;
 mod planner;
@@ -39,6 +40,9 @@ pub mod planner_sync_smoke;
 // 独立可见 Wry 夹具：不进入正式启动、系统凭据或通知流程。
 #[cfg(all(debug_assertions, target_os = "macos"))]
 pub mod transfer_metrics_smoke;
+
+#[cfg(all(debug_assertions, target_os = "macos"))]
+pub mod local_sites_smoke;
 
 use std::io;
 use std::sync::Arc;
@@ -73,7 +77,18 @@ pub fn run() -> Result<(), StartupError> {
     let background = std::env::args().skip(1).any(|arg| arg == BACKGROUND_ARG);
     // 由右键菜单"用 Assemble 发送"启动时带着文件：等会话核对完再打开发送面板。
     let (send_requests, pending_sends) = tokio::sync::mpsc::unbounded_channel();
-    if let Some(files) = launch::files_at_startup(std::env::args_os())
+    let (site_requests, pending_sites) = tokio::sync::mpsc::unbounded_channel();
+    let arguments: Vec<_> = std::env::args_os().collect();
+    if let Some(folder) = assemble_device::static_menu::folder_to_serve(
+        &arguments,
+        &std::env::current_dir().unwrap_or_default(),
+    ) {
+        let _ = site_requests.send(folder);
+    }
+    if !arguments
+        .iter()
+        .any(|argument| argument == assemble_device::static_menu::SERVE_FOLDER_FLAG)
+        && let Some(files) = launch::files_at_startup(&arguments)
         && !files.is_empty()
     {
         let _ = send_requests.send(files);
@@ -84,7 +99,13 @@ pub fn run() -> Result<(), StartupError> {
         // 带着文件来的（右键菜单）就打开发送面板；否则把窗口叫到前面。
         .plugin(tauri_plugin_single_instance::init(
             move |app, arguments, current_dir| {
-                launch::forwarded(app, &send_requests, &arguments, &current_dir);
+                launch::forwarded(
+                    app,
+                    &send_requests,
+                    &site_requests,
+                    &arguments,
+                    &current_dir,
+                );
             },
         ))
         .plugin(tauri_plugin_autostart::init(
@@ -99,7 +120,7 @@ pub fn run() -> Result<(), StartupError> {
         // 自动更新也一样只从 Rust 这边用：界面读状态、调两条具名命令，拿不到更新插件。
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(handlers())
-        .setup(move |app| start(app, client, background, pending_sends, sink))
+        .setup(move |app| start(app, client, background, pending_sends, pending_sites, sink))
         .on_window_event(|window, event| {
             // 把文件拖进主窗口：交给发送面板。位置由系统直接交给 Rust，不经过界面。
             if window.label() == MAIN_WINDOW
@@ -146,6 +167,11 @@ fn context<R: tauri::Runtime>() -> tauri::Context<R> {
 /// 先停入口，再等待下载和原生宿主连接收尾，最后删除本实例的临时桥接凭据。
 fn stop(app: &tauri::AppHandle) {
     app.state::<AppState>().lifetime.cancel();
+    tauri::async_runtime::block_on(
+        app.state::<local_sites::LocalSiteState>()
+            .services
+            .shutdown(),
+    );
     tauri::async_runtime::block_on(app.state::<AppState>().remote_runtime.stop(None));
     let bridge = app.try_state::<Option<assemble_download::browser::BrowserServer>>();
     if let Some(bridge) = bridge.as_ref().and_then(|state| state.inner().as_ref()) {
@@ -170,6 +196,12 @@ fn stop(app: &tauri::AppHandle) {
 )]
 fn handlers() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
+        commands::local_sites_list,
+        commands::local_sites_choose,
+        commands::local_sites_stop,
+        commands::local_sites_open,
+        commands::local_sites_copy,
+        commands::local_sites_focus_revision,
         commands::main_window_always_on_top,
         commands::remote_request,
         commands::remote_approve,
@@ -267,6 +299,12 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync +
         commands::system_notifications_refresh,
         commands::system_notifications_read,
         commands::planner_refresh,
+        commands::planner_agenda,
+        commands::planner_contacts,
+        commands::planner_contact_create,
+        commands::schedule_get,
+        commands::schedule_participants,
+        commands::set_schedule_participants,
         commands::schedule_create,
         commands::schedule_update,
         commands::schedule_complete,
@@ -292,6 +330,7 @@ fn start(
     client: Client,
     background: bool,
     pending_sends: tokio::sync::mpsc::UnboundedReceiver<Vec<std::path::PathBuf>>,
+    pending_sites: tokio::sync::mpsc::UnboundedReceiver<std::path::PathBuf>,
     sink: Sink,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let handle = app.handle().clone();
@@ -329,6 +368,7 @@ fn start(
         transfers::system_downloads_dir(&handle),
         notifier,
     ));
+    handle.manage(local_sites::LocalSiteState::default());
     let downloads_handle = handle.clone();
     handle
         .state::<AppState>()
@@ -371,18 +411,16 @@ fn start(
     // 点通知的处理要早于第一条通知登记好，否则点了也报不上来。
     notify::install(&handle);
     open_main_window(&handle, !background)?;
-    // 窗口成功建立后才公布原生入口，避免启动中途失败留下可连接的桥接。
-    let browser_window = handle.clone();
-    let browser = browser_secrets.and_then(|store| {
-        tauri::async_runtime::block_on(assemble_download::browser::BrowserServer::start(
-            downloads,
-            store,
-            &handle.config().identifier,
-            move || state::show_main(&browser_window),
-        ))
-        .ok()
+    let local_handle = handle.clone();
+    tauri::async_runtime::spawn(async move {
+        local_sites::receive(&local_handle, pending_sites).await;
     });
-    handle.manage(browser);
+    // 窗口成功建立后才公布原生入口，避免启动中途失败留下可连接的桥接。
+    let (session_restored, initial_session) = tokio::sync::watch::channel(false);
+    handle.manage(
+        browser_secrets
+            .and_then(|store| start_browser_bridge(&handle, downloads, store, initial_session)),
+    );
 
     runtime::start(&handle);
     update::start(&handle);
@@ -393,9 +431,43 @@ fn start(
     let restore = handle.clone();
     tauri::async_runtime::spawn(async move {
         session::restore(&restore.state::<AppState>()).await;
+        session_restored.send_replace(true);
         launch::receive(&restore, pending_sends).await;
     });
     Ok(())
+}
+
+fn start_browser_bridge(
+    handle: &tauri::AppHandle,
+    downloads: Arc<assemble_download::DownloadManager>,
+    store: Arc<dyn SecretStore>,
+    initial_session: tokio::sync::watch::Receiver<bool>,
+) -> Option<assemble_download::browser::BrowserServer> {
+    let browser_window = handle.clone();
+    let browser_memos = handle.clone();
+    tauri::async_runtime::block_on(assemble_download::browser::BrowserServer::start_with_memo(
+        downloads,
+        store,
+        &handle.config().identifier,
+        move || state::show_main(&browser_window),
+        move |input| {
+            let app = browser_memos.clone();
+            let mut initial_session = initial_session.clone();
+            async move {
+                // 浏览器可能刚唤起桌面，等首次会话恢复结束再决定能否写入。
+                let restored = tokio::time::timeout(
+                    std::time::Duration::from_secs(22),
+                    initial_session.wait_for(|ready| *ready),
+                )
+                .await;
+                if !restored.is_ok_and(|result| result.is_ok()) {
+                    return Err(assemble_download::browser::MEMO_SAVE_FAILED);
+                }
+                commands::save_browser_memo(&app.state::<AppState>(), &input).await
+            }
+        },
+    ))
+    .ok()
 }
 
 /// 连接目标由构建决定。

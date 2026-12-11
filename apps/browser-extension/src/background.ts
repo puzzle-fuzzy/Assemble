@@ -1,4 +1,11 @@
 import { Controller, tabKey } from "./controller";
+import { isMemoSelection, saveMemo } from "./memo";
+import {
+  enableMemoClipper,
+  installMemoMenu,
+  memoSelectionFrame,
+  saveFromMenu,
+} from "./memo-background";
 import { type PopupRequest, sourceKind, type TabSources } from "./protocol";
 
 const controller = new Controller(chrome);
@@ -22,7 +29,9 @@ function valid(value: unknown): value is PopupRequest {
   if (typeof value !== "object" || !value) return false;
   const message = value as Record<string, unknown>;
   return (
-    ["scan", "list", "status"].includes(String(message.type)) ||
+    ["scan", "list", "status", "enableMemoClipper"].includes(
+      String(message.type),
+    ) ||
     (message.type === "capture" && typeof message.enabled === "boolean") ||
     (message.type === "download" &&
       typeof message.id === "string" &&
@@ -30,16 +39,39 @@ function valid(value: unknown): value is PopupRequest {
   );
 }
 chrome.runtime.onMessage.addListener((message: unknown, sender, respond) => {
+  if (
+    memoSelectionFrame(sender, chrome.runtime.id) &&
+    isMemoSelection(message)
+  ) {
+    void saveMemo(chrome.runtime, message.requestId, message.body).then(
+      respond,
+    );
+    return true;
+  }
   if (sender.id !== chrome.runtime.id || sender.tab || !valid(message))
     return false;
   void (async () => {
     try {
-      respond(await serial(() => controller.handle(message)));
+      if (message.type === "enableMemoClipper") {
+        respond(await enableMemoClipper((await controller.current()).id));
+      } else {
+        respond(await serial(() => controller.handle(message)));
+      }
     } catch {
-      respond({ ok: false, code: "BROWSER_NOT_CONNECTED" });
+      respond({
+        ok: false,
+        code:
+          message.type === "enableMemoClipper"
+            ? "BROWSER_MEMO_PAGE_UNAVAILABLE"
+            : "BROWSER_NOT_CONNECTED",
+      });
     }
   })();
   return true;
+});
+chrome.runtime.onInstalled.addListener(installMemoMenu);
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  void saveFromMenu(info, tab).catch(() => {});
 });
 chrome.webRequest.onHeadersReceived.addListener(
   (details) => {

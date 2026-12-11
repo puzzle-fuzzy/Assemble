@@ -1020,11 +1020,11 @@ describe("右键菜单", () => {
     await settle();
     expect(text(view.host)).toContain("右键菜单");
     expect(text(view.host)).toContain(
-      "在文件上点右键，选择「用 Assemble 发送」。",
+      "右键发送文件，或为文件夹开启静态服务；文件夹空白处也可使用。",
     );
     expect(text(view.host)).not.toContain("显示更多选项");
     const toggle = view.host.querySelector<HTMLButtonElement>(
-      '[aria-label="右键菜单里的“用 Assemble 发送”"]',
+      '[aria-label="Assemble 文件与文件夹右键菜单"]',
     );
     if (!toggle) throw new Error("没有找到右键菜单开关");
     expect(toggle.getAttribute("aria-checked")).toBe("true");
@@ -1040,7 +1040,7 @@ describe("右键菜单", () => {
     const view = await renderApp(source, "本机设置");
     await settle();
     expect(text(view.host)).toContain(
-      "文件的右键菜单里没有「用 Assemble 发送」",
+      "文件发送与文件夹静态服务的右键菜单均已关闭",
     );
   });
 
@@ -1050,7 +1050,7 @@ describe("右键菜单", () => {
     const view = await renderApp(source, "本机设置");
     await settle();
     const toggle = view.host.querySelector<HTMLButtonElement>(
-      '[aria-label="右键菜单里的“用 Assemble 发送”"]',
+      '[aria-label="Assemble 文件与文件夹右键菜单"]',
     );
     if (!toggle) throw new Error("没有找到右键菜单开关");
     await click(toggle);

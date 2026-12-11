@@ -17,6 +17,7 @@ tauri-build.workspace = true
 [dependencies]
 assemble-client.workspace = true
 assemble-download.workspace = true
+assemble-local-sites.workspace = true
 base64.workspace = true
 assemble-schedule.workspace = true
 chrono.workspace = true

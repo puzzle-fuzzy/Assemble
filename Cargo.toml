@@ -12,6 +12,7 @@ publish = false
 [workspace.dependencies]
 image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 assemble-client = { path = "crates/assemble-client" }
+assemble-local-sites = { path = "crates/assemble-local-sites" }
 assemble-device = { path = "crates/assemble-device" }
 assemble-dht = { path = "crates/assemble-dht" }
 assemble-download = { path = "crates/assemble-download" }

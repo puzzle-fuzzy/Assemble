@@ -1,24 +1,26 @@
-# Chrome Web Store — Assemble 视频下载
+# Chrome Web Store — Assemble Chrome 扩展
 
-最后更新：2026-11-25。当前状态：开发版，未提交审核或上架。
+最后更新：2026-12-11。当前状态：开发版，未提交审核或上架。
 
 ## 商店内容
 
-名称：Assemble 视频下载（English：Assemble Video Downloader）。
+名称使用扩展清单中的中英文资源。
 
-短描述：发现当前网页的视频与 M3U8，交给本机 Assemble 下载。
+短描述：将网页选中文字保存到 Assemble 备忘录，或将网页视频交给本机 Assemble 下载。
 
 详细描述草案：
 
 在当前网页发现视频与 M3U8，点击后加入本机 Assemble 下载队列。
 
+在网页选中文字，用右键菜单或当前页的划词按钮保存摘录。文本经本机组件写入桌面当前登录账户的私有备忘录。
+
 打开视频页面，点击工具栏上的 Assemble 图标，选择列表中的视频下载。未发现来源时，可主动开启网络捕获，再播放视频。已加入的任务在桌面显示进度，支持取消和失败重试。
 
 支持点播 M3U8、公开抖音单视频和可直接访问的视频文件。需要同版本 Assemble 桌面程序、浏览器连接组件以及本机 FFmpeg 和 ffprobe。受保护、私人 Cookie、直播和 DRM 来源不支持。
 
-资料在本机处理，没有广告或遥测。仅在用户操作后检测当前页面；网络捕获需要另行授权。简体中文与 English，浅色、深色或跟随系统。
+视频来源在本机处理，备忘录保存在用户账户内。扩展没有广告或遥测。仅在用户操作后检测当前页面，网络捕获需要另行授权。简体中文与 English，浅色、深色或跟随系统。
 
-分类：Productivity。单一用途：发现用户当前网页的视频来源并交给本机 Assemble 下载。主要语言：简体中文；同时提供 English。
+分类：Productivity。用途是把用户选中的网页内容交给 Assemble。主要语言为简体中文，同时提供 English。
 
 ## 图像素材
 
@@ -36,10 +38,11 @@
 | 权限                        | 类型          | 面向审核的用途说明                                                                                                                                                                                                  |
 | --------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `activeTab`                 | required      | A toolbar click grants temporary access to the current page so the user can find its video sources.                                                                                                                 |
-| `scripting`                 | required      | Reads video elements and media links on the page selected by that toolbar action. It does not alter the page.                                                                                                       |
+| `scripting`                 | required      | Detects media and adds the selection toolbar on the current page when invoked by the user.                                                                                                                          |
+| `contextMenus`              | required      | Provides a Save to Assemble Memos command for selected text on HTTP(S) pages.                                                                                                                                       |
 | `storage`                   | required      | Keeps bounded detected sources in browser-session memory so closing the popup or restarting the extension worker does not lose the list.                                                                            |
 | `webRequest`                | required      | Detects media request URLs and response type/length only for tabs where the user explicitly enables network capture. Does not read cookies or response bodies.                                                      |
-| `nativeMessaging`           | required      | Sends a source selected by a Download click to the locally installed Assemble connector. The desktop app owns the download queue.                                                                                   |
+| `nativeMessaging`           | required      | Sends a source or text selected by the user to the locally installed Assemble connector.                                                                                                                            |
 | `http://*/*`, `https://*/*` | optional host | The user may enable capture on arbitrary video websites, including third-party video CDNs. Permission is requested only when the user clicks Capture network; code saves requests only for explicitly enabled tabs. |
 
 没有 `tabs`、`cookies`、`downloads`、静态全站注入、网页对扩展的外部消息入口或远程执行代码。原生宿主允许列表只匹配扩展的精确 ID。官方 `activeTab` 临时授权覆盖工具栏操作后的当前标签 URL 读取；真实 Chrome 已验证该流程。
@@ -51,6 +54,7 @@
 | 数据类型                                            | 处理         | 离开设备                                   | 用途                   |
 | --------------------------------------------------- | ------------ | ------------------------------------------ | ---------------------- |
 | 当前网页地址和标题、媒体地址                        | 是，本机临时 | 插件仅交给本机组件；桌面向所选源站发起下载 | 发现及下载所选视频     |
+| 用户主动保存的选中文字                              | 是           | 桌面写入账户私有备忘录                     | 保存网页摘录           |
 | 当前页捕获开启、已加入状态                          | 是，本机会话 | 否                                         | 控制捕获与避免重复加入 |
 | 语言、外观                                          | 是，本机持久 | 否                                         | 用户偏好               |
 | 身份、健康、金融、通信、精确位置、Cookie 和账户凭据 | 不主动读取   | 无此数据流                                 | 无                     |

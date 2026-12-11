@@ -49,6 +49,12 @@ const DICTIONARIES = [
   ["管理端·DHT", "apps/admin/src/locales/", "dht.zh-CN.json", "dht.en.json"],
   ["桌面界面", "apps/desktop/src/locales/", "zh-CN.json", "en.json"],
   [
+    "桌面·局域网静态服务",
+    "apps/desktop/src/locales/",
+    "local-sites.zh-CN.json",
+    "local-sites.en.json",
+  ],
+  [
     "桌面辅助文案",
     "apps/desktop/src/locales/",
     "text.zh-CN.json",

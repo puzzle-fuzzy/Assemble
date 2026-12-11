@@ -36,8 +36,8 @@ import type { ReminderView, Repeat, ScheduleView } from "@/lib/types";
 
 /** 正在填的表单；新建的没有 `original`。 */
 export type Form =
-  | { kind: "schedule"; original: ScheduleView | null }
-  | { kind: "reminder"; original: ReminderView | null };
+  | { kind: "schedule"; original: ScheduleView | null; initialDate?: string }
+  | { kind: "reminder"; original: ReminderView | null; initialDate?: string };
 
 /** 表单填好之后交出去的东西：时间已经换成 UTC，没填的可选项是 null。 */
 export interface Draft {
@@ -74,7 +74,8 @@ export function PlannerForm({
   const reminder = form.kind === "reminder" ? form.original : null;
   const [title, setTitle] = useState(schedule?.title ?? reminder?.title ?? "");
   const [at, setAt] = useState(
-    toLocalInput(schedule?.startAt ?? reminder?.dueAt ?? ""),
+    toLocalInput(schedule?.startAt ?? reminder?.dueAt ?? "") ||
+      (form.initialDate ? `${form.initialDate}T09:00` : ""),
   );
   const [end, setEnd] = useState(
     schedule?.endAt ? toLocalInput(schedule.endAt) : "",

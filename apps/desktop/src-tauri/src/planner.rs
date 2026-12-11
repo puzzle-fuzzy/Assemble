@@ -98,6 +98,8 @@ pub struct NotificationView {
 pub struct ScheduleView {
     pub id: String,
     pub version: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<ScheduleStatus>,
     /// 建立它的那台设备当时叫什么：助手写的和手建的，在界面上分得开。
     pub created_by: String,
     pub title: String,
@@ -109,6 +111,8 @@ pub struct ScheduleView {
     /// 提前多少分钟提醒；`None` 就是到点才提醒。
     pub remind_before: Option<u32>,
     pub notes: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub participants: Vec<assemble_protocol::contacts::Contact>,
     /// 一次性未来安排保留开始时刻；重复日程展开七天，含今天已过去的。
     pub occurrences: Vec<Timestamp>,
 }
@@ -125,6 +129,26 @@ pub struct ReminderView {
     pub notes: Option<String>,
 }
 
+/// 完整详情和工作名单共用同一份界面表示。
+pub fn schedule_view(schedule: &Schedule, occurrences: Vec<Timestamp>) -> ScheduleView {
+    ScheduleView {
+        id: schedule.id.clone(),
+        version: schedule.version,
+        status: None,
+        created_by: schedule.created_by.clone(),
+        title: schedule.content.title.clone(),
+        location: schedule.content.location.clone(),
+        start_at: schedule.content.start_at,
+        end_at: schedule.content.end_at,
+        repeat: schedule.content.repeat,
+        repeat_until: schedule.content.repeat_until,
+        remind_before: schedule.content.remind_before,
+        notes: schedule.content.notes.clone(),
+        participants: schedule.participants.clone(),
+        occurrences,
+    }
+}
+
 /// 把服务端的名单变成界面上的样子。只留还在进行中的：完成、取消的记录留在服务端，
 /// 但不必再摆给人看。
 pub fn view(planner: &Planner, focus: Option<&str>, compose: Option<Compose>) -> PlannerView {
@@ -136,20 +160,7 @@ pub fn view(planner: &Planner, focus: Option<&str>, compose: Option<Compose>) ->
         .filter_map(|schedule| {
             let occurrences = occurrences_of(schedule, since);
             // 七天里一场都没有的（比如每周一次、但已经过了这个星期的那一天）：不占地方。
-            (!occurrences.is_empty()).then(|| ScheduleView {
-                id: schedule.id.clone(),
-                version: schedule.version,
-                created_by: schedule.created_by.clone(),
-                title: schedule.content.title.clone(),
-                location: schedule.content.location.clone(),
-                start_at: schedule.content.start_at,
-                end_at: schedule.content.end_at,
-                repeat: schedule.content.repeat,
-                repeat_until: schedule.content.repeat_until,
-                remind_before: schedule.content.remind_before,
-                notes: schedule.content.notes.clone(),
-                occurrences,
-            })
+            (!occurrences.is_empty()).then(|| schedule_view(schedule, occurrences))
         })
         .collect();
     // 最近的一场在前的排前面；一样早的按标题，保证每次的次序一样。
@@ -622,6 +633,7 @@ mod tests {
             created_by: "本机".into(),
             created_at: nine,
             updated_at: nine,
+            participants: Vec::new(),
             content: assemble_protocol::schedule::ScheduleContent {
                 title: "周会".into(),
                 location: None,

@@ -11,7 +11,10 @@
   "video": "Video",
   "douyin": "Douyin",
   "preferences": "Display settings",
+  "enableClipper": "Enable selection tool for this page",
+  "clipperEnabled": "Return to the page, select text, then choose Save to Memos.",
   "error": {
+    "BROWSER_MEMO_PAGE_UNAVAILABLE": "The selection tool is unavailable on this page.",
     "PAGE_UNAVAILABLE": "Videos cannot be detected on this page.",
     "PERMISSION_DENIED": "Network capture was not enabled.",
     "SOURCE_EXPIRED": "The source expired. Refresh to scan again.",

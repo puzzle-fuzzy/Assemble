@@ -78,6 +78,7 @@ impl ScheduleRow {
             created_by: self.created_by.clone(),
             created_at: time(self.created_at),
             updated_at: time(self.updated_at),
+            participants: Vec::new(),
             content: self.content(),
         }
     }
@@ -104,8 +105,16 @@ pub async fn get(
     Path(id): Path<String>,
 ) -> Result<Json<Schedule>, ApiError> {
     Ok(Json(
-        load(&state.pool, &identity.account_id, &id).await?.view(),
+        read_view(&state.pool, &identity.account_id, &id).await?,
     ))
+}
+
+async fn read_view(pool: &sqlx::SqlitePool, account: &str, id: &str) -> Result<Schedule, ApiError> {
+    let mut tx = pool.begin().await?;
+    let mut schedule = load(&mut *tx, account, id).await?.view();
+    super::contacts::fill_schedules(&mut tx, account, std::slice::from_mut(&mut schedule)).await?;
+    tx.commit().await?;
+    Ok(schedule)
 }
 
 async fn insert(
@@ -225,9 +234,17 @@ pub async fn create(
         && let Some(existing) =
             mutated(&mut *tx, &identity.account_id, key, RESOURCE, &fingerprint).await?
     {
-        let row = load(&mut *tx, &identity.account_id, &existing).await?;
+        let mut schedule = load(&mut *tx, &identity.account_id, &existing)
+            .await?
+            .view();
+        super::contacts::fill_schedules(
+            &mut tx,
+            &identity.account_id,
+            std::slice::from_mut(&mut schedule),
+        )
+        .await?;
         tx.commit().await?;
-        return Ok((StatusCode::OK, Json(row.view())).into_response());
+        return Ok((StatusCode::OK, Json(schedule)).into_response());
     }
     insert_in_tx(&mut tx, &id, &identity, &content, now).await?;
     if let Some(key) = &key {
@@ -242,7 +259,7 @@ pub async fn create(
         .await?;
     }
     tx.commit().await?;
-    let row = load(&state.pool, &identity.account_id, &id).await?;
+    let row = read_view(&state.pool, &identity.account_id, &id).await?;
     audit::record(
         &state.pool,
         Some(&identity.account_id),
@@ -253,7 +270,7 @@ pub async fn create(
     )
     .await;
     publish(&state.hub, &state.pool, &identity.account_id).await;
-    Ok((StatusCode::CREATED, Json(row.view())).into_response())
+    Ok((StatusCode::CREATED, Json(row)).into_response())
 }
 
 /// `PUT /v1/schedules/{id}`：整份替换内容。版本号对不上、或日程已经结束，都被拒绝。
@@ -287,7 +304,7 @@ pub async fn update(
     write(&mut *tx, &row.id, &content, row.version + 1, now).await?;
     tx.commit().await?;
 
-    let updated = load(&state.pool, &identity.account_id, &row.id).await?;
+    let updated = read_view(&state.pool, &identity.account_id, &row.id).await?;
     audit::record(
         &state.pool,
         Some(&identity.account_id),
@@ -298,7 +315,7 @@ pub async fn update(
     )
     .await;
     publish(&state.hub, &state.pool, &identity.account_id).await;
-    Ok(Json(updated.view()))
+    Ok(Json(updated))
 }
 
 /// 改状态。版本号对不上就被拒绝；已经是目标状态时什么都不做。
@@ -332,7 +349,7 @@ async fn change_status(
         .await?;
     }
     tx.commit().await?;
-    let changed = load(&state.pool, &identity.account_id, &row.id).await?;
+    let changed = read_view(&state.pool, &identity.account_id, &row.id).await?;
     audit::record(
         &state.pool,
         Some(&identity.account_id),
@@ -343,7 +360,7 @@ async fn change_status(
     )
     .await;
     publish(&state.hub, &state.pool, &identity.account_id).await;
-    Ok(changed.view())
+    Ok(changed)
 }
 
 fn versioned(body: &[u8]) -> Result<Versioned, ApiError> {

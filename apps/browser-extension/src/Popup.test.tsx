@@ -89,3 +89,25 @@ test("网络权限由明确点击触发，中英文错误不回显诊断", async
   expect(Object.keys(en).sort()).toEqual(Object.keys(zh).sort());
   expect(Object.keys(en.error).sort()).toEqual(Object.keys(zh.error).sort());
 });
+
+test("只在点击后开启本页划词，不申请网络权限或直接保存", async () => {
+  const requests: PopupRequest[] = [];
+  let permissionCalls = 0;
+  const view = await render(
+    <Popup
+      send={async (request) => {
+        requests.push(request);
+        return { ok: true };
+      }}
+      requestCapture={async () => {
+        permissionCalls++;
+        return false;
+      }}
+    />,
+  );
+  expect(requests).toEqual([{ type: "scan" }]);
+  await click(button(view.host, "开启本页划词工具"));
+  expect(requests).toEqual([{ type: "scan" }, { type: "enableMemoClipper" }]);
+  expect(permissionCalls).toBe(0);
+  expect(text(view.host)).toContain("回到网页选中文字");
+});

@@ -21,6 +21,7 @@ export function Popup({ send, requestCapture }: PopupProps) {
   const [list, setList] = useState<SourceList>({ items: [], capturing: false });
   const [pending, setPending] = useState<string | null>("scan");
   const [error, setError] = useState<string | null>(null);
+  const [clipperEnabled, setClipperEnabled] = useState(false);
   const lock = useRef(false);
   const run = useCallback(
     async (request: PopupRequest) => {
@@ -32,6 +33,7 @@ export function Popup({ send, requestCapture }: PopupProps) {
         const reply = await send(request);
         if (reply.ok) {
           if (reply.list) setList(reply.list);
+          if (request.type === "enableMemoClipper") setClipperEnabled(true);
         } else setError(reply.code);
       } catch {
         setError("BROWSER_NOT_CONNECTED");
@@ -110,6 +112,20 @@ export function Popup({ send, requestCapture }: PopupProps) {
           </DropdownMenu>
         </div>
       </header>
+      {clipperEnabled ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          {t("clipperEnabled")}
+        </p>
+      ) : (
+        <Button
+          variant="outline"
+          className="self-start"
+          disabled={pending !== null}
+          onClick={() => void run({ type: "enableMemoClipper" })}
+        >
+          {t("enableClipper")}
+        </Button>
+      )}
       {error ? (
         <p role="alert" className="text-sm text-destructive">
           {errorText(error)}

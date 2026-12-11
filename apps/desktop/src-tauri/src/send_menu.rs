@@ -1,9 +1,9 @@
-//! Windows 右键菜单"用 Assemble 发送"在这台电脑上的状态。
+//! Windows 文件发送及文件夹静态服务菜单在这台电脑上的状态。
 //!
-//! 菜单本身是一行注册表（`assemble_device::send_menu`），指向这个可执行文件。
+//! 两种菜单共用一个开关，并始终指向当前可执行文件。
 //! 只有打包后的正式运行才登记：开发运行的可执行文件随时会被重新编译，位置不固定。
 //!
-//! 默认开着——装了 Assemble 的人，在文件上点右键就该看得到它；设置里可以关掉。
+//! 默认开着——文件上能发送，文件夹及其空白处能开启静态服务；设置里可以一起关掉。
 //! 每次启动都让注册表与设置对一遍：应用更新或挪了位置之后，菜单得指向新的那个。
 
 use assemble_store::json::StoreError;
@@ -34,7 +34,7 @@ pub fn state(settings: &Settings) -> SendMenuState {
 /// 启动时让注册表与设置一致。办不到（比如注册表不让写）也不妨碍启动：如实记下来。
 pub fn sync(settings: &Settings) {
     if let Some(Err(error)) = apply(settings) {
-        tracing::warn!(%error, "the send menu could not be updated");
+        tracing::warn!(%error, "the context menus could not be updated");
     }
 }
 
@@ -47,10 +47,14 @@ pub fn set(settings: &mut Settings, enabled: bool) -> Result<(), StoreError> {
     match apply(settings) {
         // 没办成就把设置改回去：免得界面说"开着"而实际没有。
         Some(Err(error)) => {
-            tracing::warn!(%error, "the send menu could not be changed");
+            tracing::warn!(%error, "the context menus could not be changed");
             settings.send_menu = previous;
+            // 两种菜单分开登记；其中一步失败时尽量恢复原选择，不能只回滚界面的开关。
+            if let Some(Err(restore_error)) = apply(settings) {
+                tracing::warn!(%restore_error, "the context menus could not be restored");
+            }
             Err(StoreError::Io(std::io::Error::other(
-                "the send menu could not be changed",
+                "the context menus could not be changed",
             )))
         }
         _ => Ok(()),
@@ -76,13 +80,17 @@ fn apply(settings: &Settings) -> Option<std::io::Result<()>> {
 /// 往注册表里登记或者去掉菜单。
 #[cfg(windows)]
 fn write_registry(settings: &Settings) -> std::io::Result<()> {
-    use assemble_device::send_menu;
+    use assemble_device::{send_menu, static_menu};
 
     if !wanted(settings) {
-        return send_menu::registry::remove();
+        let send_result = send_menu::registry::remove();
+        let static_result = static_menu::registry::remove();
+        return send_result.and(static_result);
     }
     // 这个可执行文件在哪；拿不到就什么都不登记。
-    std::env::current_exe().and_then(|application| send_menu::registry::install(&application))
+    let application = std::env::current_exe()?;
+    send_menu::registry::install(&application)?;
+    static_menu::registry::install(&application)
 }
 
 #[cfg(test)]
