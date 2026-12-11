@@ -58,9 +58,6 @@ const SETTINGS_FILE: &str = "settings.json";
 /// 回执与对账的时限。
 const SHORT_TIMEOUT: Duration = Duration::from_secs(6);
 
-/// 隔多久与服务器对一次账。比事件流的心跳长得多，平时只是一次很小的请求。
-pub(crate) const RESYNC_INTERVAL: Duration = Duration::from_mins(5);
-
 // ---- 设置 ----
 
 fn settings_path<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> PathBuf {

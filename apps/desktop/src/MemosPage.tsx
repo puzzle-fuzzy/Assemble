@@ -282,7 +282,13 @@ function MemosContent({
         }
       }
     },
-    { enabled: !pending && !busy, scope: query, identity: source },
+    {
+      enabled: !pending && !busy,
+      scope: query,
+      identity: source,
+      resources: ["memos"],
+      failed: listError,
+    },
   );
   function viewport() {
     return scrollArea.current?.querySelector<HTMLElement>(

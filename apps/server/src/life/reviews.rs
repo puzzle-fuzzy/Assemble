@@ -55,11 +55,26 @@ async fn insert(
 
 /// 建立最近一个到期日槽；队列可恢复，执行模型不在服务端。
 pub async fn enqueue_due(pool: &sqlx::SqlitePool, now: Timestamp) -> Result<(), ApiError> {
+    enqueue_due_accounts(pool, now).await.map(|_| ())
+}
+
+pub(super) async fn enqueue_due_accounts(
+    pool: &sqlx::SqlitePool,
+    now: Timestamp,
+) -> Result<Vec<String>, ApiError> {
     let (date, due) = life::daily_slot(now);
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let accounts:Vec<String>=sqlx::query_scalar("SELECT s.account_id FROM life_state s JOIN accounts a ON a.id=s.account_id WHERE s.sequence>s.processed_through AND a.suspended_at IS NULL AND EXISTS(SELECT 1 FROM life_captures c WHERE c.account_id=s.account_id AND c.sequence>s.processed_through AND julianday(json_extract(c.data,'$.updatedAt'))<=julianday(?))")
         .bind(encode(&due)?.trim_matches('"')).fetch_all(&mut *tx).await?;
+    let mut changed = Vec::new();
     for account in accounts {
+        let exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM life_reviews WHERE account_id=? AND slot_key=?)",
+        )
+        .bind(&account)
+        .bind(format!("scheduled:{date}"))
+        .fetch_one(&mut *tx)
+        .await?;
         insert(
             &mut tx,
             &account,
@@ -70,9 +85,12 @@ pub async fn enqueue_due(pool: &sqlx::SqlitePool, now: Timestamp) -> Result<(), 
             now,
         )
         .await?;
+        if !exists {
+            changed.push(account);
+        }
     }
     tx.commit().await?;
-    Ok(())
+    Ok(changed)
 }
 
 pub(super) async fn detail(

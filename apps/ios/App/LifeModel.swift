@@ -15,6 +15,8 @@ final class LifeModel {
     private var generation = UUID()
     private var revision = 0
     private var refreshTask: Task<Void, Never>?
+    private var retryTask: Task<Void, Never>?
+    private var retryAttempt = 0
     private var refreshQueued = false
     private var foreground = true
 
@@ -28,6 +30,7 @@ final class LifeModel {
     private(set) var changing = false
     private(set) var problem: String?
     private(set) var lastSyncedAt: Int64?
+    private(set) var contentRevision = 0
 
     var available: Bool { outbox != nil }
 
@@ -48,6 +51,9 @@ final class LifeModel {
 
     func deactivate() {
         generation = UUID()
+        retryTask?.cancel()
+        retryTask = nil
+        retryAttempt = 0
         refreshTask?.cancel()
         refreshTask = nil
         client = nil
@@ -65,6 +71,8 @@ final class LifeModel {
 
     func pause() {
         foreground = false
+        retryTask?.cancel()
+        retryTask = nil
         refreshTask?.cancel()
         refreshTask = nil
     }
@@ -76,6 +84,8 @@ final class LifeModel {
 
     func refreshSoon() {
         guard foreground, available, client != nil else { return }
+        retryTask?.cancel()
+        retryTask = nil
         if refreshing || refreshTask != nil {
             refreshQueued = true
             return
@@ -86,6 +96,20 @@ final class LifeModel {
             guard let self, mine == self.generation else { return }
             self.refreshTask = nil
             if self.refreshQueued { self.refreshSoon() }
+            else if self.problem != nil { self.retryRefresh(mine: mine) }
+            else { self.retryAttempt = 0 }
+        }
+    }
+
+    private func retryRefresh(mine: UUID) {
+        guard foreground, mine == generation else { return }
+        let delay = min(pow(2, Double(retryAttempt)), 30)
+        retryAttempt = min(retryAttempt + 1, 5)
+        retryTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            guard let self, mine == self.generation, self.foreground else { return }
+            self.retryTask = nil
+            self.refreshSoon()
         }
     }
 
@@ -127,6 +151,7 @@ final class LifeModel {
                     $0.status == $1.status ? $0.createdAt > $1.createdAt : $0.status == .open
                 }
                 lastSyncedAt = now()
+                contentRevision &+= 1
                 if pending.isEmpty { problem = nil }
             } catch {
                 guard mine == generation else { return }

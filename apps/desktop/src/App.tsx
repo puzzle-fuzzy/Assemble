@@ -25,6 +25,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@assemble/ui/item";
+import { ContentRevisionObserver } from "@assemble/ui/lib/content-changes";
 import { LoadingState } from "@assemble/ui/loading-state";
 import { PageBreadcrumbs } from "@assemble/ui/page-breadcrumbs";
 import { ArrowDownToLine, ArrowUpToLine, TextCursorInput } from "lucide-react";
@@ -139,7 +140,11 @@ const MediaPage = lazy(() =>
 
 import type { SystemNotification } from "@assemble/ui/lib/system-notifications";
 import { PlannerCard } from "@/PlannerCard";
-import { DesktopNotificationPlacement } from "@/SystemNotifications";
+import {
+  DesktopMessagesPage,
+  DesktopMessagesProvider,
+  DesktopNotificationPlacement,
+} from "@/SystemNotifications";
 
 export interface AppProps {
   /** 默认使用真实的桥接；测试时注入替身。 */
@@ -166,10 +171,21 @@ export function App({
   useDesktopTranslation();
   const { resolvedTheme } = useDisplayPreferences();
   const { snapshot, loadError } = useSnapshot(source);
+  const contentObserver = useRef(new ContentRevisionObserver());
+  const contentIdentity =
+    snapshot?.session.phase === "signedIn"
+      ? `${snapshot.session.account.id}:${snapshot.session.device.id}`
+      : null;
+  useEffect(() => {
+    contentObserver.current.apply(
+      contentIdentity,
+      snapshot?.contentRevisions ?? {},
+    );
+  }, [contentIdentity, snapshot?.contentRevisions]);
   const [accountPending, setAccountPending] = useState(false);
   const accountAction = useRef(false);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [section, setSection] = useState<Section>("transfers");
+  const [section, setSection] = useState<Section>("drive");
   const [updateOpen, setUpdateOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [notificationHeaderHost, setNotificationHeaderHost] =
@@ -208,14 +224,6 @@ export function App({
     id: string | null;
     revision: number;
   } | null>(null);
-  useEffect(() => {
-    if (!systemFocus || section !== systemFocus.section) return;
-    const target = systemFocus.id
-      ? document.getElementById(systemFocus.id)
-      : null;
-    (target ?? contentHeading.current)?.focus({ preventScroll: true });
-    target?.scrollIntoView?.({ block: "nearest" });
-  }, [systemFocus, section]);
   const phase = snapshot?.session.phase;
   const accountId =
     snapshot?.session.phase === "signedIn" ? snapshot.session.account.id : null;
@@ -284,7 +292,13 @@ export function App({
     setQueries((previous) => ({ ...previous, planner: "" }));
   }, [focused]);
 
-  const sectionLabel = SECTIONS().find((item) => item.id === section)?.label;
+  const sectionLabel =
+    section === "messages"
+      ? uiText("messages")
+      : section === "transfers"
+        ? uiText("transferTasks")
+        : SECTIONS().find((item) => item.id === section)?.label;
+  const transferTasks = snapshot?.transfers.filter(isDeviceTransferTask) ?? [];
   const driveFocusKey = currentDriveLocation?.currentId ?? null;
   const previousDriveFocus = useRef<string | null>(null);
   useEffect(() => {
@@ -302,6 +316,15 @@ export function App({
     if (previousSection.current !== section) contentHeading.current?.focus();
     previousSection.current = section;
   }, [section, sectionLabel, currentMediaLocation, currentDriveLocation]);
+
+  useEffect(() => {
+    if (!systemFocus || section !== systemFocus.section) return;
+    const target = systemFocus.id
+      ? document.getElementById(systemFocus.id)
+      : null;
+    (target ?? contentHeading.current)?.focus({ preventScroll: true });
+    target?.scrollIntoView?.({ block: "nearest" });
+  }, [systemFocus, section]);
 
   function navigate(next: Section) {
     if (next === "about") {
@@ -358,6 +381,28 @@ export function App({
     }
   }
 
+  function canOpenMessage(item: SystemNotification) {
+    const content = item.content;
+    if (content.type === "transferReceived")
+      return (
+        snapshot?.transfers.some(
+          (item) =>
+            item.id === content.transferId &&
+            item.target === "device" &&
+            item.direction === "in" &&
+            item.phase === "complete",
+        ) ?? false
+      );
+    return (
+      content.type === "sessionExpired" ||
+      (content.type === "transferFailed" &&
+        transferTasks.some((item) => item.id === content.transferId)) ||
+      (content.type === "downloadFailed" &&
+        (snapshot?.downloads.tasks.some((item) => item.id === content.taskId) ??
+          false))
+    );
+  }
+
   function openSystemNotification(item: SystemNotification) {
     const content = item.content;
     const next: Section =
@@ -408,393 +453,400 @@ export function App({
         className="h-dvh min-h-0 items-stretch"
         style={{ "--sidebar-width": "20rem" } as CSSProperties}
       >
-        <DesktopSidebar
-          section={section}
-          onNavigate={navigate}
-          overlayTitlebar={overlayTitlebar || windowsTitlebar}
-          canCollapse={windowsTitlebar}
-          session={snapshot?.session}
-          pending={accountPending}
-          onSignOut={() => void signOut()}
-          accountActions={
-            <div
-              ref={setNotificationSidebarHost}
-              className="shrink-0 empty:hidden"
-            />
-          }
-          onNavigateFocus={() => contentHeading.current?.focus()}
-        />
-        <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          <header
-            className={cn(
-              "flex h-12 shrink-0 items-center justify-between gap-2",
-              overlayTitlebar && "pl-24 md:pl-0",
-            )}
-          >
-            <div className="flex min-w-0 items-center gap-2 px-4">
-              {windowsTitlebar && <DesktopSidebarToggle />}
-              <DesktopMobileMenu
-                section={section}
-                onNavigate={navigate}
-                onNavigateFocus={() => contentHeading.current?.focus()}
-              />
-              <PageBreadcrumbs
-                ancestors={[
-                  {
-                    id: "app",
-                    label: "Assemble",
-                    href: "#transfers",
-                    onNavigate: () => navigate("transfers"),
-                    hideOnNarrow: true,
-                  },
-                  ...(currentMediaLocation
-                    ? [
-                        {
-                          id: "media",
-                          label: sectionLabel ?? "",
-                          href: "#media",
-                          onNavigate: currentMediaLocation.showList,
-                        },
-                      ]
-                    : []),
-                  ...(currentDriveLocation?.ancestors ?? []),
-                ]}
-                current={
-                  currentDriveLocation?.current ??
-                  currentMediaLocation?.title ??
-                  sectionLabel ??
-                  ""
-                }
-                currentRef={contentHeading}
-              />
-            </div>
-            {(overlayTitlebar || windowsTitlebar) && (
+        <DesktopMessagesProvider
+          source={source}
+          scope={accountId ?? "local"}
+          view={snapshot?.systemNotifications}
+        >
+          <DesktopSidebar
+            section={section}
+            onNavigate={navigate}
+            overlayTitlebar={overlayTitlebar || windowsTitlebar}
+            canCollapse={windowsTitlebar}
+            session={snapshot?.session}
+            pending={accountPending}
+            onSignOut={() => void signOut()}
+            accountActions={
               <div
-                aria-hidden="true"
-                className="min-w-12 flex-1 self-stretch select-none"
-                data-tauri-drag-region
-              />
-            )}
-            <div className="flex min-w-0 shrink-0 items-center gap-2 px-4">
-              <ServiceStatus
-                service={snapshot?.service}
-                signedIn={phase === "signedIn"}
-              />
-              <DesktopUpdate
-                source={source}
-                update={snapshot?.update}
-                open={updateOpen}
-                onOpenChange={setUpdateOpen}
-                onError={setActionError}
-              />
-              <div
-                ref={setNotificationHeaderHost}
+                ref={setNotificationSidebarHost}
                 className="shrink-0 empty:hidden"
               />
-              <WindowPinButton source={source} />
-              {windowsTitlebar && <WindowControls source={source} />}
-            </div>
-          </header>
-          <div className="shrink-0 px-4">
-            <ErrorToast message={loadError} />
-            <RemoteBanner
-              key={accountId ?? "remote-signedOut"}
-              source={remoteSource}
-              view={snapshot?.remote ?? { sessions: [] }}
-              ownId={
-                snapshot?.session.phase === "signedIn"
-                  ? snapshot.session.device.id
-                  : null
-              }
-              onOpen={() => navigate("remote")}
-            />
-            {snapshot?.notice ? (
-              <NoticeLine
-                notice={snapshot.notice}
-                onDismiss={() => void dismiss(source)}
-              />
-            ) : null}
-            <ErrorToast
-              message={
-                actionError
-                  ? messageFor(toBridgeError({ code: actionError }))
-                  : null
-              }
-            />
-          </div>
-          {section === "memos" ? (
-            <section
-              id="view-memos"
-              aria-label={memoText("title")}
-              className="min-h-0 flex-1 pt-1"
-            >
-              <Suspense
-                fallback={
-                  <LoadingState
-                    className="h-64 w-full"
-                    label={memoText("loading")}
-                  />
-                }
-              >
-                <MemosPage
-                  key={accountId ?? "signedOut"}
-                  source={memoSource}
-                  accountId={accountId}
-                  onSignIn={() => navigate("account")}
-                />
-              </Suspense>
-            </section>
-          ) : null}
-          <ScrollArea
-            hidden={section === "memos"}
-            className="min-h-0 min-w-0 flex-1 [&>[data-slot=scroll-area-viewport]]:overscroll-y-contain"
-          >
-            {/* Card 的外描边需要留在滚动区内，避免顶部贴边时被视口裁掉。 */}
-            <div className="@container mx-auto flex w-full min-w-0 flex-col gap-4 p-4 pt-1">
-              {/* 只隐藏非当前页面，同一账户的草稿与进行中的操作继续保留。 */}
-              {section === "localSites" && (
-                <section
-                  id="view-localSites"
-                  aria-label={localSitesText("title")}
-                >
-                  <LocalSitesPage
-                    source={localSitesSource}
-                    sendMenu={snapshot?.sendMenu}
-                  />
-                </section>
+            }
+            onNavigateFocus={() => contentHeading.current?.focus()}
+          />
+          <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+            <header
+              className={cn(
+                "flex h-12 shrink-0 items-center justify-between gap-2",
+                overlayTitlebar && "pl-24 md:pl-0",
               )}
-              <section
-                id="view-downloads"
-                aria-label={
-                  SECTIONS().find((item) => item.id === "downloads")?.label
-                }
-                hidden={section !== "downloads"}
-              >
-                <DownloadsPage
-                  source={source}
-                  view={snapshot?.downloads}
-                  focusRequest={
-                    systemFocus?.section === "downloads" ? systemFocus : null
-                  }
+            >
+              <div className="flex min-w-0 items-center gap-2 px-4">
+                {windowsTitlebar && <DesktopSidebarToggle />}
+                <DesktopMobileMenu
+                  section={section}
+                  onNavigate={navigate}
+                  onNavigateFocus={() => contentHeading.current?.focus()}
                 />
-              </section>
-              <section
-                id="view-transfers"
-                aria-label={uiText("fileTransfers")}
-                hidden={section !== "transfers"}
-              >
-                <TransfersCard
-                  key={accountId ?? "signedOut"}
+                <PageBreadcrumbs
+                  ancestors={[
+                    {
+                      id: "app",
+                      label: "Assemble",
+                      href: "#drive",
+                      onNavigate: () => navigate("drive"),
+                      hideOnNarrow: true,
+                    },
+                    ...(currentMediaLocation
+                      ? [
+                          {
+                            id: "media",
+                            label: sectionLabel ?? "",
+                            href: "#media",
+                            onNavigate: currentMediaLocation.showList,
+                          },
+                        ]
+                      : []),
+                    ...(currentDriveLocation?.ancestors ?? []),
+                  ]}
+                  current={
+                    currentDriveLocation?.current ??
+                    currentMediaLocation?.title ??
+                    sectionLabel ??
+                    ""
+                  }
+                  currentRef={contentHeading}
+                />
+              </div>
+              {(overlayTitlebar || windowsTitlebar) && (
+                <div
+                  aria-hidden="true"
+                  className="min-w-12 flex-1 self-stretch select-none"
+                  data-tauri-drag-region
+                />
+              )}
+              <div className="flex min-w-0 shrink-0 items-center gap-2 px-4">
+                <ServiceStatus
+                  service={snapshot?.service}
+                  signedIn={phase === "signedIn"}
+                />
+                <DesktopUpdate
                   source={source}
-                  snapshot={snapshot}
+                  update={snapshot?.update}
+                  open={updateOpen}
+                  onOpenChange={setUpdateOpen}
                   onError={setActionError}
-                  query={queries.transfers ?? ""}
-                  onQueryChange={(value) =>
-                    setQueries((previous) => ({
-                      ...previous,
-                      transfers: value,
-                    }))
-                  }
                 />
-              </section>
+                <div
+                  ref={setNotificationHeaderHost}
+                  className="shrink-0 empty:hidden"
+                />
+                <WindowPinButton source={source} />
+                {windowsTitlebar && <WindowControls source={source} />}
+              </div>
+            </header>
+            <div className="shrink-0 px-4">
+              <ErrorToast message={loadError} />
+              <RemoteBanner
+                key={accountId ?? "remote-signedOut"}
+                source={remoteSource}
+                view={snapshot?.remote ?? { sessions: [] }}
+                ownId={
+                  snapshot?.session.phase === "signedIn"
+                    ? snapshot.session.device.id
+                    : null
+                }
+                onOpen={() => navigate("remote")}
+              />
+              {snapshot?.notice ? (
+                <NoticeLine
+                  notice={snapshot.notice}
+                  onDismiss={() => void dismiss(source)}
+                />
+              ) : null}
+              <ErrorToast
+                message={
+                  actionError
+                    ? messageFor(toBridgeError({ code: actionError }))
+                    : null
+                }
+              />
+            </div>
+            {section === "memos" ? (
               <section
-                id="view-drive"
-                aria-label={uiText("cloudDrive")}
-                hidden={section !== "drive"}
+                id="view-memos"
+                aria-label={memoText("title")}
+                className="min-h-0 flex-1 pt-1"
               >
-                <DriveWorkspace
-                  active={section === "drive"}
-                  key={accountId ?? "signedOut"}
-                  source={source}
-                  snapshot={snapshot}
-                  onLocationChange={updateDriveLocation}
-                  toolbarActions={sharedTextAction}
-                  progress={snapshot?.transfers
-                    .filter(
-                      (item) =>
-                        item.target === "drive" &&
-                        item.direction === "out" &&
-                        ["queued", "inProgress", "paused", "failed"].includes(
-                          item.phase,
-                        ),
-                    )
-                    .map((transfer) => (
-                      <TransferRow
-                        key={transfer.id}
-                        source={source}
-                        transfer={transfer}
-                        onError={setActionError}
-                        showPeer={false}
-                      />
-                    ))}
-                  legacy={
-                    <DriveCard
-                      key={accountId ?? "signedOut"}
-                      source={source}
-                      snapshot={snapshot}
-                      onError={setActionError}
-                      toolbarActions={sharedTextAction}
-                      query={queries.drive ?? ""}
-                      onQueryChange={(value) =>
-                        setQueries((previous) => ({
-                          ...previous,
-                          drive: value,
-                        }))
-                      }
+                <Suspense
+                  fallback={
+                    <LoadingState
+                      className="h-64 w-full"
+                      label={memoText("loading")}
                     />
                   }
-                />
+                >
+                  <MemosPage
+                    key={accountId ?? "signedOut"}
+                    source={memoSource}
+                    accountId={accountId}
+                    onSignIn={() => navigate("account")}
+                  />
+                </Suspense>
               </section>
-              <section
-                id={viewingContacts ? "view-contacts" : "view-planner"}
-                aria-label={uiText(
-                  viewingContacts ? "addressBook" : "schedulesAndReminders",
-                )}
-                hidden={!plannerActive}
-              >
-                <PlannerCard
-                  key={accountId ?? "signedOut"}
-                  active={plannerActive}
-                  mode={viewingContacts ? "contacts" : "schedule"}
-                  source={source}
-                  snapshot={snapshot}
-                  onError={setActionError}
-                  query={
-                    queries[viewingContacts ? "contacts" : "planner"] ?? ""
-                  }
-                  onQueryChange={(value) =>
-                    setQueries((previous) => ({
-                      ...previous,
-                      [viewingContacts ? "contacts" : "planner"]: value,
-                    }))
-                  }
-                />
-              </section>
-              <section
-                id="view-settings"
-                aria-label={uiText("deviceSettings")}
-                hidden={section !== "settings"}
-              >
-                <div className="flex w-full max-w-3xl flex-col gap-3">
-                  <Button
-                    className="self-end"
-                    variant="outline"
-                    aria-controls="desktop-update-panel"
-                    aria-haspopup="dialog"
-                    aria-expanded={updateOpen}
-                    onClick={() => setUpdateOpen(true)}
+            ) : null}
+            <ScrollArea
+              hidden={section === "memos"}
+              className="min-h-0 min-w-0 flex-1 [&>[data-slot=scroll-area-viewport]]:overscroll-y-contain"
+            >
+              {/* Card 的外描边需要留在滚动区内，避免顶部贴边时被视口裁掉。 */}
+              <div className="@container mx-auto flex w-full min-w-0 flex-col gap-4 p-4 pt-1">
+                {/* 只隐藏非当前页面，同一账户的草稿与进行中的操作继续保留。 */}
+                {section === "localSites" && (
+                  <section
+                    id="view-localSites"
+                    aria-label={localSitesText("title")}
                   >
-                    {uiText("softwareUpdates")}
+                    <LocalSitesPage
+                      source={localSitesSource}
+                      sendMenu={snapshot?.sendMenu}
+                    />
+                  </section>
+                )}
+                <section
+                  id="view-downloads"
+                  aria-label={
+                    SECTIONS().find((item) => item.id === "downloads")?.label
+                  }
+                  hidden={section !== "downloads"}
+                >
+                  <DownloadsPage
+                    source={source}
+                    view={snapshot?.downloads}
+                    focusRequest={
+                      systemFocus?.section === "downloads" ? systemFocus : null
+                    }
+                  />
+                </section>
+                <section
+                  id="view-messages"
+                  aria-label={uiText("messages")}
+                  hidden={section !== "messages"}
+                >
+                  <DesktopMessagesPage
+                    key={accountId ?? "local"}
+                    onNavigate={openSystemNotification}
+                    canNavigate={canOpenMessage}
+                    onShowTransfers={() => navigate("transfers")}
+                    transferCount={transferTasks.length}
+                  />
+                </section>
+                <section
+                  id="view-transfers"
+                  aria-label={uiText("transferTasks")}
+                  hidden={section !== "transfers"}
+                >
+                  <Button
+                    className="mb-3"
+                    variant="ghost"
+                    onClick={() => navigate("messages")}
+                  >
+                    {uiText("backToMessages")}
                   </Button>
-                  <PersonalizationSettings />
-                  <LaunchCard
+                  <TransfersCard
+                    key={accountId ?? "signedOut"}
                     source={source}
                     snapshot={snapshot}
                     onError={setActionError}
-                  />
-                </div>
-              </section>
-              {section === "remote" && phase === "signedIn" ? (
-                <section id="view-remote" aria-label={remoteText("title")}>
-                  <RemotePage
-                    key={accountId ?? "signedOut"}
-                    source={remoteSource}
-                    view={snapshot?.remote ?? { sessions: [] }}
-                    devices={snapshot?.devices ?? []}
-                    ownId={
-                      snapshot?.session.phase === "signedIn"
-                        ? snapshot.session.device.id
-                        : null
+                    query={queries.transfers ?? ""}
+                    onQueryChange={(value) =>
+                      setQueries((previous) => ({
+                        ...previous,
+                        transfers: value,
+                      }))
                     }
-                    onSendFiles={() => {
-                      void source
-                        .startSend()
-                        .catch((error: unknown) =>
-                          toast.error(messageFor(toBridgeError(error))),
-                        );
-                    }}
                   />
                 </section>
-              ) : null}
-              {section === "media" ? (
-                <section id="view-media" aria-label={uiText("moviesAndTV")}>
-                  <Suspense
-                    fallback={
-                      <LoadingState
-                        className="h-64 w-full"
-                        label={uiText("loadingMediaLibrary")}
+                <section
+                  id="view-drive"
+                  aria-label={uiText("cloudDrive")}
+                  hidden={section !== "drive"}
+                >
+                  <DriveWorkspace
+                    active={section === "drive"}
+                    key={accountId ?? "signedOut"}
+                    source={source}
+                    snapshot={snapshot}
+                    onLocationChange={updateDriveLocation}
+                    toolbarActions={sharedTextAction}
+                    progress={snapshot?.transfers
+                      .filter(
+                        (item) =>
+                          item.target === "drive" &&
+                          item.direction === "out" &&
+                          ["queued", "inProgress", "paused", "failed"].includes(
+                            item.phase,
+                          ),
+                      )
+                      .map((transfer) => (
+                        <TransferRow
+                          key={transfer.id}
+                          source={source}
+                          transfer={transfer}
+                          onError={setActionError}
+                          showPeer={false}
+                        />
+                      ))}
+                    legacy={
+                      <DriveCard
+                        key={accountId ?? "signedOut"}
+                        source={source}
+                        snapshot={snapshot}
+                        onError={setActionError}
+                        toolbarActions={sharedTextAction}
+                        query={queries.drive ?? ""}
+                        onQueryChange={(value) =>
+                          setQueries((previous) => ({
+                            ...previous,
+                            drive: value,
+                          }))
+                        }
                       />
                     }
-                  >
-                    <MediaPage
-                      key={accountId ?? "anonymous"}
-                      source={mediaSource}
-                      accountId={accountId}
-                      onSignIn={() => navigate("account")}
-                      onLocationChange={setMediaLocation}
-                      onBrowseLibrary={() => {
+                  />
+                </section>
+                <section
+                  id={viewingContacts ? "view-contacts" : "view-planner"}
+                  aria-label={uiText(
+                    viewingContacts ? "addressBook" : "schedulesAndReminders",
+                  )}
+                  hidden={!plannerActive}
+                >
+                  <PlannerCard
+                    key={accountId ?? "signedOut"}
+                    active={plannerActive}
+                    mode={viewingContacts ? "contacts" : "schedule"}
+                    source={source}
+                    snapshot={snapshot}
+                    onError={setActionError}
+                    query={
+                      queries[viewingContacts ? "contacts" : "planner"] ?? ""
+                    }
+                    onQueryChange={(value) =>
+                      setQueries((previous) => ({
+                        ...previous,
+                        [viewingContacts ? "contacts" : "planner"]: value,
+                      }))
+                    }
+                  />
+                </section>
+                <section
+                  id="view-settings"
+                  aria-label={uiText("deviceSettings")}
+                  hidden={section !== "settings"}
+                >
+                  <div className="flex w-full max-w-3xl flex-col gap-3">
+                    <Button
+                      className="self-end"
+                      variant="outline"
+                      aria-controls="desktop-update-panel"
+                      aria-haspopup="dialog"
+                      aria-expanded={updateOpen}
+                      onClick={() => setUpdateOpen(true)}
+                    >
+                      {uiText("softwareUpdates")}
+                    </Button>
+                    <PersonalizationSettings />
+                    <LaunchCard
+                      source={source}
+                      snapshot={snapshot}
+                      onError={setActionError}
+                    />
+                  </div>
+                </section>
+                {section === "remote" && phase === "signedIn" ? (
+                  <section id="view-remote" aria-label={remoteText("title")}>
+                    <RemotePage
+                      key={accountId ?? "signedOut"}
+                      source={remoteSource}
+                      view={snapshot?.remote ?? { sessions: [] }}
+                      devices={snapshot?.devices ?? []}
+                      ownId={
+                        snapshot?.session.phase === "signedIn"
+                          ? snapshot.session.device.id
+                          : null
+                      }
+                      onSendFiles={() => {
                         void source
-                          .openPublicMedia()
+                          .startSend()
                           .catch((error: unknown) =>
                             toast.error(messageFor(toBridgeError(error))),
                           );
                       }}
                     />
-                  </Suspense>
-                </section>
-              ) : null}
-              <section
-                id="view-account"
-                aria-label={uiText("accountCenter")}
-                hidden={section !== "account"}
-              >
-                <div
-                  key={accountId ?? "signedOut"}
-                  className="flex w-full max-w-3xl flex-col gap-4"
+                  </section>
+                ) : null}
+                {section === "media" ? (
+                  <section id="view-media" aria-label={uiText("moviesAndTV")}>
+                    <Suspense
+                      fallback={
+                        <LoadingState
+                          className="h-64 w-full"
+                          label={uiText("loadingMediaLibrary")}
+                        />
+                      }
+                    >
+                      <MediaPage
+                        key={accountId ?? "anonymous"}
+                        source={mediaSource}
+                        accountId={accountId}
+                        onSignIn={() => navigate("account")}
+                        onLocationChange={setMediaLocation}
+                        onBrowseLibrary={() => {
+                          void source
+                            .openPublicMedia()
+                            .catch((error: unknown) =>
+                              toast.error(messageFor(toBridgeError(error))),
+                            );
+                        }}
+                      />
+                    </Suspense>
+                  </section>
+                ) : null}
+                <section
+                  id="view-account"
+                  aria-label={uiText("accountCenter")}
+                  hidden={section !== "account"}
                 >
-                  <SessionCard
-                    source={source}
-                    snapshot={snapshot}
-                    onError={setActionError}
-                    onSignOut={signOut}
-                    busy={accountPending}
-                  />
-                  <DevicesCard
-                    source={source}
-                    snapshot={snapshot}
-                    onError={setActionError}
-                  />
-                </div>
-              </section>
-            </div>
-          </ScrollArea>
-        </main>
-        <DesktopNotificationPlacement
-          key={accountId ?? "local"}
-          headerHost={notificationHeaderHost}
-          sidebarHost={notificationSidebarHost}
-          canCollapse={windowsTitlebar}
-          source={source}
-          view={snapshot?.systemNotifications}
-          onNavigate={openSystemNotification}
-          canNavigate={(item) =>
-            item.content.type === "sessionExpired" ||
-            (item.content.type === "transferFailed" &&
-              (snapshot?.transfers.some(
-                (transfer) =>
-                  item.content.type === "transferFailed" &&
-                  transfer.id === item.content.transferId,
-              ) ??
-                false)) ||
-            (item.content.type === "downloadFailed" &&
-              (snapshot?.downloads.tasks.some(
-                (task) =>
-                  item.content.type === "downloadFailed" &&
-                  task.id === item.content.taskId,
-              ) ??
-                false))
-          }
-        />
+                  <div
+                    key={accountId ?? "signedOut"}
+                    className="flex w-full max-w-3xl flex-col gap-4"
+                  >
+                    <SessionCard
+                      source={source}
+                      snapshot={snapshot}
+                      onError={setActionError}
+                      onSignOut={signOut}
+                      busy={accountPending}
+                    />
+                    <DevicesCard
+                      source={source}
+                      snapshot={snapshot}
+                      onError={setActionError}
+                    />
+                  </div>
+                </section>
+              </div>
+            </ScrollArea>
+          </main>
+          <DesktopNotificationPlacement
+            headerHost={notificationHeaderHost}
+            sidebarHost={notificationSidebarHost}
+            canCollapse={windowsTitlebar}
+            onOpen={() => navigate("messages")}
+            active={section === "messages"}
+          />
+        </DesktopMessagesProvider>
       </SidebarProvider>
       <SharedTextDialog
         key={sharedTextScope}
@@ -1233,7 +1285,15 @@ const CANCELLABLE: ReadonlySet<TransferView["phase"]> = new Set([
   "paused",
 ]);
 
-/** 文件传输。收到的自动存进接收位置；发出去的从这里发起，也在这里看得到结果。 */
+function isDeviceTransferTask(transfer: TransferView): boolean {
+  return (
+    transfer.target === "device" &&
+    (CANCELLABLE.has(transfer.phase) ||
+      (transfer.phase === "failed" && transfer.failure !== "cancelled"))
+  );
+}
+
+/** 从消息进入的待处理传输；完成收件的记录由消息列表承担。 */
 function TransfersCard({
   source,
   snapshot,
@@ -1259,10 +1319,11 @@ function TransfersCard({
   // 没登录就没有传输记录，这一块不出现。
   if (snapshot == null || snapshot.session.phase !== "signedIn") return null;
 
+  const tasks = snapshot.transfers.filter(isDeviceTransferTask);
   return (
     <Card>
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
-        <CardTitle className="sr-only">{uiText("transfers")}</CardTitle>
+        <CardTitle className="sr-only">{uiText("transferTasks")}</CardTitle>
         <Input
           className="w-full sm:w-64"
           aria-label={uiText("searchFileTransfers")}
@@ -1282,13 +1343,13 @@ function TransfersCard({
         </CardAction>
       </CardHeader>
       <CardContent className="flex flex-col">
-        {snapshot.transfers.length === 0 ? (
+        {tasks.length === 0 ? (
           <Empty>
             <EmptyHeader>
-              <EmptyTitle>{uiText("noTransfersYet")}</EmptyTitle>
+              <EmptyTitle>{uiText("noTransferTasks")}</EmptyTitle>
             </EmptyHeader>
           </Empty>
-        ) : snapshot.transfers.filter((item) =>
+        ) : tasks.filter((item) =>
             `${item.name} ${item.peer} ${transferStatus(item)}`
               .toLocaleLowerCase()
               .includes(query.trim().toLocaleLowerCase()),
@@ -1299,7 +1360,7 @@ function TransfersCard({
             </EmptyHeader>
           </Empty>
         ) : (
-          snapshot.transfers
+          tasks
             .filter((transfer) =>
               `${transfer.name} ${transfer.peer} ${transferStatus(transfer)}`
                 .toLocaleLowerCase()

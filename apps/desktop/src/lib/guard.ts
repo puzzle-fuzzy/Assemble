@@ -434,6 +434,7 @@ export function isSessionView(value: unknown): value is SessionView {
   }
 }
 
+import { isContentRevisions } from "@assemble/ui/lib/content-changes";
 import { isSystemNotifications } from "@assemble/ui/lib/system-notifications";
 import { isDownloadsView } from "./downloads";
 import { isRemoteView } from "./remote";
@@ -458,6 +459,7 @@ export function isSnapshot(value: unknown): value is Snapshot {
   const service = value.service;
   return (
     isSnapshotRevision(value.snapshotRevision) &&
+    isContentRevisions(value.contentRevisions) &&
     isRecord(service) &&
     isSystemNotifications(value.systemNotifications) &&
     isDownloadsView(value.downloads) &&

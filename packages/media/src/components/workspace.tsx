@@ -303,6 +303,8 @@ function WorkspaceContent({
         (presentation !== "grid" || Boolean(selected)),
       scope: `${accountKey}:${JSON.stringify(query)}:${selected?.id ?? ""}:${revision}`,
       identity: client,
+      resources: ["media"],
+      failed: Boolean(autoError || listTask.error),
     },
   );
   const allowed =

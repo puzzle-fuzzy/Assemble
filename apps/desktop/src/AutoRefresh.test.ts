@@ -3,6 +3,7 @@ import {
   observeAutoRefresh,
   useAutoRefresh,
 } from "@assemble/ui/hooks/use-auto-refresh";
+import { invalidateContent } from "@assemble/ui/lib/content-changes";
 import { act, createElement, useEffect, useState } from "react";
 import { cleanup, render } from "./test-support/dom";
 
@@ -16,8 +17,11 @@ afterEach(async () => {
     value: "visible",
   });
 });
-function watch(read: (signal: AbortSignal) => Promise<unknown>, interval = 10) {
-  const stop = observeAutoRefresh(read, interval);
+function watch(read: (signal: AbortSignal) => Promise<unknown>) {
+  const stop = observeAutoRefresh(read, {
+    resources: ["memos"],
+    retryDelay: 10,
+  });
   releases.push(stop);
   return stop;
 }
@@ -40,18 +44,54 @@ function Reader({
   return null;
 }
 
-test("无需按钮自动读取，网络恢复与回到页面立即补齐，失败后继续重试", async () => {
+test("变化触发读取，网络恢复立即补齐，只有失败才退避重试", async () => {
   let calls = 0;
   watch(async () => {
     calls++;
     if (calls === 1) throw new Error("offline");
   });
+  invalidateContent(["memos"]);
   const deadline = Date.now() + 1_000;
   while (calls < 2 && Date.now() < deadline) await sleep(5);
   expect(calls).toBeGreaterThanOrEqual(2);
   const before = calls;
   window.dispatchEvent(new Event("online"));
+  await sleep(0);
   expect(calls).toBe(before + 1);
+});
+
+test("健康空闲时没有定时读取，不相关类别不触发，连续变化合并", async () => {
+  let calls = 0;
+  watch(async () => {
+    calls++;
+  });
+  await sleep(35);
+  expect(calls).toBe(0);
+  invalidateContent(["drive"]);
+  await sleep(0);
+  expect(calls).toBe(0);
+  invalidateContent(["memos"]);
+  invalidateContent(["memos"]);
+  await sleep(0);
+  expect(calls).toBe(1);
+  await sleep(35);
+  expect(calls).toBe(1);
+});
+
+test("读取期间再有变化，取消旧结果并在结束后补读", async () => {
+  const pending = Promise.withResolvers<void>();
+  const signals: AbortSignal[] = [];
+  watch(async (signal) => {
+    signals.push(signal);
+    if (signals.length === 1) await pending.promise;
+  });
+  invalidateContent(["memos"]);
+  await sleep(0);
+  invalidateContent(["memos"]);
+  expect(signals[0]?.aborted).toBe(true);
+  pending.resolve();
+  await sleep(0);
+  expect(signals).toHaveLength(2);
 });
 
 test("慢请求期间多次焦点及网络事件不叠加读取，停止后不再重试", async () => {
@@ -93,6 +133,7 @@ test("页面隐藏期间暂停读取，恢复可见后立即对账", async () =>
     value: "visible",
   });
   document.dispatchEvent(new Event("visibilitychange"));
+  await sleep(0);
   expect(calls).toBe(1);
 });
 

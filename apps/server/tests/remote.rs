@@ -355,6 +355,54 @@ async fn consent_direction_latest_frame_input_ack_and_revocation_cross_real_http
 }
 
 #[tokio::test]
+async fn only_remote_polling_desktops_appear_as_hosts_without_changing_device_authorizations() {
+    let mut f = fixture().await;
+    let controller = register(&f, 'a', "Windows", Platform::Windows).await;
+    let host = register(&f, 'b', "Mac", Platform::Macos).await;
+    let assistant = register(&f, 'c', "助手", Platform::Macos).await;
+    let phone = register(&f, 'd', "手机", Platform::Ios).await;
+
+    let options = controller.options();
+    let hosts = || controller.remote_sessions(&options);
+    assert!(hosts().await.unwrap().host_ids.is_empty());
+    phone.remote_sessions(&phone.options()).await.unwrap();
+    let host_view = host.remote_sessions(&host.options()).await.unwrap();
+    assert_eq!(
+        host_view.host_ids.as_slice(),
+        std::slice::from_ref(&controller.device.id)
+    );
+    assert_eq!(
+        hosts().await.unwrap().host_ids.as_slice(),
+        std::slice::from_ref(&host.device.id)
+    );
+
+    let devices = controller.devices(&controller.options()).await.unwrap();
+    assert!(devices.iter().any(|d| d.id == host.device.id && !d.online));
+    assert!(devices.iter().any(|d| d.id == assistant.device.id));
+    assert_eq!(
+        assistant.me(&assistant.options()).await.unwrap().device.id,
+        assistant.device.id
+    );
+
+    let other = assemble_server::accounts::create(
+        &f.server.state.pool,
+        "other",
+        "Other",
+        assemble_server::SecretString::new(PASSWORD),
+    )
+    .await
+    .unwrap();
+    sqlx::query("UPDATE devices SET account_id=? WHERE id=?")
+        .bind(&other.id)
+        .bind(&host.device.id)
+        .execute(&f.server.state.pool)
+        .await
+        .unwrap();
+    assert!(hosts().await.unwrap().host_ids.is_empty());
+    f.server.stop().await;
+}
+
+#[tokio::test]
 async fn unavailable_foreign_and_non_desktop_devices_cannot_be_used() {
     let mut f = fixture().await;
     let controller = register(&f, 'a', "电脑", Platform::Windows).await;

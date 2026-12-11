@@ -138,9 +138,8 @@ fn admin_routes() -> Router<Shared> {
     crate::admin::routes().merge(crate::sites::device_routes())
 }
 
-/// 组装全部路由。
-pub fn router(state: Shared) -> Router {
-    let browser_routes = Router::new()
+fn browser_routes() -> Router<Shared> {
+    Router::new()
         .merge(crate::web::routes())
         .merge(crate::register::routes())
         .merge(crate::account::routes())
@@ -148,13 +147,19 @@ pub fn router(state: Shared) -> Router {
         .merge(crate::github::routes())
         .merge(crate::desktop_login::routes())
         .merge(crate::pairing::routes())
-        .layer(DefaultBodyLimit::max(16 * 1024));
+        .layer(DefaultBodyLimit::max(16 * 1024))
+}
+
+/// 组装全部路由。
+pub fn router(state: Shared) -> Router {
+    let content_changes =
+        axum::middleware::from_fn_with_state(Arc::clone(&state), crate::content_changes::observe);
     let site_guard =
         axum::middleware::from_fn_with_state(Arc::clone(&state), crate::sites::primary_guard);
     Router::new()
         .route(HEALTH_PATH, get(health))
         .route(READY_PATH, get(ready))
-        .merge(browser_routes)
+        .merge(browser_routes())
         .merge(admin_routes())
         .merge(crate::media::routes())
         .merge(crate::memos::routes())
@@ -192,6 +197,10 @@ pub fn router(state: Shared) -> Router {
             patch(crate::devices::rename_device).delete(crate::devices::remove_device),
         )
         .route(EVENT_STREAM_PATH, get(stream))
+        .route(
+            assemble_protocol::content::CHANGES_PATH,
+            get(crate::web_events::stream),
+        )
         // 发送到设备：正文是文件的字节
         .route(
             "/v1/sends",
@@ -243,6 +252,7 @@ pub fn router(state: Shared) -> Router {
             post(crate::planner::notifications::read_all),
         )
         .layer(DefaultBodyLimit::max(upload_limit()))
+        .layer(content_changes)
         .layer(site_guard)
         .layer(axum::middleware::from_fn(crate::request_log::observe))
         .with_state(state)

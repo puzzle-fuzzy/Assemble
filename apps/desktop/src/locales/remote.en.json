@@ -10,7 +10,7 @@
   "audioUnavailable": "System audio is unavailable. Check the output device and recording permissions.",
   "videoFallback": "Video decoding is unavailable. Using compatible screen images.",
   "connect": "Connect",
-  "empty": "No other computers are online",
+  "empty": "No other computers support remote control",
   "signIn": "Sign in through Account center first",
   "incoming": "wants to control this computer",
   "hosting": "is controlling this computer",

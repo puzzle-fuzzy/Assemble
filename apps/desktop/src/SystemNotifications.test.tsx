@@ -4,7 +4,10 @@ import type { SystemNotification } from "@assemble/ui/lib/system-notifications";
 import { act } from "react";
 import { App } from "./App";
 import { BridgeError } from "./lib/bridge";
-import { DesktopSystemNotifications } from "./SystemNotifications";
+import {
+  DesktopMessagesPage,
+  DesktopMessagesProvider,
+} from "./SystemNotifications";
 import {
   cleanup,
   click,
@@ -12,41 +15,17 @@ import {
   render,
   settle,
 } from "./test-support/dom";
-import { FakeBridge, snapshot, transfer } from "./test-support/fakes";
+import {
+  ACCOUNT,
+  FakeBridge,
+  signedIn,
+  snapshot,
+  transfer,
+} from "./test-support/fakes";
 
 afterEach(async () => {
   await cleanup();
   setLanguage("zh-CN");
-});
-
-test("本机通知同步失败会自动重试，恢复时保持弹窗打开且不提供刷新按钮", async () => {
-  const source = new FakeBridge(snapshot());
-  source.failWith = new BridgeError(
-    "notification_store_unavailable",
-    "private Rust disk path",
-  );
-  await render(
-    <DesktopSystemNotifications
-      source={source}
-      view={{ items: [], available: true }}
-      onNavigate={() => {}}
-    />,
-  );
-  await act(async () => window.dispatchEvent(new Event("focus")));
-  await settle();
-  await click(button("通知"));
-  const dialog = document.querySelector('[role="dialog"]');
-  expect(errorToastText()).toContain("正在自动重试");
-  source.failWith = null;
-  await act(async () => window.dispatchEvent(new Event("focus")));
-  await settle();
-  expect(document.querySelector('[role="dialog"]')).toBe(dialog);
-  expect(dialog?.textContent).toContain("暂无系统通知");
-  expect(errorToastText()).not.toContain("正在自动重试");
-  expect(dialog?.textContent).not.toContain("刷新");
-  expect(
-    source.calls.filter((call) => call === "systemNotificationsRefresh"),
-  ).toHaveLength(2);
 });
 const notice: SystemNotification = {
   id: "system-file",
@@ -63,127 +42,229 @@ const notice: SystemNotification = {
   resolvedAt: null,
   readAt: null,
 };
-function button(name: string) {
-  const found = [
-    ...document.querySelectorAll<HTMLButtonElement>("button"),
-  ].find(
+const received: SystemNotification = {
+  ...notice,
+  id: "received-file",
+  revision: 1,
+  level: "info",
+  content: {
+    type: "transferReceived",
+    transferId: "received",
+    name: "资料 <script>.zip",
+    peer: "另一台电脑",
+    size: 1024,
+  },
+};
+function button(name: string, host: ParentNode = document) {
+  const found = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
     (item) =>
       (item.getAttribute("aria-label") ?? item.textContent?.trim()) === name,
   );
   if (!found) throw new Error(`missing button ${name}`);
   return found;
 }
+function messages() {
+  const view = document.querySelector<HTMLElement>("#view-messages");
+  if (!view) throw Error("messages page missing");
+  return view;
+}
 
-test("加宽侧栏后铃铛位于账户右侧，折叠只移动入口并保留已打开的通知", async () => {
+test("消息同步失败会自动重试，不使用弹窗且不提供刷新按钮", async () => {
+  const source = new FakeBridge(snapshot());
+  source.failWith = new BridgeError(
+    "notification_store_unavailable",
+    "private Rust disk path",
+  );
+  await render(
+    <DesktopMessagesProvider
+      source={source}
+      scope="account"
+      view={{ items: [], available: true }}
+    >
+      <DesktopMessagesPage
+        onNavigate={() => {}}
+        canNavigate={() => false}
+        onShowTransfers={() => {}}
+      />
+    </DesktopMessagesProvider>,
+  );
+  await act(async () => window.dispatchEvent(new Event("focus")));
+  await settle();
+  expect(errorToastText()).toContain("正在自动重试");
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  source.failWith = null;
+  await act(async () => window.dispatchEvent(new Event("focus")));
+  await settle();
+  expect(errorToastText()).not.toContain("正在自动重试");
+  expect(document.body.textContent).toContain("暂无消息");
+  expect(
+    source.calls.filter((call) => call === "systemNotificationsRefresh"),
+  ).toHaveLength(2);
+});
+
+test("铃铛打开右侧消息页，侧栏不再有文件传输，折叠仍保留消息与唯一入口", async () => {
   const source = new FakeBridge(
     snapshot({
       phase: "signedIn",
-      systemNotifications: { items: [notice], available: true },
+      systemNotifications: { items: [received], available: true },
     }),
   );
   const view = await render(<App windowsTitlebar bridge={source} />);
   await settle();
-  const bell = () => button("通知，有未读消息");
-  const count = () =>
-    document.querySelectorAll('button[aria-label="通知，有未读消息"]').length;
+  const bell = () => button("消息，有未读消息");
+  expect(bell().closest('[data-slot="sidebar-footer"]')).not.toBeNull();
+  expect(
+    view.host.querySelector('nav button[aria-label="文件传输"]'),
+  ).toBeNull();
   expect(
     view.host
       .querySelector<HTMLElement>('[data-slot="sidebar-wrapper"]')
       ?.style.getPropertyValue("--sidebar-width"),
   ).toBe("20rem");
-  expect(bell().closest('[data-slot="sidebar-footer"]')).not.toBeNull();
-  expect(bell().closest("button[aria-label='账户菜单']")).toBeNull();
-  expect(bell().closest("header")).toBeNull();
-  expect(count()).toBe(1);
+  expect(
+    view.host.querySelector('section[id^="view-"]:not([hidden])')?.id,
+  ).toBe("view-drive");
   await click(bell());
-  const dialog = document.querySelector('[role="dialog"]');
-  expect(dialog).not.toBeNull();
-  expect(document.querySelector('[role="menu"]')).toBeNull();
-  await act(async () => {
+  const page = messages();
+  expect(page.hidden).toBe(false);
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  await act(async () =>
     window.dispatchEvent(
       new KeyboardEvent("keydown", { key: "b", ctrlKey: true, bubbles: true }),
-    );
-  });
+    ),
+  );
   await settle();
-  expect(document.querySelector('[role="dialog"]')).toBe(dialog);
+  expect(messages()).toBe(page);
   expect(bell().closest("header")).not.toBeNull();
-  expect(count()).toBe(1);
-  await click(button("关闭"));
-  expect(document.activeElement).toBe(bell());
-  await act(async () => {
-    window.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "b", ctrlKey: true, bubbles: true }),
-    );
-  });
-  await settle();
-  expect(bell().closest('[data-slot="sidebar-footer"]')).not.toBeNull();
-  expect(count()).toBe(1);
+  expect(
+    document.querySelectorAll('button[aria-label="消息，有未读消息"]'),
+  ).toHaveLength(1);
 });
 
-test("桌面共用铃铛，前往通知目标保留原文件名并聚焦真实任务；已读以Rust快照为准", async () => {
+test("收件消息显示来源和文件名，打开文件夹只传标识，已读以 Rust 快照为准", async () => {
   const initial = snapshot({
     phase: "signedIn",
     transfers: [
       transfer({
-        name: "中文 <合同>.pdf",
-        phase: "failed",
-        failure: "diskFull",
+        id: "received",
+        direction: "in",
+        target: "device",
+        phase: "complete",
+        name: "资料 <script>.zip",
       }),
     ],
-    systemNotifications: { items: [notice], available: true },
+    systemNotifications: { items: [received], available: true },
   });
   const source = new FakeBridge(initial);
   await render(<App bridge={source} />);
-  expect(document.querySelector('[role="dialog"]')).toBeNull();
-  await click(button("通知，有未读消息"));
-  expect(document.body.textContent).toContain("本机存储空间不足");
-  expect(document.body.textContent).toContain("中文 <合同>.pdf");
-  expect(document.querySelector('[data-slot="dialog-content"]')).toBeTruthy();
-  expect(document.querySelector('[role="dialog"]')?.textContent).not.toContain(
-    "刷新",
-  );
-  await click(button("查看传输"));
-  await settle();
-  expect(source.calls).toContain("systemNotificationsRead:system-file");
-  expect(document.activeElement?.id).toBe("transfer-t1");
-  expect(button("通知，有未读消息")).toBeTruthy();
+  await click(button("消息，有未读消息"));
+  expect(messages().textContent).toContain("收到文件：资料 <script>.zip");
+  expect(messages().textContent).toContain("另一台电脑");
+  expect(document.querySelector("script")).toBeNull();
+  await click(button("打开文件夹", messages()));
+  expect(source.calls).toContain("revealReceived:received");
+  expect(source.calls).toContain("systemNotificationsRead:received-file");
+  expect(button("消息，有未读消息")).toBeTruthy();
   await act(async () =>
     source.push({
       ...initial,
       systemNotifications: {
-        items: [{ ...notice, readAt: "2026-11-26T01:01:00.000Z" }],
+        items: [{ ...received, readAt: "2026-11-26T01:01:00.000Z" }],
         available: true,
       },
     }),
   );
-  expect(button("通知")).toBeTruthy();
+  expect(button("消息")).toBeTruthy();
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  await click(button("发送文件", messages()));
+  expect(source.calls).toContain("startSend");
 });
 
-test("本机保存已读失败时保留未读，错误只用本地化文案；过期任务历史不提供失效跳转", async () => {
+test("失败消息定位到传输任务，保留重试和取消入口", async () => {
   const source = new FakeBridge(
     snapshot({
       phase: "signedIn",
+      transfers: [
+        transfer({
+          id: "t1",
+          name: "中文 <合同>.pdf",
+          phase: "failed",
+          failure: "diskFull",
+        }),
+      ],
       systemNotifications: { items: [notice], available: true },
     }),
   );
   await render(<App bridge={source} />);
+  await click(button("消息，有未读消息"));
+  await click(button("查看传输", messages()));
+  expect(source.calls).toContain("systemNotificationsRead:system-file");
+  expect(document.activeElement?.id).toBe("transfer-t1");
+  expect(document.querySelector<HTMLElement>("#view-transfers")?.hidden).toBe(
+    false,
+  );
+  await click(button("返回消息"));
+  expect(messages().hidden).toBe(false);
+});
+
+test("打开文件夹失败不标已读，失效收件保留记录但禁用定位", async () => {
+  const initial = snapshot({
+    phase: "signedIn",
+    transfers: [
+      transfer({
+        id: "received",
+        direction: "in",
+        target: "device",
+        phase: "complete",
+      }),
+    ],
+    systemNotifications: { items: [received], available: true },
+  });
+  const source = new FakeBridge(initial);
+  await render(<App bridge={source} />);
+  await click(button("消息，有未读消息"));
+  source.failWith = new BridgeError("NOT_SAVED", "private file path");
+  await click(button("打开文件夹", messages()));
+  expect(
+    source.calls.some((call) => call.startsWith("systemNotificationsRead:")),
+  ).toBe(false);
+  expect(errorToastText()).not.toContain("private file path");
+  source.failWith = null;
+  await act(async () => source.push({ ...initial, transfers: [] }));
+  expect(button("打开文件夹", messages()).disabled).toBe(true);
+  expect(messages().textContent).toContain("资料 <script>.zip");
+});
+
+test("已读保存失败保留未读并随语言切换，账户切换取消旧反馈", async () => {
+  const initial = snapshot({
+    phase: "signedIn",
+    systemNotifications: { items: [notice], available: true },
+  });
+  const source = new FakeBridge(initial);
+  await render(<App bridge={source} />);
+  await click(button("消息，有未读消息"));
   source.failWith = new BridgeError(
     "notification_store_unavailable",
     "private Rust disk path",
   );
-  await click(button("通知，有未读消息"));
-  expect(
-    [...document.querySelectorAll("button")].some(
-      (item) => item.textContent === "查看传输",
-    ),
-  ).toBe(false);
-  await click(button("标为已读"));
-  expect(document.body.textContent).toContain("已读状态未能保存");
-  expect(document.body.textContent).not.toContain("private Rust disk path");
+  await click(button("标为已读", messages()));
+  expect(errorToastText()).toContain("已读状态未能保存");
   await act(async () => setLanguage("en"));
-  await settle();
-  expect(document.body.textContent).toContain(
-    "The read status could not be saved",
+  expect(errorToastText()).toContain("The read status could not be saved");
+  const gate = Promise.withResolvers<ReturnType<typeof snapshot>>();
+  source.failWith = null;
+  source.systemNotificationsRead = () => gate.promise;
+  await click(button("Mark as read", messages()));
+  await act(async () =>
+    source.push({
+      ...snapshot({ phase: "signedIn" }),
+      session: signedIn({ ...ACCOUNT, id: "another-account" }),
+    }),
   );
-  expect(document.body.textContent).toContain("中文 <合同>.pdf");
+  await act(async () =>
+    gate.reject(new BridgeError("NETWORK", "private old account")),
+  );
+  await settle();
+  expect(messages().textContent).not.toContain("中文 <合同>.pdf");
+  expect(errorToastText()).not.toContain("private old account");
 });

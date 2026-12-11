@@ -63,7 +63,7 @@ impl Runtime {
                 job.status = MediaJobStatus::Interrupted;
                 job.error_code = Some("MEDIA_JOB_INTERRUPTED".into());
                 job.stage = None;
-                write_job(&state.pool, &job).await?;
+                write_job(state, &job).await?;
             } else {
                 let admin = credential_kind == "web" && sqlx::query_scalar::<_, bool>("SELECT is_super_admin=1 AND email_verified_at IS NOT NULL FROM accounts WHERE id=?")
                     .bind(&account_id).fetch_one(&state.pool).await?;
@@ -100,7 +100,7 @@ impl Runtime {
                 };
                 final_job.error_code = Some(error.code.into());
                 final_job.stage = None;
-                if write_job(&state.pool, &final_job).await.is_err() {
+                if write_job(&state, &final_job).await.is_err() {
                     tracing::error!("media job terminal state could not be saved");
                 }
             }
@@ -122,22 +122,29 @@ impl Runtime {
         }
     }
 }
-async fn write_job(pool: &SqlitePool, job: &MediaJob) -> Result<(), ApiError> {
-    sqlx::query("UPDATE media_jobs SET data = ?, updated_at = ? WHERE id = ? AND json_extract(data,'$.status') IN ('queued','running')").bind(super::encode(job)?).bind(super::now()).bind(&job.id).execute(pool).await?;
+async fn write_job(state: &Shared, job: &MediaJob) -> Result<(), ApiError> {
+    let actor: Option<String> = sqlx::query_scalar("UPDATE media_jobs SET data = ?, updated_at = ? WHERE id = ? AND json_extract(data,'$.status') IN ('queued','running') RETURNING actor_id").bind(super::encode(job)?).bind(super::now()).bind(&job.id).fetch_optional(&state.pool).await?;
+    if let Some(actor) = actor {
+        state.hub.content_changed(
+            &actor,
+            assemble_protocol::content::ContentResource::MediaJobs,
+        );
+        state.hub.admin_changed();
+    }
     Ok(())
 }
 async fn progress(
-    pool: &SqlitePool,
+    state: &Shared,
     job: &mut MediaJob,
-    stage: MediaJobStage,
+    step: MediaJobStage,
     completed: Option<u32>,
     total: Option<u32>,
 ) -> Result<(), ApiError> {
     job.status = MediaJobStatus::Running;
-    job.stage = Some(stage);
+    job.stage = Some(step);
     job.completed_items = completed;
     job.total_items = total;
-    write_job(pool, job).await
+    write_job(state, job).await
 }
 pub(super) async fn get(
     pool: &SqlitePool,
@@ -234,7 +241,7 @@ async fn run(
     mut job: MediaJob,
     input: Input,
 ) -> Result<(), ApiError> {
-    progress(&state.pool, &mut job, MediaJobStage::Metadata, None, None).await?;
+    progress(state, &mut job, MediaJobStage::Metadata, None, None).await?;
     let mut guard = state.pool.begin().await?;
     auth::revalidate(&mut guard, principal, job.scope).await?;
     drop(guard);
@@ -271,7 +278,7 @@ async fn run_import(
     let total = details.cast.iter().filter(|c| c.photo.is_some()).count()
         + usize::from(details.poster.is_some());
     progress(
-        &state.pool,
+        state,
         &mut job,
         MediaJobStage::Images,
         Some(0),
@@ -288,7 +295,7 @@ async fn run_import(
         completed += 1;
         let total = job.total_items;
         progress(
-            &state.pool,
+            state,
             &mut job,
             MediaJobStage::Images,
             Some(completed),
@@ -304,7 +311,7 @@ async fn run_import(
             completed += 1;
             let total = job.total_items;
             progress(
-                &state.pool,
+                state,
                 &mut job,
                 MediaJobStage::Images,
                 Some(completed),
@@ -314,7 +321,7 @@ async fn run_import(
         }
         entry.cast.push(cast);
     }
-    progress(&state.pool, &mut job, MediaJobStage::Saving, None, None).await?;
+    progress(state, &mut job, MediaJobStage::Saving, None, None).await?;
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
     auth::revalidate(&mut tx, principal, job.scope).await?;
     let existing:Option<String>=sqlx::query_scalar("SELECT entry_id FROM media_identities WHERE scope_key = ? AND provider = ? AND media_type = ? AND external_id = ? ORDER BY entry_id LIMIT 1").bind(&owner).bind(super::spelling(&identity.provider)).bind(super::spelling(&identity.media_type)).bind(&identity.external_id).fetch_optional(&mut *tx).await?;
@@ -333,6 +340,12 @@ async fn run_import(
     }
     complete_in(&mut tx, &mut job).await?;
     tx.commit().await?;
+    state.hub.content_changed(
+        &principal.account_id,
+        assemble_protocol::content::ContentResource::MediaJobs,
+    );
+    state.hub.media_changed();
+    state.hub.admin_changed();
     Ok(())
 }
 async fn run_gallery(
@@ -347,20 +360,13 @@ async fn run_gallery(
     let sources = state.media.providers.gallery(&identity).await?;
     let total =
         u32::try_from(sources.len()).map_err(|_| ApiError::invalid("too many gallery images"))?;
-    progress(
-        &state.pool,
-        &mut job,
-        MediaJobStage::Images,
-        Some(0),
-        Some(total),
-    )
-    .await?;
+    progress(state, &mut job, MediaJobStage::Images, Some(0), Some(total)).await?;
     let mut images = Vec::new();
     for source in sources {
         let bytes = state.media.providers.image(&source).await?;
         images.push(assets::store(state, &owner, bytes, false).await?);
         progress(
-            &state.pool,
+            state,
             &mut job,
             MediaJobStage::Images,
             Some(
@@ -371,7 +377,7 @@ async fn run_gallery(
         )
         .await?;
     }
-    progress(&state.pool, &mut job, MediaJobStage::Saving, None, None).await?;
+    progress(state, &mut job, MediaJobStage::Saving, None, None).await?;
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
     auth::revalidate(&mut tx, principal, job.scope).await?;
     let mut entry = store::load(
@@ -403,6 +409,12 @@ async fn run_gallery(
     job.entry_id = Some(entry_id);
     complete_in(&mut tx, &mut job).await?;
     tx.commit().await?;
+    state.hub.content_changed(
+        &principal.account_id,
+        assemble_protocol::content::ContentResource::MediaJobs,
+    );
+    state.hub.media_changed();
+    state.hub.admin_changed();
     Ok(())
 }
 

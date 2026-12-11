@@ -131,6 +131,7 @@ impl Client {
         let mut request = self
             .bare_request(reqwest::Method::GET, EVENT_STREAM_PATH)
             .expect("the event stream path is a fixed, allowed path")
+            .header(assemble_protocol::content::CONTENT_EVENTS_HEADER, "1")
             .header(reqwest::header::ACCEPT, "text/event-stream")
             .header(reqwest::header::CACHE_CONTROL, "no-cache");
         if let Some(authorization) = self.authorization() {

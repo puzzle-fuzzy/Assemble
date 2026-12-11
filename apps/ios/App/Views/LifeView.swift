@@ -194,6 +194,7 @@ struct LifeCaptureView: View {
     @Environment(\.dismiss) private var dismiss
     let initial: LifeCapture
     @State private var current: LifeCapture?
+    @State private var editingBase: LifeCapture?
     @State private var editing = false
     @State private var text = ""
     @State private var deleting = false
@@ -215,7 +216,7 @@ struct LifeCaptureView: View {
             }
             if capture.deletedAt == nil {
                 Section {
-                    Button(Words.lifeEdit) { text = capture.text; editing = true }
+                    Button(Words.lifeEdit) { editingBase = capture; text = capture.text; editing = true }
                         .accessibilityIdentifier("life.capture.edit")
                     Button(Words.lifeRemove, role: .destructive) { deleting = true }
                         .accessibilityIdentifier("life.capture.remove")
@@ -223,7 +224,7 @@ struct LifeCaptureView: View {
             }
         }
         .navigationTitle(Words.lifeRecords)
-        .task { await reload() }
+        .task(id: model.life.contentRevision) { await reload() }
         .refreshable { await reload() }
         .sheet(isPresented: $editing) {
             NavigationStack {
@@ -237,7 +238,7 @@ struct LifeCaptureView: View {
                     ToolbarItem(placement: .confirmationAction) {
                         Button(Words.lifeSaveChanges) {
                             Task {
-                                if await model.life.update(capture, text: text) { editing = false }
+                                if await model.life.update(editingBase ?? capture, text: text) { editing = false }
                                 await reload()
                             }
                         }
@@ -255,8 +256,12 @@ struct LifeCaptureView: View {
     }
 
     private func reload() async {
-        do { current = try await model.life.capture(initial.id); problem = nil }
-        catch { problem = Words.describe(error) }
+        do {
+            let value = try await model.life.capture(initial.id)
+            guard !Task.isCancelled else { return }
+            current = value
+            problem = nil
+        } catch { if !Task.isCancelled { problem = Words.describe(error) } }
     }
 }
 
@@ -349,12 +354,16 @@ struct LifeReviewView: View {
             } else if problem == nil { ProgressView() }
         }
         .navigationTitle(Words.lifeReviews)
-        .task { await reload() }
+        .task(id: model.life.contentRevision) { await reload() }
         .refreshable { await reload() }
     }
 
     private func reload() async {
-        do { detail = try await model.life.review(id); problem = nil }
-        catch { problem = Words.describe(error) }
+        do {
+            let value = try await model.life.review(id)
+            guard !Task.isCancelled else { return }
+            detail = value
+            problem = nil
+        } catch { if !Task.isCancelled { problem = Words.describe(error) } }
     }
 }

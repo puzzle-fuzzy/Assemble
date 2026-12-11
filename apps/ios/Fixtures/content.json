@@ -1,0 +1,70 @@
+{
+  "events": [
+    {
+      "resource": "drive",
+      "type": "content_changed"
+    },
+    {
+      "resource": "memos",
+      "type": "content_changed"
+    },
+    {
+      "resource": "media",
+      "type": "content_changed"
+    },
+    {
+      "resource": "mediaJobs",
+      "type": "content_changed"
+    },
+    {
+      "resource": "sharedText",
+      "type": "content_changed"
+    },
+    {
+      "resource": "planner",
+      "type": "content_changed"
+    },
+    {
+      "resource": "life",
+      "type": "content_changed"
+    },
+    {
+      "resource": "systemNotifications",
+      "type": "content_changed"
+    },
+    {
+      "resource": "sites",
+      "type": "content_changed"
+    },
+    {
+      "resource": "admin",
+      "type": "content_changed"
+    },
+    {
+      "resource": "devices",
+      "type": "content_changed"
+    },
+    {
+      "resource": "session",
+      "type": "content_changed"
+    }
+  ],
+  "hello": {
+    "deviceId": "phone-fixture",
+    "type": "hello"
+  },
+  "resources": [
+    "drive",
+    "memos",
+    "media",
+    "mediaJobs",
+    "sharedText",
+    "planner",
+    "life",
+    "systemNotifications",
+    "sites",
+    "admin",
+    "devices",
+    "session"
+  ]
+}

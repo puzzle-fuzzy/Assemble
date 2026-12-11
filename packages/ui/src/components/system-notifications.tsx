@@ -3,7 +3,7 @@
 import { registerTranslations, useTranslation } from "@assemble/display";
 import { cn } from "cn";
 import { BellIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type {
   SystemNotification,
@@ -57,60 +57,12 @@ export function SystemNotificationCenter({
   timeZone?: string;
   triggerContainer?: HTMLElement | null;
 }) {
-  const { t, i18n } = useTranslation("systemNotifications");
-  const language = i18n.resolvedLanguage || i18n.language;
+  const { t } = useTranslation("systemNotifications");
   const [open, setOpen] = useState(false);
   const navigation = useRef(false);
   const unread = items.filter((item) => !item.readAt);
   const selection = (selected: SystemNotification[]) =>
     selected.map((item) => ({ id: item.id, revision: item.revision }));
-  function text(item: SystemNotification) {
-    const content = item.content;
-    switch (content.type) {
-      case "storageBudget":
-        return {
-          title: t(item.level === "error" ? "storageFull" : "storageBudget"),
-          body: t("storageBudgetBody", {
-            used: bytes(content.usedBytes, language),
-            budget: bytes(content.budgetBytes, language),
-            percent: content.warningPercent,
-          }),
-          action: t("storageAction"),
-        };
-      case "storageDisk":
-        return {
-          title: t("storageDisk"),
-          body: t("storageDiskBody", {
-            available: bytes(content.availableBytes, language),
-          }),
-          action: t("storageAction"),
-        };
-      case "storageUnavailable":
-        return {
-          title: t("storageUnavailable"),
-          body: "",
-          action: t("storageAction"),
-        };
-      case "transferFailed":
-        return {
-          title: t(content.localDiskFull ? "localDiskFull" : "transferFailed"),
-          body: content.name,
-          action: t("transferAction"),
-        };
-      case "downloadFailed":
-        return {
-          title: t(content.localDiskFull ? "localDiskFull" : "downloadFailed"),
-          body: content.name,
-          action: t("downloadAction"),
-        };
-      case "sessionExpired":
-        return {
-          title: t("sessionExpired"),
-          body: t("sessionExpiredBody"),
-          action: t(item.resolvedAt ? "accountViewAction" : "accountAction"),
-        };
-    }
-  }
   const trigger = (
     <DialogTrigger asChild>
       <Button
@@ -163,104 +115,236 @@ export function SystemNotificationCenter({
           )}
         </DialogHeader>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4">
-          <ErrorToast message={error ? t("error") : null} />
-          <ErrorToast message={readError ? t("readError") : null} />
-          {loading && items.length === 0 ? (
-            <p role="status" className="py-6 text-sm text-muted-foreground">
-              {t("loading")}
-            </p>
-          ) : items.length === 0 && !error ? (
-            <Empty className="py-6">
-              <EmptyHeader>
-                <EmptyDescription>{t("empty")}</EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          ) : (
-            <ul className="flex flex-col divide-y">
-              {items.map((item) => {
-                const message = text(item);
-                return (
-                  <li key={item.id} className="flex flex-col gap-2 py-4">
-                    <div className="flex items-start gap-2">
-                      {!item.readAt && (
-                        <span
-                          aria-hidden="true"
-                          className="mt-1.5 size-1.5 shrink-0 rounded-full bg-primary"
-                        />
-                      )}
-                      <span
-                        className={cn(
-                          "text-sm",
-                          !item.readAt && "font-medium",
-                          !item.resolvedAt &&
-                            (item.level === "error"
-                              ? "text-destructive"
-                              : "text-warning"),
-                        )}
-                      >
-                        {message.title}
-                      </span>
-                    </div>
-                    {message.body &&
-                      (!item.resolvedAt ||
-                        item.content.type === "downloadFailed" ||
-                        item.content.type === "transferFailed") && (
-                        <p className="break-words text-sm text-muted-foreground">
-                          {message.body}
-                        </p>
-                      )}
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                      {item.resolvedAt && (
-                        <span>
-                          {t(
-                            item.content.type === "transferFailed" ||
-                              item.content.type === "downloadFailed"
-                              ? "handled"
-                              : "resolved",
-                          )}
-                        </span>
-                      )}
-                      <time dateTime={item.updatedAt}>
-                        {new Intl.DateTimeFormat(language, {
-                          dateStyle: "short",
-                          timeStyle: "short",
-                          ...(timeZone ? { timeZone } : {}),
-                        }).format(new Date(item.updatedAt))}
-                      </time>
-                    </div>
-                    <div className="flex flex-wrap items-center justify-end gap-2">
-                      {(!canNavigate || canNavigate(item)) && (
-                        <Button
-                          variant="ghost"
-                          size="default"
-                          onClick={() => {
-                            if (!item.readAt) void onRead(selection([item]));
-                            navigation.current = true;
-                            setOpen(false);
-                            onNavigate(item);
-                          }}
-                        >
-                          {message.action}
-                        </Button>
-                      )}
-                      {!item.readAt && (
-                        <Button
-                          variant="ghost"
-                          size="default"
-                          disabled={pending}
-                          onClick={() => void onRead(selection([item]))}
-                        >
-                          {t("read")}
-                        </Button>
-                      )}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
+          <SystemNotificationsList
+            items={items}
+            loading={loading}
+            error={error}
+            pending={pending}
+            readError={readError}
+            onRead={onRead}
+            canNavigate={canNavigate}
+            timeZone={timeZone}
+            onNavigate={(item) => {
+              navigation.current = true;
+              setOpen(false);
+              onNavigate(item);
+            }}
+          />
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+export function SystemNotificationsList({
+  items,
+  loading = false,
+  error = false,
+  pending = false,
+  readError = false,
+  onRead,
+  onNavigate,
+  canNavigate,
+  timeZone,
+  label,
+  emptyLabel,
+  renderAction,
+}: {
+  items: SystemNotification[];
+  loading?: boolean;
+  error?: boolean;
+  pending?: boolean;
+  readError?: boolean;
+  onRead: (items: SystemNotificationRead[]) => Promise<void> | void;
+  onNavigate: (item: SystemNotification) => void;
+  canNavigate?: (item: SystemNotification) => boolean;
+  timeZone?: string;
+  label?: string;
+  emptyLabel?: string;
+  renderAction?: (item: SystemNotification) => ReactNode;
+}) {
+  const { t, i18n } = useTranslation("systemNotifications");
+  const language = i18n.resolvedLanguage || i18n.language;
+  const selection = (selected: SystemNotification[]) =>
+    selected.map((item) => ({ id: item.id, revision: item.revision }));
+  function text(item: SystemNotification): {
+    title: string;
+    body: string;
+    action: string;
+  } {
+    const content = item.content;
+    switch (content.type) {
+      case "storageBudget":
+        return {
+          title: t(item.level === "error" ? "storageFull" : "storageBudget"),
+          body: t("storageBudgetBody", {
+            used: bytes(content.usedBytes, language),
+            budget: bytes(content.budgetBytes, language),
+            percent: content.warningPercent,
+          }),
+          action: t("storageAction"),
+        };
+      case "storageDisk":
+        return {
+          title: t("storageDisk"),
+          body: t("storageDiskBody", {
+            available: bytes(content.availableBytes, language),
+          }),
+          action: t("storageAction"),
+        };
+      case "storageUnavailable":
+        return {
+          title: t("storageUnavailable"),
+          body: "",
+          action: t("storageAction"),
+        };
+      case "transferReceived":
+        return {
+          title: t("transferReceived", { name: content.name }),
+          body: t("receivedFrom", {
+            peer: content.peer,
+            size: bytes(content.size, language),
+          }),
+          action: t("openFolder"),
+        };
+      case "transferFailed":
+        return {
+          title: t(content.localDiskFull ? "localDiskFull" : "transferFailed"),
+          body: content.name,
+          action: t("transferAction"),
+        };
+      case "downloadFailed":
+        return {
+          title: t(content.localDiskFull ? "localDiskFull" : "downloadFailed"),
+          body: content.name,
+          action: t("downloadAction"),
+        };
+      case "sessionExpired":
+        return {
+          title: t("sessionExpired"),
+          body: t("sessionExpiredBody"),
+          action: t(item.resolvedAt ? "accountViewAction" : "accountAction"),
+        };
+    }
+  }
+
+  const date = new Intl.DateTimeFormat(language, {
+    dateStyle: "short",
+    timeStyle: "short",
+    ...(timeZone ? { timeZone } : {}),
+  });
+  return (
+    <>
+      <ErrorToast message={error ? t("error") : null} />
+      <ErrorToast message={readError ? t("readError") : null} />
+      {loading && items.length === 0 ? (
+        <p role="status" className="py-6 text-sm text-muted-foreground">
+          {t("loading")}
+        </p>
+      ) : items.length === 0 && !error ? (
+        <Empty className="py-6">
+          <EmptyHeader>
+            <EmptyDescription>{emptyLabel ?? t("empty")}</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      ) : (
+        <ul
+          className="@container flex flex-col divide-y"
+          aria-label={label ?? t("title")}
+        >
+          {items.map((item) => {
+            const message = text(item),
+              action = renderAction?.(item);
+            return (
+              <li
+                key={item.id}
+                id={`system-message-${item.id}`}
+                className="flex flex-col gap-3 py-4 @2xl:flex-row @2xl:items-center @2xl:gap-6"
+              >
+                <div className="flex min-w-0 flex-1 flex-col gap-2">
+                  <div className="flex items-start gap-2">
+                    {!item.readAt ? (
+                      <span
+                        aria-hidden="true"
+                        className="mt-1.5 size-1.5 shrink-0 rounded-full bg-primary"
+                      />
+                    ) : null}
+                    <span
+                      className={cn(
+                        "min-w-0 break-words text-sm",
+                        !item.readAt && "font-medium",
+                        !item.resolvedAt &&
+                          (item.level === "error"
+                            ? "text-destructive"
+                            : item.level === "warning"
+                              ? "text-warning"
+                              : undefined),
+                      )}
+                    >
+                      {message.title}
+                    </span>
+                  </div>
+                  {message.body &&
+                  (!item.resolvedAt ||
+                    [
+                      "downloadFailed",
+                      "transferFailed",
+                      "transferReceived",
+                    ].includes(item.content.type)) ? (
+                    <p className="break-words text-sm text-muted-foreground">
+                      {message.body}
+                    </p>
+                  ) : null}
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                    {item.resolvedAt &&
+                    item.content.type !== "transferReceived" ? (
+                      <span>
+                        {t(
+                          item.content.type === "transferFailed" ||
+                            item.content.type === "downloadFailed"
+                            ? "handled"
+                            : "resolved",
+                        )}
+                      </span>
+                    ) : null}
+                    <time dateTime={item.updatedAt}>
+                      {date.format(new Date(item.updatedAt))}
+                    </time>
+                  </div>
+                </div>
+                <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+                  {action !== undefined ? (
+                    action
+                  ) : !canNavigate || canNavigate(item) ? (
+                    <Button
+                      variant="ghost"
+                      size="default"
+                      className="pointer-coarse:min-h-11"
+                      onClick={() => {
+                        if (!item.readAt) void onRead(selection([item]));
+                        onNavigate(item);
+                      }}
+                    >
+                      {message.action}
+                    </Button>
+                  ) : null}
+                  {!item.readAt ? (
+                    <Button
+                      variant="ghost"
+                      size="default"
+                      className="pointer-coarse:min-h-11"
+                      disabled={pending}
+                      onClick={() => void onRead(selection([item]))}
+                    >
+                      {t("read")}
+                    </Button>
+                  ) : null}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </>
   );
 }

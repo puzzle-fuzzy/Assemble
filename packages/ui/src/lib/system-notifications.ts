@@ -9,6 +9,13 @@ export type SystemNotificationContent =
   | { type: "storageDisk"; availableBytes: number }
   | { type: "storageUnavailable" }
   | {
+      type: "transferReceived";
+      transferId: string;
+      name: string;
+      peer: string;
+      size: number;
+    }
+  | {
       type: "transferFailed";
       transferId: string;
       name: string;
@@ -26,7 +33,7 @@ export interface SystemNotification {
   id: string;
   revision: number;
   content: SystemNotificationContent;
-  level: "warning" | "error";
+  level: "info" | "warning" | "error";
   createdAt: string;
   updatedAt: string;
   resolvedAt: string | null;
@@ -70,7 +77,7 @@ export function isSystemNotification(
     typeof value.id !== "string" ||
     !Number.isSafeInteger(value.revision) ||
     (value.revision as number) < 1 ||
-    !["warning", "error"].includes(String(value.level)) ||
+    !["info", "warning", "error"].includes(String(value.level)) ||
     !timestamp(value.createdAt) ||
     !timestamp(value.updatedAt) ||
     (value.resolvedAt !== null && !timestamp(value.resolvedAt)) ||
@@ -100,6 +107,16 @@ export function isSystemNotification(
         typeof content.transferId === "string" &&
         typeof content.name === "string" &&
         typeof content.localDiskFull === "boolean"
+      );
+    case "transferReceived":
+      return (
+        typeof content.transferId === "string" &&
+        content.transferId.length > 0 &&
+        typeof content.name === "string" &&
+        typeof content.peer === "string" &&
+        typeof content.size === "number" &&
+        Number.isSafeInteger(content.size) &&
+        content.size >= 0
       );
     case "downloadFailed":
       return (

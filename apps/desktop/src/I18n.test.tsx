@@ -65,7 +65,7 @@ describe("桌面语言切换", () => {
       setLanguage("en");
       setTheme("dark");
     });
-    expect(button(view.host, "File transfers")).toBeDefined();
+    expect(button(view.host, "Messages")).toBeDefined();
     expect(document.title).toBe("Cloud drive · Assemble");
     expect(document.documentElement.lang).toBe("en");
     expect(document.documentElement.classList.contains("dark")).toBe(true);

@@ -182,8 +182,10 @@ export function useMediaFeed(
     };
   }, [client, normalized, key, revision, enabled]);
   useAutoRefresh(async (signal) => reader.current?.revalidate(signal), {
-    enabled,
+    enabled: enabled && !feed.pending,
     identity: client,
+    resources: ["media"],
+    failed: Boolean(feed.error),
     scope: `${key}:${revision}`,
   });
   const loadMore = useCallback(() => {

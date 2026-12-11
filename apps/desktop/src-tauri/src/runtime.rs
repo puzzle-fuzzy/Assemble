@@ -8,7 +8,7 @@
 //! - [`transfers::run`]：把别的设备发来的文件一个一个收到本机，把排队的文件发出去。
 //!
 //! 事件流不补送断线期间的变化，所以每次连上（收到 `hello`）都重新拉一遍设备列表、云盘名单、
-//! 问一遍还有哪些文件在等我；连着的时候也隔一段时间问一次。
+//! 问一遍还有哪些文件在等我；正常连接时仅响应服务端变化，不定时重读业务数据。
 
 use std::time::Duration;
 
@@ -81,6 +81,7 @@ enum Next {
     Updated(SendRecord),
     /// 日程有改动；没有修订号的事件内容不能用来覆盖随后读取的名单。
     PlannerChanged,
+    ContentChanged(assemble_protocol::content::ContentResource),
     /// 断了，客户端正在重连。
     Reconnecting,
     /// 服务端不再认这台设备的登录。
@@ -100,7 +101,11 @@ fn handle(item: Option<Result<Event, ClientError>>, own_device: Option<&str>) ->
             }
             Event::SendOffered { send } => Next::Offered(send),
             Event::SendUpdated { send } => Next::Updated(send),
-            Event::PlannerChanged { .. } => Next::PlannerChanged,
+            Event::PlannerChanged { .. }
+            | Event::ContentChanged {
+                resource: assemble_protocol::content::ContentResource::Planner,
+            } => Next::PlannerChanged,
+            Event::ContentChanged { resource } => Next::ContentChanged(resource),
             // 服务端认定的自己是另一台设备时，这条流不是我们的：当没连上处理。
             Event::Hello { .. } => Next::Nothing,
         },
@@ -141,47 +146,31 @@ async fn follow_events(app: AppHandle) {
         let own_device = Some(planner_session.device_id.clone());
         state.set_stream(StreamState::Connecting);
         let mut stream = state.client.clone().events(cancel.child_token());
-        let mut resync = tokio::time::interval(transfers::RESYNC_INTERVAL);
-        // 第一次对账跟着 `hello` 走，不要一上来就多发一次。
-        resync.tick().await;
+        let mut reconciliation = cancel.child_token();
         loop {
             tokio::select! {
                 biased;
                 () = cancel.cancelled() => break,
                 // 重新登录了：这条流属于上一次登录，丢掉它回到外层。
                 _ = sessions.changed() => break,
-                _ = resync.tick() => {
-                    if catch_up(&state, &cancel).await {
-                        break;
-                    }
-                    // 过了零点，"接下来七天"要往前挪一天；事件流看着是连着的，也可能漏掉一份名单。
-                    // 同一条通知不会因此再弹一遍：弹过哪些，记在本机的账本里。
-                    if let Err(error) = planner::refresh(&state, &cancel).await {
-                        tracing::debug!(%error, "the planner could not be listed on the periodic check");
-                    }
-                }
                 item = stream.next() => match handle(item, own_device.as_deref()) {
                     Next::Nothing => {}
                     Next::Connected => {
                         state.set_stream(StreamState::Connected);
-                        // 断线期间的变化不会补送：连上就重新拉一遍。
-                        // 拉不到不致命，下一次 `hello` 还会再拉。
-                        if let Err(error) = pull_devices(&state, &cancel).await
-                            && error.is_unauthorized()
-                        {
-                            break;
-                        }
-                        if catch_up(&state, &cancel).await {
-                            break;
-                        }
-                        transfers::refresh_drive(&state).await;
-                        // 断线期间到点的日程与提醒也在名单里：拉到就补弹。
-                        if let Err(error) = planner::refresh(&state, &cancel).await {
-                            tracing::debug!(%error, "the planner could not be listed yet");
-                        }
+                        state.content_changed(&assemble_protocol::content::ContentResource::ALL);
+                        reconciliation.cancel();
+                        reconciliation = cancel.child_token();
+                        reconcile(app.clone(), reconciliation.clone());
                     }
                     Next::Devices(devices) => state.set_devices(devices),
-                    Next::PlannerChanged => planner::invalidated(&state, &planner_session),
+                    Next::PlannerChanged => {
+                        state.content_changed(&[assemble_protocol::content::ContentResource::Planner]);
+                        planner::invalidated(&state, &planner_session);
+                    }
+                    Next::ContentChanged(resource) => {
+                        state.content_changed(&[resource]);
+                        if resource == assemble_protocol::content::ContentResource::Drive { transfers::refresh_drive(&state).await; }
+                    }
                     Next::Offered(send) => state.offer(&send),
                     Next::Updated(send) => {
                         // 本机已经放弃了这次发送，文件却到了服务端：去撤回，别让对面收到。
@@ -194,7 +183,10 @@ async fn follow_events(app: AppHandle) {
                             });
                         }
                     }
-                    Next::Reconnecting => state.set_stream(StreamState::Reconnecting),
+                    Next::Reconnecting => {
+                        reconciliation.cancel();
+                        state.set_stream(StreamState::Reconnecting);
+                    }
                     // 流自己断了：登录失效，或者被取消。哪一种都由下面来分辨。
                     Next::Rejected | Next::Finished => break,
                 },
@@ -202,6 +194,7 @@ async fn follow_events(app: AppHandle) {
         }
         // 丢掉流：连接随之断开，服务端会把这台设备记成离线。
         drop(stream);
+        reconciliation.cancel();
 
         // 流是自己结束的而不是被取消的：多半是登录失效。确认一下再决定。
         if !cancel.is_cancelled() {
@@ -226,15 +219,35 @@ async fn wait_session_change(
     }
 }
 
-/// 问一遍还有哪些文件在等我。返回 `true` 表示服务端不再认这台设备的登录。
-async fn catch_up(state: &AppState, cancel: &CancellationToken) -> bool {
-    match transfers::resync(state, cancel).await {
-        Ok(()) => false,
-        Err(error) => {
-            tracing::debug!(%error, "the pending files could not be listed yet");
-            error.is_unauthorized()
+/// 补读不占住事件消费；只在失败后退避，成功即结束。每次重连取消上一轮。
+fn reconcile(app: AppHandle, cancel: CancellationToken) {
+    tauri::async_runtime::spawn(async move {
+        let state = app.state::<AppState>();
+        let mut delay = Duration::from_secs(1);
+        loop {
+            let result = async {
+                pull_devices(&state, &cancel).await?;
+                transfers::resync(&state, &cancel).await?;
+                planner::refresh(&state, &cancel).await?;
+                transfers::refresh_drive(&state).await;
+                Ok::<_, ClientError>(())
+            }
+            .await;
+            if cancel.is_cancelled() {
+                return;
+            }
+            match result {
+                Ok(()) => return,
+                Err(error) if error.is_unauthorized() => {
+                    session::revoked(&state);
+                    return;
+                }
+                Err(error) => tracing::debug!(%error, "connection reconciliation will retry"),
+            }
+            tokio::select! { () = cancel.cancelled() => return, () = tokio::time::sleep(delay) => {} }
+            delay = (delay * 2).min(Duration::from_secs(30));
         }
-    }
+    });
 }
 
 /// 拉一次账户里的设备列表。
@@ -249,6 +262,9 @@ async fn pull_devices(
             timeout: Some(SHORT_TIMEOUT),
         })
         .await?;
+    if cancel.is_cancelled() {
+        return Err(ClientError::Cancelled);
+    }
     state.set_devices(devices.iter().map(DeviceView::from));
     Ok(devices)
 }
@@ -284,6 +300,24 @@ mod tests {
         assert_eq!(
             handle(Some(Ok(Event::PlannerChanged { planner })), Some("me")),
             Next::PlannerChanged
+        );
+        assert_eq!(
+            handle(
+                Some(Ok(Event::ContentChanged {
+                    resource: assemble_protocol::content::ContentResource::Planner,
+                })),
+                Some("me"),
+            ),
+            Next::PlannerChanged
+        );
+        assert_eq!(
+            handle(
+                Some(Ok(Event::ContentChanged {
+                    resource: assemble_protocol::content::ContentResource::Memos,
+                })),
+                Some("me"),
+            ),
+            Next::ContentChanged(assemble_protocol::content::ContentResource::Memos)
         );
     }
 

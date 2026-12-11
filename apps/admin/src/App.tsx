@@ -1,4 +1,5 @@
 import { DisplayPreferencesMenu } from "@assemble/ui/display-preferences";
+import { useBrowserContentChanges } from "@assemble/ui/hooks/use-browser-content-changes";
 import { Toaster } from "@assemble/ui/sonner";
 import { useCallback, useEffect, useState } from "react";
 import { AdminShell } from "./components/admin-shell";
@@ -32,6 +33,11 @@ function AdminContent() {
   const { resource, retry } = useResource<AdminSession>(
     "/v1/admin/session",
     deny,
+  );
+  useBrowserContentChanges(
+    resource.phase === "ready" ? resource.value.account.id : null,
+    resource.phase === "ready" && accessFailure === null,
+    true,
   );
   useEffect(() => {
     if (accessFailure !== null || resource.phase !== "ready") {

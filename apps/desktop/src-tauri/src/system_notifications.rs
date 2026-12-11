@@ -12,7 +12,7 @@ use assemble_protocol::system_notifications::{
 use assemble_store::json::{read_json, write_private_json};
 use assemble_store::notifications::{NotificationLog, Signal};
 
-use crate::registry::{TransferFailure, TransferPhase};
+use crate::registry::{TransferFailure, TransferPhase, TransferTarget};
 use crate::state::{SessionView, Snapshot};
 
 #[derive(Default)]
@@ -77,6 +77,41 @@ impl Inbox {
         }
         self.storage = StorageState::Ready;
         Ok(())
+    }
+
+    /// 只在文件验证并落盘后登记；普通刷新与历史恢复不制造新的收件消息。
+    pub fn received(
+        &mut self,
+        account_id: &str,
+        origin: &str,
+        transfer: &crate::registry::TransferView,
+    ) -> bool {
+        if transfer.direction != Direction::In
+            || transfer.target != TransferTarget::Device
+            || transfer.phase != TransferPhase::Complete
+        {
+            return false;
+        }
+        let previous = self.log.clone();
+        self.log.record_event(
+            &format!("{origin}:{account_id}"),
+            format!("transfer-received:{}", transfer.id),
+            Content::TransferReceived {
+                transfer_id: transfer.id.clone(),
+                name: transfer
+                    .saved_as
+                    .clone()
+                    .unwrap_or_else(|| transfer.name.clone()),
+                peer: transfer.peer.clone(),
+                size: transfer.size,
+            },
+            Timestamp::now(),
+        );
+        if self.log == previous {
+            return false;
+        }
+        let _ = self.persist();
+        true
     }
 
     pub fn observe(&mut self, snapshot: &Snapshot, origin: &str) -> SystemNotifications {
@@ -220,6 +255,78 @@ mod tests {
     }
     fn failed_transfer() -> crate::registry::TransferView {
         serde_json::from_value(json!({"id":"transfer-one","direction":"in","peer":"工作电脑","name":"中文 <文件>.pdf","size":100,"phase":"failed","progress":0,"savedAs":null,"failure":"diskFull","retryable":false,"target":"device"})).unwrap()
+    }
+
+    #[test]
+    fn verified_receipt_is_durable_readable_and_private_without_snapshot_backfill() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("notifications.json");
+        let mut inbox = Inbox::default();
+        inbox.attach(file.clone());
+        let mut view = snapshot();
+        let account = match &view.session {
+            SessionView::SignedIn { account, .. } => account.id.clone(),
+            _ => unreachable!(),
+        };
+        let mut transfer = failed_transfer();
+        transfer.phase = TransferPhase::Complete;
+        transfer.failure = None;
+        transfer.saved_as = Some("中文 <文件> (2).pdf".into());
+        view.transfers.push(transfer.clone());
+        assert_eq!(inbox.observe(&view, ORIGIN).items.len(), 0);
+        assert!(inbox.received(&account, ORIGIN, &transfer));
+        assert!(!inbox.received(&account, ORIGIN, &transfer));
+        let item = inbox.view(&view, ORIGIN).items.remove(0);
+        assert_eq!(item.level, Level::Info);
+        assert!(
+            matches!(&item.content, Content::TransferReceived { transfer_id, name, peer, size }
+            if transfer_id == "transfer-one" && name == "中文 <文件> (2).pdf" && peer == "工作电脑" && *size == 100)
+        );
+        inbox
+            .read(
+                &view,
+                ORIGIN,
+                &[SystemNotificationRead {
+                    id: item.id,
+                    revision: item.revision,
+                }],
+            )
+            .unwrap();
+        let expected = inbox.view(&view, ORIGIN);
+        let mut restored = Inbox::default();
+        restored.attach(file);
+        view.transfers.clear();
+        assert_eq!(
+            serde_json::to_value(restored.observe(&view, ORIGIN)).unwrap(),
+            serde_json::to_value(&expected).unwrap()
+        );
+        assert!(!restored.received(&account, ORIGIN, &transfer));
+        assert_eq!(
+            serde_json::to_value(restored.view(&view, ORIGIN)).unwrap(),
+            serde_json::to_value(expected).unwrap()
+        );
+        assert_eq!(restored.view(&view, "https://another.test").items.len(), 0);
+        if let SessionView::SignedIn { account, .. } = &mut view.session {
+            account.id = "another-account".into();
+        }
+        assert_eq!(restored.view(&view, ORIGIN).items.len(), 0);
+        view.session = SessionView::SignedOut;
+        assert_eq!(restored.view(&view, ORIGIN).items.len(), 0);
+    }
+
+    #[test]
+    fn incomplete_outgoing_and_drive_files_do_not_create_receipts() {
+        let mut inbox = Inbox::default();
+        let mut transfer = failed_transfer();
+        assert!(!inbox.received("account", ORIGIN, &transfer));
+        transfer.phase = TransferPhase::InProgress;
+        assert!(!inbox.received("account", ORIGIN, &transfer));
+        transfer.phase = TransferPhase::Complete;
+        transfer.direction = Direction::Out;
+        assert!(!inbox.received("account", ORIGIN, &transfer));
+        transfer.direction = Direction::In;
+        transfer.target = TransferTarget::Drive;
+        assert!(!inbox.received("account", ORIGIN, &transfer));
     }
     #[test]
     fn local_receiving_failures_persist_read_state_and_never_cross_accounts_or_origins() {

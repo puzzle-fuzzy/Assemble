@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::content::ContentResource;
 use crate::device::Device;
 use crate::schedule::Planner;
 use crate::sends::Send;
@@ -37,6 +38,8 @@ pub enum Event {
     SendUpdated { send: Send },
     /// 日程、提醒或通知变了：新建、修改、到点、已读。带上整份名单。
     PlannerChanged { planner: Planner },
+    /// 写入已经提交；接收方按自己的身份、筛选和版本重新读取。
+    ContentChanged { resource: ContentResource },
 }
 
 impl Event {
@@ -48,6 +51,7 @@ impl Event {
             Self::SendOffered { .. } => "send_offered",
             Self::SendUpdated { .. } => "send_updated",
             Self::PlannerChanged { .. } => "planner_changed",
+            Self::ContentChanged { .. } => "content_changed",
         }
     }
 }

@@ -13,7 +13,19 @@ export async function renderApp(source: Bridge, section?: string) {
   if (section === "账户" || section === "账户中心")
     await navigateAccount(view.host);
   else if (section === "设置") await navigateSettings(view.host);
-  else if (section) await click(button(view.host, section));
+  else if (section === "消息" || section === "传输任务") {
+    await click(
+      button(view.host, "消息，有未读消息") ?? button(view.host, "消息"),
+    );
+    if (section === "传输任务") {
+      const tasks = [
+        ...view.host.querySelectorAll<HTMLButtonElement>(
+          "#view-messages button",
+        ),
+      ].find((item) => item.textContent?.startsWith("传输任务（"));
+      await click(tasks);
+    }
+  } else if (section) await click(button(view.host, section));
   return view;
 }
 

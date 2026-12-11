@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useAutoRefresh } from "@assemble/ui/hooks/use-auto-refresh";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   type AccessFailure,
   AdminRequestError,
@@ -17,15 +18,44 @@ export function useResource<T>(
   decode?: (value: unknown) => T,
 ) {
   const [revision, setRevision] = useState(0);
+  const initial = useRef<AbortController | null>(null);
   const [result, setResult] = useState<{
     path: string;
     revision: number;
     resource: Resource<T>;
   }>({ path, revision, resource: { phase: "loading" } });
   const retry = useCallback(() => setRevision((value) => value + 1), []);
+  useAutoRefresh(
+    async (signal) => {
+      initial.current?.abort();
+      try {
+        const raw = await request<unknown>(path, signal);
+        const value = decode ? decode(raw) : (raw as T);
+        if (!signal.aborted)
+          setResult({ path, revision, resource: { phase: "ready", value } });
+      } catch (error) {
+        if (signal.aborted) return;
+        const failure =
+          error instanceof AdminRequestError ? error.kind : "unavailable";
+        if (failure === "signedOut" || failure === "forbidden")
+          onAccessFailure?.(failure);
+        throw error;
+      }
+    },
+    {
+      scope: path,
+      identity: revision,
+      resources:
+        path === "/v1/admin/session"
+          ? ["session"]
+          : ["admin", "media", "mediaJobs", "systemNotifications", "sites"],
+      failed: result.resource.phase === "error",
+    },
+  );
 
   useEffect(() => {
     const controller = new AbortController();
+    initial.current = controller;
     setResult({ path, revision, resource: { phase: "loading" } });
     request<unknown>(path, controller.signal)
       .then((value) => (decode ? decode(value) : (value as T)))

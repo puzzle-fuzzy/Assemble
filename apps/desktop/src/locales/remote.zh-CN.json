@@ -10,7 +10,7 @@
   "audioUnavailable": "系统声音不可用，请检查音频输出设备和系统录制权限。",
   "videoFallback": "视频解码不可用，已切换兼容画面。",
   "connect": "连接",
-  "empty": "没有其他在线电脑",
+  "empty": "没有其他支持远控的电脑",
   "signIn": "请先登录账户中心",
   "incoming": "请求控制这台电脑",
   "hosting": "正在控制这台电脑",

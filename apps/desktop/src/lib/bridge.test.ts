@@ -12,6 +12,7 @@ import memoSamples from "../../contract/memos.json";
 type InvokeCall = { command: string; args: Record<string, unknown> };
 
 const STATE: Snapshot = {
+  contentRevisions: {},
   snapshotRevision: "0",
   driveTree: null,
   driveTrash: null,

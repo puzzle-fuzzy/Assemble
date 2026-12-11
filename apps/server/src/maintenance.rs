@@ -133,7 +133,9 @@ pub async fn run_once(state: &Shared) -> Result<Report, sqlx::Error> {
     match crate::storage::report(&state.config, pool).await {
         Ok(storage) => {
             state.storage_monitor.observe(&storage);
-            crate::system_notifications::observe_storage(pool, &storage).await?;
+            if crate::system_notifications::observe_storage(pool, &storage).await? {
+                state.hub.system_notifications_changed();
+            }
         }
         Err(error) => tracing::error!(%error, "storage report could not be calculated"),
     }

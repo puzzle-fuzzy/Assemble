@@ -1,4 +1,5 @@
 import { Badge } from "@assemble/ui/badge";
+import { subscribeContent } from "@assemble/ui/lib/content-changes";
 import { Progress } from "@assemble/ui/progress";
 import type { MediaClient } from "../client";
 import { useMediaTranslation } from "../i18n";
@@ -6,6 +7,18 @@ import type { MediaJob } from "../model";
 
 export function isActiveJob(job: MediaJob) {
   return job.status === "queued" || job.status === "running";
+}
+function deferred() {
+  if (typeof Promise.withResolvers === "function")
+    return Promise.withResolvers<void>();
+  // 最低 macOS 13 的旧 WebKit 不提供该方法，不能因进度订阅提高系统要求。
+  let resolve!: () => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<void>((accept, decline) => {
+    resolve = accept;
+    reject = decline;
+  });
+  return { promise, resolve, reject };
 }
 export async function watchMediaJob(
   client: MediaClient,
@@ -15,25 +28,35 @@ export async function watchMediaJob(
 ): Promise<MediaJob> {
   let job = initial;
   onJob(job);
-  while (isActiveJob(job)) {
-    await new Promise<void>((resolve, reject) => {
-      const stop = () => {
-        clearTimeout(timer);
-        reject(new DOMException("Aborted", "AbortError"));
-      };
-      const timer = setTimeout(() => {
-        signal.removeEventListener("abort", stop);
-        resolve();
-      }, 1200);
-      if (signal.aborted) stop();
-      else signal.addEventListener("abort", stop, { once: true });
-    });
-    signal.throwIfAborted();
-    job = await client.job(job.id, signal);
-    signal.throwIfAborted();
-    onJob(job);
+  if (!isActiveJob(job)) return job;
+  let dirty = true;
+  let waiting: ReturnType<typeof deferred> | null = null;
+  const wake = () => {
+    dirty = true;
+    waiting?.resolve();
+  };
+  const stop = () => waiting?.reject(new DOMException("Aborted", "AbortError"));
+  const release = subscribeContent(["mediaJobs", "media"], wake);
+  signal.addEventListener("abort", stop, { once: true });
+  try {
+    while (isActiveJob(job)) {
+      signal.throwIfAborted();
+      if (!dirty) {
+        waiting = deferred();
+        await waiting.promise;
+        waiting = null;
+      }
+      signal.throwIfAborted();
+      dirty = false;
+      job = await client.job(job.id, signal);
+      signal.throwIfAborted();
+      onJob(job);
+    }
+    return job;
+  } finally {
+    release();
+    signal.removeEventListener("abort", stop);
   }
-  return job;
 }
 export function MediaJobStatus({
   job,

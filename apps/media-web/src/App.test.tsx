@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { setLanguage } from "@assemble/display";
 import type { MediaEntry, MediaSession } from "@assemble/media";
+import { invalidateContent } from "@assemble/ui/lib/content-changes";
 import { act } from "react";
 import { App } from "./App";
 import { discardHomePreload, preloadAnonymousHome } from "./lib/home-preload";
@@ -481,7 +482,7 @@ describe("影视展示端", () => {
       requests.filter(({ path }) =>
         path.startsWith("/v1/media/public/entries"),
       ),
-    ).toHaveLength(reads);
+    ).toHaveLength(reads + 6);
   });
 
   test("账户切换重新加载同一个共享片库，丢弃旧会话视图", async () => {
@@ -503,7 +504,7 @@ describe("影视展示端", () => {
       requests.filter(({ path }) =>
         path.startsWith("/v1/media/public/entries?"),
       ),
-    ).toHaveLength(6);
+    ).toHaveLength(9);
   });
 
   test("匿名详情显示磁力登录提示，演员作品和来源详情通过真实导航读取", async () => {
@@ -766,7 +767,7 @@ describe("影视展示端", () => {
         await settle();
         await act(async () => finish?.(json(permitted)));
         await settle();
-        expect(detailReads).toBe(reason === "session" ? 3 : 2);
+        expect(detailReads).toBe(reason === "session" ? 4 : 2);
         expect(writeText).not.toHaveBeenCalled();
       } finally {
         if (descriptor)
@@ -790,6 +791,26 @@ describe("影视展示端", () => {
     expect(host.textContent).not.toContain("untrusted-sensitive-detail");
     await click(button(host, "重试"));
     expect(host.textContent).toContain(entry.title);
+  });
+
+  test("推送读取被拒绝时清掉旧详情，网络故障时保留已授权视图", async () => {
+    window.history.replaceState(null, "", "/movies/entries/shared/film-1");
+    const host = await render(<App />);
+    expect(host.textContent).toContain(entry.title);
+    handle = (path) =>
+      path === "/v1/media/public/entries/film-1"
+        ? json({ error: { code: "UNAVAILABLE" } }, 503)
+        : response(path);
+    await act(async () => invalidateContent(["media"]));
+    await settle();
+    expect(host.textContent).toContain(entry.title);
+    handle = (path) =>
+      path === "/v1/media/public/entries/film-1"
+        ? json({ error: { code: "FORBIDDEN" } }, 403)
+        : response(path);
+    await act(async () => invalidateContent(["media"]));
+    await settle();
+    expect(host.textContent).not.toContain(entry.title);
   });
 
   test("英文覆盖导航、全部观看状态、空态和显示偏好，翻译字段与中文一致", async () => {

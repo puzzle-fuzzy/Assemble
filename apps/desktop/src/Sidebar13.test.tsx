@@ -43,7 +43,7 @@ afterEach(async () => {
 });
 
 describe("sidebar-13 整页导航", () => {
-  test("左侧展示功能文字菜单和底部账户区，右侧整页列出传输记录", async () => {
+  test("左侧保留功能菜单和账户区，消息入口可以进入传输任务", async () => {
     const view = await renderApp(
       new FakeBridge(
         snapshot({
@@ -63,14 +63,17 @@ describe("sidebar-13 整页导航", () => {
     const nav = view.host.querySelector(
       'nav[aria-label="主功能"]',
     ) as HTMLElement;
-    for (const name of ["文件传输", "云盘", "日程", "通讯录"])
+    for (const name of ["云盘", "日程", "通讯录"])
       expect(button(nav, name)?.textContent).toBe(name);
     expect(button(nav, "设置")).toBeUndefined();
     expect(button(nav, "关于")).toBeUndefined();
     expect(button(nav, "关于软件")).toBeUndefined();
     expect(button(view.host, "账户菜单")).toBeDefined();
-    expect(text(card(view.host, "传输"))).toContain("已收到.pdf");
-    expect(text(card(view.host, "传输"))).toContain("正在发.zip");
+    expect(button(nav, "文件传输")).toBeUndefined();
+    await click(button(view.host, "消息"));
+    await click(button(view.host, "传输任务（1）"));
+    expect(text(card(view.host, "传输任务"))).not.toContain("已收到.pdf");
+    expect(text(card(view.host, "传输任务"))).toContain("正在发.zip");
     expect(view.host.querySelector("[data-item-id]") === null).toBe(true);
     expect(
       view.host.querySelector('[data-slot="sidebar-trigger"]') === null,

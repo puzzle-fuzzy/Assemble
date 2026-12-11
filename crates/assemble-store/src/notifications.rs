@@ -37,6 +37,7 @@ impl NotificationLog {
     pub fn observe(&mut self, scope: &str, signals: &[Signal], now: Timestamp) {
         for entry in self.entries.iter_mut().filter(|entry| entry.scope == scope) {
             if entry.notification.resolved_at.is_none()
+                && entry.notification.level != SystemNotificationLevel::Info
                 && !signals.iter().any(|signal| signal.key == entry.key)
             {
                 entry.notification.resolved_at = Some(now);
@@ -62,29 +63,62 @@ impl NotificationLog {
                 }
                 notification.level = signal.level;
             } else {
-                self.next_id = self.next_id.saturating_add(1);
-                self.entries.push(Entry {
-                    scope: scope.to_owned(),
-                    key: signal.key.clone(),
-                    notification: SystemNotification {
-                        id: format!("system-{}-{}", now.as_millis(), self.next_id),
-                        revision: 1,
-                        content: signal.content.clone(),
-                        level: signal.level,
-                        created_at: now,
-                        updated_at: now,
-                        resolved_at: None,
-                        read_at: None,
-                    },
-                });
+                self.append(scope, signal, now);
             }
         }
+        self.prune();
+    }
+
+    /// 一次性信息事件按键去重，不参与问题恢复，也不重新观察已经退出历史的旧传输。
+    pub fn record_event(
+        &mut self,
+        scope: &str,
+        key: String,
+        content: SystemNotificationContent,
+        now: Timestamp,
+    ) {
+        if self
+            .entries
+            .iter()
+            .any(|entry| entry.scope == scope && entry.key == key)
+        {
+            return;
+        }
+        self.append(
+            scope,
+            &Signal {
+                key,
+                content,
+                level: SystemNotificationLevel::Info,
+            },
+            now,
+        );
+        self.prune();
+    }
+
+    fn append(&mut self, scope: &str, signal: &Signal, now: Timestamp) {
+        self.next_id = self.next_id.saturating_add(1);
+        self.entries.push(Entry {
+            scope: scope.to_owned(),
+            key: signal.key.clone(),
+            notification: SystemNotification {
+                id: format!("system-{}-{}", now.as_millis(), self.next_id),
+                revision: 1,
+                content: signal.content.clone(),
+                level: signal.level,
+                created_at: now,
+                updated_at: now,
+                resolved_at: None,
+                read_at: None,
+            },
+        });
+    }
+
+    fn prune(&mut self) {
         // 优先保留尚未恢复的问题，历史按最新变化时间保留；多账户总量也有上限。
         self.entries.sort_by(|a, b| {
-            b.notification
-                .resolved_at
-                .is_none()
-                .cmp(&a.notification.resolved_at.is_none())
+            active_problem(&b.notification)
+                .cmp(&active_problem(&a.notification))
                 .then_with(|| b.notification.updated_at.cmp(&a.notification.updated_at))
                 .then_with(|| b.notification.id.cmp(&a.notification.id))
         });
@@ -130,6 +164,11 @@ impl NotificationLog {
     }
 }
 
+// 收件是一次事件，不会因为旧传输退出名单而变成“已恢复”的新未读问题。
+fn active_problem(notification: &SystemNotification) -> bool {
+    notification.resolved_at.is_none() && notification.level != SystemNotificationLevel::Info
+}
+
 fn changed(notification: &mut SystemNotification, now: Timestamp) {
     notification.revision = notification.revision.saturating_add(1);
     notification.updated_at = now;
@@ -152,6 +191,69 @@ mod tests {
             },
             level: SystemNotificationLevel::Warning,
         }
+    }
+
+    fn receipt(id: &str) -> SystemNotificationContent {
+        SystemNotificationContent::TransferReceived {
+            transfer_id: id.into(),
+            name: "资料.zip".into(),
+            peer: "工作电脑".into(),
+            size: 1024,
+        }
+    }
+
+    #[test]
+    fn receipt_is_a_scoped_once_only_event_and_keeps_read_state_after_restart() {
+        let mut log = NotificationLog::default();
+        log.record_event("account-a", "received-one".into(), receipt("one"), at(1));
+        let item = log.view(&["account-a"]).items.remove(0);
+        assert_eq!(item.level, SystemNotificationLevel::Info);
+        log.read(
+            &["account-a"],
+            &[SystemNotificationRead {
+                id: item.id,
+                revision: item.revision,
+            }],
+            at(2),
+        );
+        let expected = log.view(&["account-a"]);
+        let mut restored: NotificationLog =
+            serde_json::from_str(&serde_json::to_string(&log).unwrap()).unwrap();
+        restored.observe("account-a", &[], at(3));
+        restored.record_event("account-a", "received-one".into(), receipt("one"), at(4));
+        assert_eq!(restored.view(&["account-a"]), expected);
+        assert!(restored.view(&["account-b"]).items.is_empty());
+        restored.record_event("account-b", "received-one".into(), receipt("one"), at(5));
+        assert_eq!(restored.view(&["account-b"]).items.len(), 1);
+        assert_eq!(restored.view(&["account-a"]), expected);
+    }
+
+    #[test]
+    fn receipt_history_is_bounded_without_evicting_an_active_problem() {
+        let mut log = NotificationLog::default();
+        log.observe("account", &[signal(80)], at(1));
+        for index in 0..HISTORY_LIMIT + 20 {
+            let id = index.to_string();
+            log.record_event(
+                "account",
+                format!("received-{id}"),
+                receipt(&id),
+                at(2 + index as i64),
+            );
+        }
+        let view = log.view(&["account"]);
+        assert_eq!(view.items.len(), HISTORY_LIMIT);
+        assert!(
+            view.items
+                .iter()
+                .any(|item| item.level == SystemNotificationLevel::Warning)
+        );
+        assert!(!view.items.iter().any(|item| item.content == receipt("0")));
+        assert!(
+            view.items
+                .iter()
+                .any(|item| item.content == receipt(&(HISTORY_LIMIT + 19).to_string()))
+        );
     }
 
     #[test]

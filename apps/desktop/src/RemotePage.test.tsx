@@ -2,7 +2,11 @@ import { afterEach, expect, test } from "bun:test";
 import { setLanguage } from "@assemble/display";
 import { act, StrictMode } from "react";
 import type { RemoteBridge, RemoteSession, SequencedInput } from "@/lib/remote";
-import { isRemoteSession, type RemoteEndReason } from "@/lib/remote";
+import {
+  isRemoteSession,
+  isRemoteView,
+  type RemoteEndReason,
+} from "@/lib/remote";
 import { RemoteBanner, RemotePage } from "@/RemotePage";
 import { button, cleanup, click, render, settle } from "@/test-support/dom";
 
@@ -89,6 +93,36 @@ async function chooseDropdown(host: HTMLElement, label: string, value: string) {
 afterEach(async () => {
   await cleanup();
   await setLanguage("zh-CN");
+});
+
+test("远控仅显示已登记的电脑，离线电脑仍可见，助手和本机不出现", async () => {
+  const f = fake();
+  const { host } = await render(
+    <RemotePage
+      source={f.source}
+      view={{ sessions: [], hostIds: ["controller", "mac", "pc", "phone"] }}
+      devices={[
+        { id: "controller", name: "本机", platform: "windows", online: true },
+        { id: "mac", name: "Mac", platform: "macos", online: false },
+        { id: "pc", name: "工作电脑", platform: "windows", online: true },
+        {
+          id: "assistant",
+          name: "Codex 助手",
+          platform: "windows",
+          online: false,
+        },
+        { id: "other", name: "其他在线设备", platform: "macos", online: true },
+        { id: "phone", name: "手机", platform: "ios", online: true },
+      ]}
+      ownId="controller"
+      onSendFiles={() => {}}
+    />,
+  );
+  expect(button(host, "连接 Mac")?.disabled).toBe(true);
+  expect(button(host, "连接 工作电脑")?.disabled).toBe(false);
+  expect(host.textContent).not.toMatch(/本机|Codex 助手|其他在线设备|手机/);
+  expect(isRemoteView({ sessions: [], hostIds: [1] })).toBe(false);
+  expect(isRemoteView({ sessions: [] })).toBe(true);
 });
 
 test.each([

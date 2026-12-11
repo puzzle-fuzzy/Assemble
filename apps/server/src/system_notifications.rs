@@ -28,7 +28,10 @@ async fn load(tx: &mut Transaction<'_, Sqlite>) -> Result<NotificationLog, sqlx:
     )
 }
 
-pub async fn observe_storage(pool: &SqlitePool, storage: &AdminStorage) -> Result<(), sqlx::Error> {
+pub async fn observe_storage(
+    pool: &SqlitePool,
+    storage: &AdminStorage,
+) -> Result<bool, sqlx::Error> {
     let mut signals = Vec::new();
     if storage.budget_warning {
         signals.push(Signal {
@@ -76,7 +79,8 @@ pub async fn observe_storage(pool: &SqlitePool, storage: &AdminStorage) -> Resul
         .bind(Timestamp::now().as_millis() - 90 * 24 * 60 * 60 * 1000)
         .execute(&mut *tx)
         .await?;
-    tx.commit().await
+    tx.commit().await?;
+    Ok(previous != log)
 }
 
 async fn view(

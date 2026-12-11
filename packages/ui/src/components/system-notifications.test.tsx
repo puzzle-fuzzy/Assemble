@@ -32,6 +32,37 @@ const notification: SystemNotification = {
   readAt: null,
   resolvedAt: null,
 };
+
+test("收件契约拒绝缺失来源、无效大小与空标识，接受普通级别消息", () => {
+  const receipt = {
+    ...notification,
+    level: "info",
+    content: {
+      type: "transferReceived",
+      transferId: "receipt",
+      name: "资料.zip",
+      peer: "工作电脑",
+      size: 1024,
+    },
+  };
+  expect(isSystemNotifications({ items: [receipt], available: true })).toBe(
+    true,
+  );
+  for (const patch of [
+    { peer: null },
+    { size: -1 },
+    { size: 1.5 },
+    { size: Number.MAX_SAFE_INTEGER + 1 },
+    { transferId: "" },
+  ]) {
+    expect(
+      isSystemNotifications({
+        items: [{ ...receipt, content: { ...receipt.content, ...patch } }],
+        available: true,
+      }),
+    ).toBe(false);
+  }
+});
 async function render(
   items: SystemNotification[],
   onRead = mock(() => {}),

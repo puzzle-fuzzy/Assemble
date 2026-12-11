@@ -83,6 +83,29 @@ struct APITests {
     }
 
     @Test
+    func foregroundChangeStreamUsesDeviceHeadersAndRejectsAnotherDevice() async throws {
+        actor Collected {
+            var values: [ContentChange] = []
+            func append(_ value: ContentChange) { values.append(value) }
+        }
+        let token = String(repeating: "k", count: 43)
+        let api = api(token: token)
+        let collected = Collected()
+        StubServer.answer = { _, _ in
+            StubServer.Reply(body: Data("data: {\"type\":\"hello\",\"deviceId\":\"phone\"}\n\ndata: {\"type\":\"content_changed\",\"resource\":\"life\"}\n\n".utf8), headers: ["Content-Type": "text/event-stream"])
+        }
+        try await api.changes(deviceID: "phone") { await collected.append($0) }
+        #expect(await collected.values == [.connected(deviceID: "phone"), .changed(.life)])
+        let request = try #require(StubServer.last())
+        #expect(request.url?.absoluteString == "https://assemble.example.test/v1/events")
+        #expect(request.headers["Authorization"] == "Bearer \(token)")
+        #expect(request.headers["Accept"] == "text/event-stream")
+        #expect(request.headers.first { $0.key.lowercased() == "x-assemble-content-events" }?.value == "1")
+        #expect(request.headers["Cookie"] == nil)
+        await #expect(throws: APIError.badResponse) { try await api.changes(deviceID: "another") { _ in } }
+    }
+
+    @Test
     func claimingSendsTheProofAndKeepsNoCookiesOrToken() async throws {
         let api = api()
         StubServer.answer = { _, _ in

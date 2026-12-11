@@ -1,3 +1,4 @@
+import { useAutoRefresh } from "@assemble/ui/hooks/use-auto-refresh";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 export type Resource<T> =
@@ -19,6 +20,7 @@ export function useResource<T>(
   load: (signal: AbortSignal) => Promise<T>,
 ) {
   const loader = useRef(load);
+  const initial = useRef<AbortController | null>(null);
   loader.current = load;
   const [revision, setRevision] = useState(0);
   const requestKey = `${key}:${revision}`;
@@ -26,8 +28,29 @@ export function useResource<T>(
     key: string;
     resource: Resource<T>;
   } | null>(null);
+  useAutoRefresh(
+    async (signal) => {
+      initial.current?.abort();
+      try {
+        const value = await loader.current(signal);
+        if (!signal.aborted)
+          setResult({ key: requestKey, resource: { phase: "ready", value } });
+      } catch (error) {
+        const status = errorStatus(error);
+        if (!signal.aborted && (status === 401 || status === 403))
+          setResult({ key: requestKey, resource: { phase: "failed", status } });
+        throw error;
+      }
+    },
+    {
+      scope: requestKey,
+      resources: ["media"],
+      failed: result?.key === requestKey && result.resource.phase === "failed",
+    },
+  );
   useEffect(() => {
     const controller = new AbortController();
+    initial.current = controller;
     void loader.current(controller.signal).then(
       (value) => {
         if (!controller.signal.aborted)

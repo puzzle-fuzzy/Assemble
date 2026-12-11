@@ -1,3 +1,4 @@
+import { useAutoRefresh } from "@assemble/ui/hooks/use-auto-refresh";
 import {
   isSystemNotifications,
   type SystemNotificationRead,
@@ -69,16 +70,20 @@ export function AdminSystemNotifications({
       if (!controller.signal.aborted) setLoading(false);
     }
   }, [access]);
+  useAutoRefresh(refresh, {
+    identity: session.account.id,
+    resources: ["systemNotifications", "admin"],
+    enabled: !pending,
+    failed: error,
+  });
   useEffect(() => {
     void refresh();
     const visible = () => {
       if (document.visibilityState !== "hidden") void refresh();
     };
-    const timer = window.setInterval(visible, 30_000);
     document.addEventListener("visibilitychange", visible);
     window.addEventListener("focus", visible);
     return () => {
-      window.clearInterval(timer);
       document.removeEventListener("visibilitychange", visible);
       window.removeEventListener("focus", visible);
       get.current?.abort();

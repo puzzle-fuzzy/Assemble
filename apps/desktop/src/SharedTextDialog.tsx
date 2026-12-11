@@ -8,6 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@assemble/ui/dialog";
+import { useAutoRefresh } from "@assemble/ui/hooks/use-auto-refresh";
 import { Textarea } from "@assemble/ui/textarea";
 import {
   type ReactNode,
@@ -230,7 +231,7 @@ export function SharedTextEditor({
             remote.version === uncertain.input.version &&
             remote.text === uncertain.baseText
           ) {
-            // 尚未观察到写入；仅下一个轮询周期重试原提交，避免 PUT 故障时形成紧循环。
+            // 尚未观察到写入；交给失败退避重试原提交，避免 PUT 故障时形成紧循环。
             change({
               server: remote,
               pending: { ...uncertain, retryReady: true },
@@ -295,11 +296,13 @@ export function SharedTextEditor({
   useEffect(() => {
     if (!active || !visible) return;
     void read();
-    const interval = setInterval(() => {
-      void read(true);
-    }, 1000);
-    return () => clearInterval(interval);
   }, [active, read, visible]);
+  useAutoRefresh(async () => read(true, true), {
+    enabled: active && visible,
+    identity: source,
+    resources: ["sharedText"],
+    failed: view.failed,
+  });
 
   const oversized = bytes(view.draft) > SHARED_TEXT_MAX_BYTES;
   const unsaved =

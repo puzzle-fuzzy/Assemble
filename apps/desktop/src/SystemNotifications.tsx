@@ -1,99 +1,147 @@
+import { Button } from "@assemble/ui/button";
+import { Card, CardContent, CardHeader } from "@assemble/ui/card";
+import { useAutoRefresh } from "@assemble/ui/hooks/use-auto-refresh";
 import type {
   SystemNotification,
   SystemNotificationRead,
   SystemNotifications,
 } from "@assemble/ui/lib/system-notifications";
 import { useSidebar } from "@assemble/ui/sidebar";
-import { SystemNotificationCenter } from "@assemble/ui/system-notifications";
+import { ErrorToast } from "@assemble/ui/sonner";
+import { SystemNotificationsList } from "@assemble/ui/system-notifications";
+import { BellIcon } from "lucide-react";
 import {
-  type ComponentProps,
+  createContext,
+  type ReactNode,
   useCallback,
+  useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
-import type { Bridge } from "@/lib/bridge";
+import { createPortal } from "react-dom";
+import { type Bridge, toBridgeError } from "@/lib/bridge";
+import { useDesktopTranslation } from "@/lib/i18n";
+import { messageFor } from "@/lib/messages";
 
-export function DesktopSystemNotifications({
+type MessagesState = {
+  source: Bridge;
+  items: SystemNotification[];
+  error: boolean;
+  pending: boolean;
+  readError: boolean;
+  read: (items: SystemNotificationRead[]) => Promise<void>;
+};
+const MessagesContext = createContext<MessagesState | null>(null);
+function useMessages() {
+  const context = useContext(MessagesContext);
+  if (!context) throw new Error("messages provider missing");
+  return context;
+}
+
+export function DesktopMessagesProvider({
   source,
+  scope,
   view,
-  onNavigate,
-  canNavigate,
-  triggerContainer,
+  children,
 }: {
   source: Bridge;
+  scope: string;
   view?: SystemNotifications;
-  onNavigate: (item: SystemNotification) => void;
-  canNavigate?: (item: SystemNotification) => boolean;
-  triggerContainer?: HTMLElement | null;
+  children: ReactNode;
 }) {
-  const [readError, setReadError] = useState(false);
-  const [error, setError] = useState(false);
-  const [pending, setPending] = useState(false);
-  const mounted = useRef(true);
-  const active = useRef(false);
-  const syncing = useRef(false);
+  // 换账户后旧请求只结束自己的锁，不向新账户回写错误或进行中状态。
+  const generation = useMemo(
+    () => ({ scope, source, mounted: true, active: false, syncing: false }),
+    [scope, source],
+  );
+  const latest = useRef(generation);
+  latest.current = generation;
+  const [status, setStatus] = useState({
+    generation,
+    error: false,
+    readError: false,
+    pending: false,
+  });
+  const update = useCallback(
+    (
+      patch: Partial<Pick<typeof status, "error" | "readError" | "pending">>,
+    ) => {
+      if (generation.mounted && latest.current === generation)
+        setStatus((previous) => ({
+          ...(previous.generation === generation
+            ? previous
+            : { generation, error: false, readError: false, pending: false }),
+          ...patch,
+        }));
+    },
+    [generation],
+  );
   useEffect(() => {
-    mounted.current = true;
+    generation.mounted = true;
     return () => {
-      mounted.current = false;
+      generation.mounted = false;
     };
-  }, []);
+  }, [generation]);
   const refresh = useCallback(async () => {
-    if (active.current || syncing.current) return;
-    syncing.current = true;
+    if (
+      latest.current !== generation ||
+      !generation.mounted ||
+      generation.active ||
+      generation.syncing
+    )
+      return;
+    generation.syncing = true;
     try {
       await source.systemNotificationsRefresh();
-      if (mounted.current) setError(false);
+      update({ error: false });
     } catch {
-      if (mounted.current) setError(true);
+      update({ error: true });
     } finally {
-      syncing.current = false;
+      generation.syncing = false;
     }
-  }, [source]);
-  useEffect(() => {
-    const visible = () => {
-      if (document.visibilityState !== "hidden") void refresh();
-    };
-    window.addEventListener("focus", visible);
-    document.addEventListener("visibilitychange", visible);
-    return () => {
-      window.removeEventListener("focus", visible);
-      document.removeEventListener("visibilitychange", visible);
-    };
-  }, [refresh]);
-  useEffect(() => {
-    if (!error && view?.available !== false) return;
-    const timer = window.setInterval(() => {
-      if (document.visibilityState !== "hidden") void refresh();
-    }, 30_000);
-    return () => window.clearInterval(timer);
-  }, [error, view?.available, refresh]);
+  }, [generation, source, update]);
+  const current =
+    status.generation === generation
+      ? status
+      : { error: false, readError: false, pending: false };
+  useAutoRefresh(refresh, {
+    identity: generation,
+    resources: ["systemNotifications"],
+    failed: current.error || view?.available === false,
+  });
   async function read(items: SystemNotificationRead[]) {
-    if (active.current) return;
-    active.current = true;
-    setPending(true);
-    setReadError(false);
+    if (
+      generation.active ||
+      !generation.mounted ||
+      latest.current !== generation
+    )
+      return;
+    generation.active = true;
+    update({ pending: true, readError: false });
     try {
       await source.systemNotificationsRead(items);
     } catch {
-      if (mounted.current) setReadError(true);
+      update({ readError: true });
     } finally {
-      active.current = false;
-      if (mounted.current) setPending(false);
+      generation.active = false;
+      update({ pending: false });
     }
   }
   return (
-    <SystemNotificationCenter
-      items={view?.items ?? []}
-      error={error || view?.available === false}
-      pending={pending}
-      readError={readError}
-      onRead={read}
-      onNavigate={onNavigate}
-      canNavigate={canNavigate}
-      triggerContainer={triggerContainer}
-    />
+    <MessagesContext.Provider
+      value={{
+        source,
+        items: view?.items ?? [],
+        error: current.error || view?.available === false,
+        pending: current.pending,
+        readError: current.readError,
+        read,
+      }}
+    >
+      {children}
+    </MessagesContext.Provider>
   );
 }
 
@@ -101,21 +149,191 @@ export function DesktopNotificationPlacement({
   headerHost,
   sidebarHost,
   canCollapse,
-  ...props
-}: Omit<
-  ComponentProps<typeof DesktopSystemNotifications>,
-  "triggerContainer"
-> & {
+  onOpen,
+  active,
+}: {
   headerHost: HTMLElement | null;
   sidebarHost: HTMLElement | null;
   canCollapse: boolean;
+  onOpen: () => void;
+  active: boolean;
 }) {
+  const { t } = useDesktopTranslation();
+  const { items } = useMessages();
   const { isMobile, open } = useSidebar();
-  const inSidebar = !isMobile && (!canCollapse || open);
+  const host = !isMobile && (!canCollapse || open) ? sidebarHost : headerHost;
+  const unread = items.some((item) => !item.readAt);
+  return host
+    ? createPortal(
+        <Button
+          variant={active ? "secondary" : "ghost"}
+          size="icon"
+          className="relative pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+          aria-label={t(unread ? "unreadMessages" : "messages")}
+          aria-controls="view-messages"
+          aria-current={active ? "page" : undefined}
+          onClick={onOpen}
+        >
+          <BellIcon aria-hidden="true" />
+          {unread ? (
+            <span
+              aria-hidden="true"
+              className="absolute top-1 right-1 size-1.5 rounded-full bg-primary"
+            />
+          ) : null}
+        </Button>,
+        host,
+      )
+    : null;
+}
+
+function useMounted() {
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  return mounted;
+}
+function ReceivedFileAction({
+  item,
+  available,
+}: {
+  item: SystemNotification;
+  available: boolean;
+}) {
+  const { t } = useDesktopTranslation();
+  const { source, read } = useMessages();
+  const mounted = useMounted();
+  const [pending, setPending] = useState(false),
+    [error, setError] = useState<string | null>(null);
+  const running = useRef(false);
+  const content = item.content;
+  if (content.type !== "transferReceived") return null;
+  const transferId = content.transferId;
+  async function reveal() {
+    if (running.current) return;
+    running.current = true;
+    setPending(true);
+    setError(null);
+    try {
+      await source.revealReceived(transferId);
+      if (mounted.current && !item.readAt)
+        await read([{ id: item.id, revision: item.revision }]);
+    } catch (failure) {
+      if (mounted.current) setError(messageFor(toBridgeError(failure)));
+    } finally {
+      running.current = false;
+      if (mounted.current) setPending(false);
+    }
+  }
   return (
-    <DesktopSystemNotifications
-      {...props}
-      triggerContainer={inSidebar ? sidebarHost : headerHost}
-    />
+    <>
+      <ErrorToast message={error} />
+      <Button
+        variant="outline"
+        className="pointer-coarse:min-h-11"
+        disabled={pending || !available}
+        title={!available ? t("receivedFileUnavailable") : undefined}
+        onClick={() => void reveal()}
+      >
+        {t("openReceivedFolder")}
+      </Button>
+    </>
+  );
+}
+
+export function DesktopMessagesPage({
+  onNavigate,
+  canNavigate,
+  onShowTransfers,
+  transferCount = 0,
+}: {
+  onNavigate: (item: SystemNotification) => void;
+  canNavigate: (item: SystemNotification) => boolean;
+  onShowTransfers: () => void;
+  transferCount?: number;
+}) {
+  const { t } = useDesktopTranslation();
+  const { source, items, error, readError, pending, read } = useMessages();
+  const mounted = useMounted();
+  const [sending, setSending] = useState(false),
+    [sendError, setSendError] = useState<string | null>(null);
+  const starting = useRef(false);
+  const unread = items.filter((item) => !item.readAt);
+  async function send() {
+    if (starting.current) return;
+    starting.current = true;
+    setSending(true);
+    setSendError(null);
+    try {
+      await source.startSend();
+    } catch (failure) {
+      if (mounted.current) setSendError(messageFor(toBridgeError(failure)));
+    } finally {
+      starting.current = false;
+      if (mounted.current) setSending(false);
+    }
+  }
+  return (
+    <Card>
+      <ErrorToast message={sendError} />
+      <CardHeader className="flex flex-row flex-wrap items-center justify-end gap-2">
+        {unread.length ? (
+          <Button
+            variant="ghost"
+            className="pointer-coarse:min-h-11"
+            disabled={pending}
+            onClick={() =>
+              void read(
+                unread.map((item) => ({
+                  id: item.id,
+                  revision: item.revision,
+                })),
+              )
+            }
+          >
+            {t("markAllMessagesRead")}
+          </Button>
+        ) : null}
+        {transferCount > 0 ? (
+          <Button
+            variant="outline"
+            className="pointer-coarse:min-h-11"
+            onClick={onShowTransfers}
+          >
+            {t("transferTasksCount", { count: transferCount })}
+          </Button>
+        ) : null}
+        <Button
+          variant="outline"
+          className="pointer-coarse:min-h-11"
+          disabled={sending}
+          onClick={() => void send()}
+        >
+          {t("sendFiles")}
+        </Button>
+      </CardHeader>
+      <CardContent>
+        <SystemNotificationsList
+          items={items}
+          label={t("messages")}
+          emptyLabel={t("noMessages")}
+          error={error}
+          readError={readError}
+          pending={pending}
+          onRead={read}
+          onNavigate={onNavigate}
+          canNavigate={canNavigate}
+          renderAction={(item) =>
+            item.content.type === "transferReceived" ? (
+              <ReceivedFileAction item={item} available={canNavigate(item)} />
+            ) : undefined
+          }
+        />
+      </CardContent>
+    </Card>
   );
 }

@@ -322,6 +322,7 @@ export interface PlannerSync {
 }
 
 export interface Snapshot {
+  contentRevisions: import("@assemble/ui/lib/content-changes").ContentRevisions;
   /** 原生进程内整份快照的单调修订号；十进制 u64 字符串，避免 JS 数字丢失精度。 */
   snapshotRevision: string;
   driveTree: import("@assemble/ui/lib/drive-tree").DriveTreeListing | null;

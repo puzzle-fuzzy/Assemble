@@ -109,7 +109,11 @@ export function LocalSitesPage({
       if (reader.current === owner) reader.current = null;
     };
   }, [source]);
-  useAutoRefresh(async () => reader.current?.refresh(), { scope: source });
+  useAutoRefresh(async () => reader.current?.refresh(), {
+    scope: source,
+    resources: ["sites"],
+    failed: readFailed,
+  });
 
   async function run<T>(
     key: string,

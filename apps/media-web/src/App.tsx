@@ -8,6 +8,8 @@ import type { MediaSession } from "@assemble/media/model";
 import { Alert, AlertDescription, AlertTitle } from "@assemble/ui/alert";
 import { Button } from "@assemble/ui/button";
 import { DisplayPreferencesMenu } from "@assemble/ui/display-preferences";
+import { useBrowserContentChanges } from "@assemble/ui/hooks/use-browser-content-changes";
+import { subscribeContent } from "@assemble/ui/lib/content-changes";
 import {
   lazy,
   Suspense,
@@ -126,6 +128,7 @@ function useSession() {
       },
     );
   }, [prepareCheck]);
+  useEffect(() => subscribeContent(["session"], refresh), [refresh]);
   useEffect(() => {
     if (state.phase !== "ready" || state.checking) return;
     const target = previousFocus.current;
@@ -167,6 +170,7 @@ export function App() {
   const route = useMemo(() => readRoute(location), [location]);
   const { state, refresh } = useSession();
   const account = state.phase === "ready" ? state.session.account : null;
+  useBrowserContentChanges(account?.id ?? null, state.phase === "ready");
   const collectionsRoute =
     route.kind === "collections" || route.kind === "collection";
   const baseTitle =

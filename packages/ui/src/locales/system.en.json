@@ -26,5 +26,8 @@
   "downloadAction": "View download",
   "accountAction": "Go to sign-in",
   "accountViewAction": "View account",
-  "unknown": "System notification"
+  "unknown": "System notification",
+  "transferReceived": "Received file: {{name}}",
+  "receivedFrom": "From {{peer}} · {{size}}",
+  "openFolder": "Open folder"
 }

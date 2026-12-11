@@ -220,5 +220,15 @@
   "themeColor_red": "红色",
   "themeColor_rose": "玫瑰",
   "themeColor_teal": "蓝绿",
-  "themeColor_violet": "紫罗兰"
+  "themeColor_violet": "紫罗兰",
+  "messages": "消息",
+  "unreadMessages": "消息，有未读消息",
+  "noMessages": "暂无消息",
+  "markAllMessagesRead": "全部标为已读",
+  "openReceivedFolder": "打开文件夹",
+  "receivedFileUnavailable": "这条传输记录已不可用。",
+  "transferTasks": "传输任务",
+  "transferTasksCount": "传输任务（{{count}}）",
+  "backToMessages": "返回消息",
+  "noTransferTasks": "没有进行中的传输。"
 }

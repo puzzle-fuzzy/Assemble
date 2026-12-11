@@ -271,7 +271,15 @@ pub fn start(state: Shared, stop: tokio_util::sync::CancellationToken) {
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tokio::select! { ()=stop.cancelled()=>return, _=ticker.tick()=>{} }
-            if enqueue_due(&state.pool, Timestamp::now()).await.is_err() {
+            if let Ok(accounts) = reviews::enqueue_due_accounts(&state.pool, Timestamp::now()).await
+            {
+                for account in accounts {
+                    state.hub.content_changed(
+                        &account,
+                        assemble_protocol::content::ContentResource::Life,
+                    );
+                }
+            } else {
                 tracing::warn!("life review queue refresh failed");
             }
         }

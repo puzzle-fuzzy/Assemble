@@ -22,6 +22,7 @@ export interface RemoteSession {
 }
 export interface RemoteView {
   sessions: RemoteSession[];
+  hostIds?: string[];
 }
 export interface RemoteDisplay {
   id: number;
@@ -156,7 +157,12 @@ export function isRemoteView(v: unknown): v is RemoteView {
     object(v) &&
     Array.isArray(v.sessions) &&
     v.sessions.length <= 128 &&
-    v.sessions.every(isRemoteSession)
+    v.sessions.every(isRemoteSession) &&
+    (v.hostIds === undefined ||
+      (Array.isArray(v.hostIds) &&
+        v.hostIds.every(
+          (id) => typeof id === "string" && id.length > 0 && id.length <= 256,
+        )))
   );
 }
 export function isRemoteFrame(v: unknown): v is RemoteFrame {

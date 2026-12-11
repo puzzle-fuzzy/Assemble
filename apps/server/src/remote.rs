@@ -227,6 +227,7 @@ fn no_store(value: impl serde::Serialize) -> Response {
 }
 
 async fn list(State(state): State<Shared>, identity: Identity) -> Result<Response, ApiError> {
+    let host_ids = discover_hosts(&state.pool, &identity).await?;
     state.remote.prune(&state.pool).await;
     let sessions = state
         .remote
@@ -237,7 +238,38 @@ async fn list(State(state): State<Shared>, identity: Identity) -> Result<Respons
         .filter(|e| e.includes(&identity) && e.session.phase != RemotePhase::Ended)
         .map(|e| e.session.clone())
         .collect();
-    Ok(no_store(RemoteView { sessions }))
+    Ok(no_store(RemoteView { sessions, host_ids }))
+}
+
+/// 原生远控启动后会轮询会话，旧版桌面也走此入口。保留该记录，断线后仍可区分电脑和助手。
+async fn discover_hosts(
+    pool: &sqlx::SqlitePool,
+    identity: &Identity,
+) -> Result<Vec<String>, sqlx::Error> {
+    let rows: Vec<(String, bool)> = sqlx::query_as(
+        "SELECT id, remote_host FROM devices WHERE account_id = ? \
+         AND platform IN ('windows', 'macos') AND (remote_host = 1 OR id = ?) \
+         ORDER BY created_at, rowid",
+    )
+    .bind(&identity.account_id)
+    .bind(&identity.device_id)
+    .fetch_all(pool)
+    .await?;
+    let mut hosts = Vec::with_capacity(rows.len());
+    for (id, known) in rows {
+        if id == identity.device_id {
+            if !known {
+                sqlx::query("UPDATE devices SET remote_host = 1 WHERE account_id = ? AND id = ? AND remote_host = 0")
+                    .bind(&identity.account_id)
+                    .bind(&id)
+                    .execute(pool)
+                    .await?;
+            }
+        } else {
+            hosts.push(id);
+        }
+    }
+    Ok(hosts)
 }
 async fn create(
     State(state): State<Shared>,

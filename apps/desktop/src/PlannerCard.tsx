@@ -232,6 +232,8 @@ export function PlannerCard({
     enabled: active && signedInAs !== null,
     scope: currentScope,
     identity: source,
+    resources: ["planner"],
+    failed: Boolean(sync?.lastError),
   });
 
   // 从托盘的"新建提醒"进来：主窗口打开，直接摆出那张表单。

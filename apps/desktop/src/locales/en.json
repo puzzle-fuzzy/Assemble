@@ -220,5 +220,15 @@
   "themeColor_red": "Red",
   "themeColor_rose": "Rose",
   "themeColor_teal": "Teal",
-  "themeColor_violet": "Violet"
+  "themeColor_violet": "Violet",
+  "messages": "Messages",
+  "unreadMessages": "Messages, unread messages",
+  "noMessages": "No messages",
+  "markAllMessagesRead": "Mark all as read",
+  "openReceivedFolder": "Open folder",
+  "receivedFileUnavailable": "This transfer record is no longer available.",
+  "transferTasks": "Transfer tasks",
+  "transferTasksCount": "Transfer tasks ({{count}})",
+  "backToMessages": "Back to messages",
+  "noTransferTasks": "No active transfers."
 }

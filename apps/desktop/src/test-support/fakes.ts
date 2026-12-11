@@ -184,6 +184,7 @@ export function snapshot(overrides: Overrides = {}): Snapshot {
         : { phase: "signedOut" };
   return {
     snapshotRevision: "0",
+    contentRevisions: {},
     service: service(),
     systemNotifications: { items: [], available: true },
     remote: { sessions: [] },

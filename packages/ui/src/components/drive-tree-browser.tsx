@@ -171,6 +171,8 @@ export function DriveTreeBrowser({
       active,
       scope: query,
       identity: source,
+      resources: ["drive"],
+      failed,
     },
   );
   useEffect(() => {

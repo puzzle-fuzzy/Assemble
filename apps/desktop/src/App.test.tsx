@@ -89,7 +89,7 @@ describe("版本信息", () => {
       expect(aboutDialog?.contains(document.activeElement)).toBe(true);
       expect(
         view.host.querySelector("section[id^=view-]:not([hidden])")?.id,
-      ).toBe("view-transfers");
+      ).toBe("view-drive");
       expect(document.body.querySelector('[role="menu"]')).toBeNull();
       await act(async () => {
         document.activeElement?.dispatchEvent(
@@ -633,8 +633,8 @@ describe("开机启动", () => {
   });
 });
 
-describe("传输", () => {
-  test("传输行紧凑显示阶段指标，状态变化后移除过时速率且保留原操作", async () => {
+describe("消息内的传输任务", () => {
+  test("进行中保留阶段指标与取消，完成后从任务列表移除", async () => {
     const metrics = {
       stage: "downloading" as const,
       transferredBytes: 1_048_576,
@@ -647,232 +647,101 @@ describe("传输", () => {
         transfers: [transfer({ phase: "inProgress", progress: 0.5, metrics })],
       }),
     );
-    const view = await renderApp(source);
-    await settle();
+    const view = await renderApp(source, "传输任务");
     expect(text(view.host)).toContain(
       "正在接收 · 已传 1.0 MB · 用时 2 秒 · 512 KB/秒",
     );
     expect(button(view.host, "取消")).toBeDefined();
-    await act(async () => {
-      source.push(
-        snapshot({
-          phase: "signedIn",
-          transfers: [
-            transfer({
-              phase: "complete",
-              metrics: { ...metrics, stage: "receipt" },
-            }),
-          ],
-        }),
-      );
-    });
-    expect(text(view.host)).toContain("确认接收回执 · 已传 1.0 MB · 用时 2 秒");
+    await act(async () =>
+      source.push(snapshot({ phase: "signedIn", transfers: [transfer()] })),
+    );
+    expect(text(view.host)).toContain("没有进行中的传输。");
     expect(text(view.host)).not.toContain("/秒");
-    expect(button(view.host, "在文件夹中显示")).toBeDefined();
-    await act(async () => {
-      source.push(snapshot({ phase: "signedIn", transfers: [transfer()] }));
-    });
-    expect(text(view.host)).not.toContain("用时");
+    expect(button(view.host, "在文件夹中显示")).toBeUndefined();
   });
 
-  test("没登录时没有这一块；登录后没有记录时如实说还没有", async () => {
-    const signedOut = await renderApp(new FakeBridge(snapshot()));
-    await settle();
-    expect(
-      signedOut.host.querySelector(
-        'section:not([hidden]) [data-slot="card-title"]',
-      ),
-    ).toBeNull();
-
+  test("没有收件或系统通知时消息页如实显示空列表", async () => {
     const view = await renderApp(
       new FakeBridge(snapshot({ phase: "signedIn" })),
+      "消息",
     );
-    await settle();
-    expect(text(view.host)).toContain("还没有收发过文件。");
+    expect(text(view.host)).toContain("暂无消息");
+    expect(button(view.host, "发送文件")).toBeDefined();
+    expect(button(view.host, "文件传输")).toBeUndefined();
   });
 
-  test("每条记录说清楚是谁发来的、多大的文件、现在怎么样", async () => {
+  test("任务只列出尚需处理的设备传输，完成、过期、撤回和云盘记录不混入", async () => {
     const source = new FakeBridge(
       snapshot({
         phase: "signedIn",
         transfers: [
           transfer({
-            id: "t4",
+            id: "failed",
             name: "视频.mp4",
             phase: "failed",
-            progress: 0,
             failure: "diskFull",
           }),
           transfer({
-            id: "t3",
-            name: "报表.xlsx",
-            phase: "cancelled",
-            progress: 0,
-          }),
-          transfer({
-            id: "t2",
-            name: "会议录音.m4a",
-            phase: "expired",
-            progress: 0,
-          }),
-          transfer({
-            id: "t5",
-            name: "合同.pdf",
-            phase: "queued",
-            progress: 0,
-          }),
-          transfer({
-            id: "t6",
+            id: "receiving",
             name: "照片.jpg",
             phase: "inProgress",
             progress: 0.452,
           }),
-          transfer({ id: "t1", savedAs: "合同 (2).pdf" }),
+          transfer({
+            id: "queued",
+            name: "合同.pdf",
+            phase: "queued",
+            progress: 0,
+          }),
+          transfer({ id: "done", name: "已经收到.pdf" }),
+          transfer({ id: "expired", name: "过期文件.pdf", phase: "expired" }),
+          transfer({
+            id: "cancelled",
+            name: "撤回文件.pdf",
+            phase: "cancelled",
+          }),
+          transfer({
+            id: "drive",
+            name: "云盘文件.pdf",
+            target: "drive",
+            phase: "failed",
+          }),
         ],
       }),
     );
-    const view = await renderApp(source);
-    await settle();
-
-    const page = text(view.host);
-    expect(page).toContain("合同.pdf");
+    const view = await renderApp(source, "传输任务");
+    const page = text(card(view.host, "传输任务"));
+    expect(page).toContain("接收失败：这台电脑的磁盘已满。");
     expect(page).toContain("工作电脑 · 1.5 MB");
-    expect(page).toContain("已存为「合同 (2).pdf」");
     expect(page).toContain("正在接收 45%");
     expect(page).toContain("等待接收…");
-    expect(page).not.toContain("已保存");
-    expect(page).toContain("接收失败：这台电脑的磁盘已满。");
-    expect(page).toContain("对方撤回了，没有收到。");
-    expect(page).toContain("过了时限，没有收到。");
-    // 失败以警示的方式读出来。
-    expect(view.host.querySelectorAll('[role="alert"]')).toHaveLength(1);
-    expect(page).not.toContain("原因不明");
+    for (const name of [
+      "已经收到.pdf",
+      "过期文件.pdf",
+      "撤回文件.pdf",
+      "云盘文件.pdf",
+    ])
+      expect(page).not.toContain(name);
   });
 
-  test("每一种失败原因都有自己的说法", async () => {
+  test("写入与校验失败保留具体说明和安全错误措辞", async () => {
     for (const [failure, words] of [
       ["writeFailed", "文件没能写进接收文件夹"],
       ["verificationFailed", "收到的内容与发出的对不上"],
-      ["cancelled", "已取消"],
     ] as const) {
-      document.body.replaceChildren();
       const source = new FakeBridge(
         snapshot({
           phase: "signedIn",
           transfers: [transfer({ phase: "failed", progress: 0, failure })],
         }),
       );
-      const view = await renderApp(source);
-      await settle();
+      const view = await renderApp(source, "传输任务");
       expect(text(view.host)).toContain(`接收失败：${words}。`);
       await view.unmount();
     }
   });
 
-  test("只有收好的文件能要求显示，而且只交出传输的标识", async () => {
-    const source = new FakeBridge(
-      snapshot({
-        phase: "signedIn",
-        transfers: [
-          transfer(),
-          transfer({ id: "t2", phase: "inProgress", progress: 0.3 }),
-          transfer({
-            id: "t3",
-            phase: "failed",
-            progress: 0,
-            failure: "writeFailed",
-          }),
-        ],
-      }),
-    );
-    const view = await renderApp(source);
-    await settle();
-
-    expect(buttons(view.host, "在文件夹中显示")).toHaveLength(1);
-    await click(button(view.host, "在文件夹中显示"));
-    expect(source.calls).toEqual(["revealReceived:t1"]);
-  });
-
-  test("文件已经不在时说明情况，不回显技术细节", async () => {
-    const source = new FakeBridge(
-      snapshot({ phase: "signedIn", transfers: [transfer()] }),
-    );
-    source.failWith = new BridgeError("NOT_SAVED", "no file for t1 on disk");
-    const view = await renderApp(source);
-    await settle();
-
-    await click(button(view.host, "在文件夹中显示"));
-    expect(text(view.host)).toContain("这个文件还没有保存到这台电脑上。");
-    expect(text(view.host)).not.toContain("t1 on disk");
-  });
-
-  test("进度随状态推送更新，完成后出现显示按钮", async () => {
-    const source = new FakeBridge(
-      snapshot({
-        phase: "signedIn",
-        transfers: [transfer({ phase: "inProgress", progress: 0.2 })],
-      }),
-    );
-    const view = await renderApp(source);
-    await settle();
-    expect(text(view.host)).toContain("正在接收 20%");
-    expect(button(view.host, "在文件夹中显示")).toBeUndefined();
-
-    await act(async () => {
-      source.push(snapshot({ phase: "signedIn", transfers: [transfer()] }));
-    });
-    expect(text(view.host)).not.toContain("已保存");
-    expect(button(view.host, "在文件夹中显示")).toBeDefined();
-  });
-
-  test("发出的传输按方向措辞；能取消的给「取消」，能重发的才给「重发」", async () => {
-    const outgoing = (
-      id: string,
-      phase: TransferView["phase"],
-      extra: Partial<TransferView> = {},
-    ) => transfer({ id, direction: "out", phase, progress: 0, ...extra });
-    const source = new FakeBridge(
-      snapshot({
-        phase: "signedIn",
-        transfers: [
-          outgoing("t8", "queued"),
-          outgoing("t7", "inProgress", { progress: 0.3 }),
-          outgoing("t6", "waiting", { progress: 1 }),
-          outgoing("t5", "complete", { progress: 1 }),
-          outgoing("t4", "declined"),
-          outgoing("t3", "cancelled"),
-          outgoing("t2", "expired"),
-          outgoing("t1", "failed", {
-            failure: "deviceOffline",
-            retryable: true,
-          }),
-          outgoing("t0", "failed", { failure: "writeFailed" }),
-        ],
-      }),
-    );
-    const view = await renderApp(source);
-    await settle();
-
-    const page = text(view.host);
-    expect(page).toContain("发给 工作电脑 · 1.5 MB");
-    expect(page).toContain("等待发送…");
-    expect(page).toContain("正在发送 30%");
-    expect(page).toContain("已发出，等对方接收");
-    expect(page).toContain("对方已收下");
-    expect(page).toContain("对方拒收了。");
-    expect(page).toContain("已取消。");
-    expect(page).toContain("对方没有在时限内接收。");
-    expect(page).toContain("发送失败：那台设备刚刚下线了。");
-    expect(page).toContain("发送失败：对方设备没能把文件写下来。");
-    // 还没到头的三条可以取消；只有文件没到服务端的那次失败可以重发。
-    // 日程的每一行上也有"取消"：只在传输卡片里数。
-    expect(buttons(card(view.host, "传输"), "取消")).toHaveLength(3);
-    expect(buttons(card(view.host, "传输"), "重发")).toHaveLength(1);
-    // 发出去的文件不在这台电脑上，没有"在文件夹中显示"。
-    expect(buttons(card(view.host, "传输"), "在文件夹中显示")).toHaveLength(0);
-  });
-
-  test("取消与重发只交出传输的标识", async () => {
+  test("取消与重发只交出传输标识，等待和进行中的发送仍可管理", async () => {
     const source = new FakeBridge(
       snapshot({
         phase: "signedIn",
@@ -893,24 +762,20 @@ describe("传输", () => {
         ],
       }),
     );
-    const view = await renderApp(source);
-    await settle();
-
-    // 两个按钮各属于各自的那条记录。
-    const transfers = card(view.host, "传输");
-    await click(button(transfers, "取消"));
-    await click(button(transfers, "重发"));
+    const view = await renderApp(source, "传输任务");
+    const tasks = card(view.host, "传输任务");
+    expect(text(tasks)).toContain("已发出，等对方接收");
+    expect(text(tasks)).toContain("发送失败：那台设备刚刚下线了。");
+    await click(button(tasks, "取消"));
+    await click(button(tasks, "重发"));
     expect(source.calls).toEqual(["cancelTransfer:t2", "retryTransfer:t1"]);
   });
 
-  test("点「发送文件」交给系统选择器；挑的文件读不出来时说明原因", async () => {
+  test("消息页发送文件交给系统选择器，失败只显示本地化错误", async () => {
     const source = new FakeBridge(snapshot({ phase: "signedIn" }));
-    const view = await renderApp(source);
-    await settle();
-
+    const view = await renderApp(source, "消息");
     await click(button(view.host, "发送文件"));
     expect(source.calls).toEqual(["startSend"]);
-
     source.failWith = new BridgeError("FILE_UNREADABLE", "open /x/y: EACCES");
     await click(button(view.host, "发送文件"));
     expect(text(view.host)).toContain(
@@ -1027,26 +892,18 @@ describe("云盘", () => {
         ],
       }),
     );
-    const view = await renderApp(source, "文件传输");
+    const view = await renderApp(source, "云盘");
     await settle();
     const page = text(view.host);
     expect(page).toContain("等待上传");
     expect(page).toContain("正在上传到云盘 60%");
-    expect(page).toContain("已存到云盘");
     expect(page).toContain("没能存进云盘：服务器实际磁盘空间不足。");
-    expect(page).toContain("取回失败：云盘里已经没有这个文件了。");
-    expect(page).toContain("已取回");
-    const completed = view.host.querySelector<HTMLElement>(
-      'article[aria-label="已上传的资料.pdf"]',
-    );
-    expect(completed).not.toBeNull();
-    const completedText = completed ? text(completed) : "";
-    expect(completedText).toContain("已存到云盘 · 1.5 MB");
-    expect(completedText.match(/云盘/g)).toHaveLength(1);
+    expect(
+      view.host.querySelector('article[aria-label="已上传的资料.pdf"]'),
+    ).toBeNull();
     expect(page).not.toContain("发给 云盘");
     expect(page).not.toContain("来自 云盘");
-    // 存进云盘的文件不经过接收位置：只有取回来的那个能"在文件夹中显示"。
-    expect(buttons(view.host, "在文件夹中显示")).toHaveLength(1);
+    expect(buttons(view.host, "在文件夹中显示")).toHaveLength(0);
     expect(buttons(view.host, "重发")).toHaveLength(1);
   });
 

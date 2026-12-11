@@ -359,6 +359,8 @@ export function DriveTrashBrowser({
       enabled: !loading && !operation,
       active,
       identity: source,
+      resources: ["drive"],
+      failed: error !== null,
       scope: `${batchId}:${JSON.stringify(query)}`,
     },
   );

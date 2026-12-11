@@ -63,6 +63,29 @@ public struct AssembleAPI: Sendable {
         try await send("GET", "/v1/planner", as: Planner.self)
     }
 
+    /// 前台复用设备 SSE；取消任务会取消网络读取，重连由应用生命周期负责。
+    public func changes(deviceID: String, receive: @Sendable (ContentChange) async -> Void) async throws {
+        guard token != nil else { throw APIError.unauthorized }
+        var request = URLRequest(url: origin.appending(path: "/v1/events"))
+        request.timeoutInterval = 45
+        request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        request.setValue("1", forHTTPHeaderField: "x-assemble-content-events")
+        if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        let (bytes, response) = try await session.bytes(for: request)
+        guard let http = response as? HTTPURLResponse else { throw APIError.badResponse }
+        if (300..<400).contains(http.statusCode) { throw APIError.redirected }
+        guard http.statusCode == 200 else { throw Self.failure(status: http.statusCode, code: nil) }
+        guard http.mimeType == "text/event-stream" else { throw APIError.badResponse }
+        var decoder = ContentEventDecoder()
+        for try await byte in bytes {
+            try Task.checkCancellation()
+            if let change = try decoder.append(byte) {
+                if case let .connected(confirmed) = change, confirmed != deviceID { throw APIError.badResponse }
+                await receive(change)
+            }
+        }
+    }
+
     /// `POST /v1/notifications/read`
     public func readNotifications(_ ids: [String]) async throws {
         struct Input: Encodable {

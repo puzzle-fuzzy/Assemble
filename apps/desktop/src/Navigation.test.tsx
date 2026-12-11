@@ -186,16 +186,16 @@ describe("主窗口导航", () => {
     expect(button(view.host, "最大化")).toBeUndefined();
   });
 
-  test("默认显示传输，菜单展示文字与唯一选中项，点击后切换整页内容", async () => {
+  test("默认显示云盘，菜单展示文字与唯一选中项，点击后切换整页内容", async () => {
     const view = await renderApp(
       new FakeBridge(snapshot({ phase: "signedIn" })),
     );
     const current = () => view.host.querySelector('[aria-current="page"]');
     expect(view.host.querySelector("[data-tauri-drag-region]")).toBeNull();
-    expect(current()?.getAttribute("aria-label")).toBe("文件传输");
-    expect(text(view.host)).not.toContain("季度报表.xlsx");
+    expect(current()?.getAttribute("aria-label")).toBe("云盘");
+    expect(text(view.host)).toContain("季度报表.xlsx");
     expect(view.host.querySelector('[data-slot="popover-content"]')).toBeNull();
-    for (const name of ["文件传输", "云盘", "日程", "通讯录"]) {
+    for (const name of ["云盘", "日程", "通讯录"]) {
       const trigger = button(view.host, name);
       expect(trigger?.querySelector("span")?.textContent).toBe(name);
       await click(trigger);
@@ -369,7 +369,7 @@ describe("主窗口导航", () => {
         .querySelector('[aria-current="page"]')
         ?.getAttribute("aria-label"),
     ).toBe("日程");
-    await click(button(view.host, "文件传输"));
+    await click(button(view.host, "云盘"));
     expect(source.calls).toContain("plannerCompose:null");
     // Rust 确认清理后，再收到相同的托盘事件。
     await act(async () =>

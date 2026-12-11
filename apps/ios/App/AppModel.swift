@@ -76,6 +76,8 @@ final class AppModel {
     private var generation = UUID()
     private var pairingTask: Task<Void, Never>?
     private var loop: Task<Void, Never>?
+    private var plannerRetry: Task<Void, Never>?
+    private var plannerRetryAttempt = 0
     /// 正在读名单的那一轮属于哪一代登录。同一代里重叠的请求合并成一次；换了一代就另起一轮。
     private var reading: UUID?
     private var refreshQueued = false
@@ -189,19 +191,49 @@ final class AppModel {
     func didEnterBackground() {
         loop?.cancel()
         loop = nil
+        plannerRetry?.cancel()
+        plannerRetry = nil
         life.pause()
     }
 
-    /// 回到前台之后每三十秒读一次名单；离开前台就停。
+    /// 前台等待服务端变化；后台取消，恢复和重连由 hello 补读。
     private func startLoop() {
         loop?.cancel()
+        guard let session else { return }
+        let mine = generation
+        let client = api.signedIn(as: session.token)
         loop = Task { [weak self] in
+            var delay = 1.0
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(30))
-                guard let self, !Task.isCancelled else { return }
-                await self.refresh()
-                self.life.refreshSoon()
+                do {
+                    try await client.changes(deviceID: session.device.id) { [weak self] change in
+                        await self?.receiveChange(change, mine: mine)
+                    }
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    if (error as? APIError)?.isAuthenticationFailure == true {
+                        guard let self, self.generation == mine else { return }
+                        await self.forgetSession(explained: Words.sessionExpired)
+                        return
+                    }
+                }
+                guard !Task.isCancelled, self?.generation == mine else { return }
+                do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+                delay = min(delay * 2, 30)
             }
+        }
+    }
+
+    private func receiveChange(_ change: ContentChange, mine: UUID) async {
+        guard mine == generation, phase == .signedIn else { return }
+        switch change {
+        case .connected:
+            await refresh()
+            guard mine == generation else { return }
+            life.refreshSoon()
+        case .changed(.planner): await refresh()
+        case .changed(.life): life.refreshSoon()
+        default: break
         }
     }
 
@@ -347,6 +379,9 @@ final class AppModel {
             self.planner = planner
             plannerSync.lastAppliedAt = now()
             plannerSync.lastError = nil
+            plannerRetry?.cancel()
+            plannerRetry = nil
+            plannerRetryAttempt = 0
             // 被点开的那一条在等名单：现在有了。名单里已经没有它的话，也就不等了。
             if let id = pendingOpen {
                 pendingOpen = nil
@@ -363,6 +398,20 @@ final class AppModel {
                 return
             }
             plannerSync.lastError = .fetchFailed
+            retryPlanner(mine: mine)
+        }
+    }
+
+    /// 只有读取失败才重试；成功后没有名单查询定时器。
+    private func retryPlanner(mine: UUID) {
+        guard loop != nil, plannerRetry == nil, mine == generation else { return }
+        let delay = min(pow(2, Double(plannerRetryAttempt)), 30)
+        plannerRetryAttempt = min(plannerRetryAttempt + 1, 5)
+        plannerRetry = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            guard let self, mine == self.generation, self.loop != nil else { return }
+            self.plannerRetry = nil
+            await self.refresh()
         }
     }
 
@@ -776,6 +825,9 @@ final class AppModel {
         loop?.cancel()
         pairingTask = nil
         loop = nil
+        plannerRetry?.cancel()
+        plannerRetry = nil
+        plannerRetryAttempt = 0
         session = nil
         life.deactivate()
         planner = nil

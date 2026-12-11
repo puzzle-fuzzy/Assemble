@@ -16,6 +16,7 @@ pub mod auth;
 pub mod blobs;
 mod capacity;
 pub mod config;
+pub mod content_changes;
 pub mod db;
 pub mod desktop_login;
 pub mod devices;
@@ -56,6 +57,7 @@ pub mod system_notifications;
 pub mod templates;
 pub mod updates;
 pub mod web;
+pub mod web_events;
 mod web_ui;
 
 use std::io::BufRead;

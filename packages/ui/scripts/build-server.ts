@@ -8,7 +8,6 @@ import { appIconSvg, ICON_VARIANTS } from "@assemble/display/brand";
 import tailwind from "@tailwindcss/vite";
 import {
   CircleCheck,
-  GalleryVerticalEnd,
   GitFork,
   Info,
   LogIn,
@@ -128,12 +127,6 @@ for (const variant of ["production", "development"] as const) {
   );
 }
 const markup = {
-  brand: renderToStaticMarkup(
-    createElement(GalleryVerticalEnd, {
-      className: "size-4",
-      "aria-hidden": true,
-    }),
-  ),
   github: renderToStaticMarkup(
     createElement(GitFork, {
       ...{ "data-icon": "inline-start" },

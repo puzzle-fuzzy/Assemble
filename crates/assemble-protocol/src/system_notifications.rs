@@ -20,6 +20,12 @@ pub enum SystemNotificationContent {
         available_bytes: u64,
     },
     StorageUnavailable,
+    TransferReceived {
+        transfer_id: String,
+        name: String,
+        peer: String,
+        size: u64,
+    },
     TransferFailed {
         transfer_id: String,
         name: String,
@@ -36,6 +42,7 @@ pub enum SystemNotificationContent {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SystemNotificationLevel {
+    Info,
     Warning,
     Error,
 }

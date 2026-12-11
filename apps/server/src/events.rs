@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use assemble_protocol::content::{CONTENT_EVENTS_HEADER, ContentResource};
 use assemble_protocol::events::{EVENT_HEARTBEAT, Event};
 use axum::extract::State;
 use axum::http::{HeaderValue, header};
@@ -52,15 +53,64 @@ pub enum Message {
     },
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Hub {
     channels: Mutex<HashMap<String, broadcast::Sender<Arc<Message>>>>,
     /// 服务端退出时触发。事件流是永不主动结束的长连接，不主动收掉它们，
     /// "优雅退出"就会一直等下去——真机上见过：旧进程收到 SIGTERM 后迟迟不退出。
     closing: CancellationToken,
+    shared: broadcast::Sender<ContentResource>,
+    admin_changes: broadcast::Sender<ContentResource>,
+}
+
+impl Default for Hub {
+    fn default() -> Self {
+        Self {
+            channels: Mutex::default(),
+            closing: CancellationToken::new(),
+            shared: broadcast::channel(CHANNEL_CAPACITY).0,
+            admin_changes: broadcast::channel(CHANNEL_CAPACITY).0,
+        }
+    }
 }
 
 impl Hub {
+    pub fn admin_changed(&self) {
+        let _ = self.admin_changes.send(ContentResource::Admin);
+    }
+    pub fn subscribe_admin(&self) -> broadcast::Receiver<ContentResource> {
+        self.admin_changes.subscribe()
+    }
+    pub fn system_notifications_changed(&self) {
+        let accounts: Vec<String> = self
+            .channels
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .keys()
+            .cloned()
+            .collect();
+        for account in accounts {
+            self.content_changed(&account, ContentResource::SystemNotifications);
+        }
+        self.admin_changed();
+    }
+    pub fn content_changed(&self, account_id: &str, resource: ContentResource) {
+        self.publish(
+            account_id,
+            Message::Event {
+                audience: None,
+                event: Arc::new(Event::ContentChanged { resource }),
+            },
+        );
+    }
+
+    pub fn media_changed(&self) {
+        let _ = self.shared.send(ContentResource::Media);
+    }
+
+    pub fn subscribe_shared(&self) -> broadcast::Receiver<ContentResource> {
+        self.shared.subscribe()
+    }
     /// 通知所有事件流：服务端要退出了，各自收尾。
     pub fn close(&self) {
         self.closing.cancel();
@@ -90,13 +140,14 @@ impl Hub {
         }
     }
 
-    fn closing_token(&self) -> CancellationToken {
+    pub(crate) fn closing_token(&self) -> CancellationToken {
         self.closing.clone()
     }
 
     /// 通知一个账户里的所有设备：设备情况变了。
     pub fn devices_changed(&self, account_id: &str) {
         self.publish(account_id, Message::DevicesChanged);
+        self.admin_changed();
     }
 
     /// 此刻有多少条连接在听这个账户。
@@ -110,7 +161,11 @@ impl Hub {
 }
 
 /// `GET /v1/events`：打开一条事件流。
-pub async fn stream(State(state): State<Shared>, identity: Identity) -> Result<Response, ApiError> {
+pub async fn stream(
+    State(state): State<Shared>,
+    identity: Identity,
+    headers: axum::http::HeaderMap,
+) -> Result<Response, ApiError> {
     // 先订阅再登记：自己上线引发的那次通知也要收到。
     let receiver = state.hub.subscribe(&identity.account_id);
     // 认证与订阅之间账户可能被停用；订阅后再核对，避免漏掉停用广播。
@@ -134,6 +189,10 @@ pub async fn stream(State(state): State<Shared>, identity: Identity) -> Result<R
         account_id: identity.account_id,
         device_id: identity.device_id,
         closing: state.hub.closing_token(),
+        shared: state.hub.subscribe_shared(),
+        content_events: headers
+            .get(CONTENT_EVENTS_HEADER)
+            .is_some_and(|value| value == "1"),
     };
     // 连接登记在这个任务里：任务一结束，设备就离线。
     tokio::spawn(feed.run());
@@ -164,6 +223,8 @@ struct Feed {
     device_id: String,
     /// 服务端退出时触发。
     closing: CancellationToken,
+    shared: broadcast::Receiver<ContentResource>,
+    content_events: bool,
 }
 
 impl Feed {
@@ -178,6 +239,8 @@ impl Feed {
             account_id,
             device_id,
             closing,
+            shared,
+            content_events,
         } = &mut self;
         // 第一条永远是 hello：设备据此知道服务端认定的它是谁。
         if !emit(
@@ -199,7 +262,9 @@ impl Feed {
                 message = receiver.recv() => {
                     let keep_going = match message {
                         Ok(message) => {
-                            deliver(sender, presence, pool, account_id, device_id, &message).await
+                            if !*content_events && matches!(message.as_ref(), Message::Event { event, .. } if matches!(event.as_ref(), Event::ContentChanged { .. })) {
+                                true
+                            } else { deliver(sender, presence, pool, account_id, device_id, &message).await }
                         }
                         // 漏了消息：断开，让设备重连之后重新拉取。
                         Err(broadcast::error::RecvError::Lagged(skipped)) => {
@@ -210,6 +275,12 @@ impl Feed {
                     };
                     if !keep_going {
                         break;
+                    }
+                }
+                changed = shared.recv(), if *content_events => {
+                    match changed {
+                        Ok(resource) => if !emit(sender, Event::ContentChanged { resource }).await { break; },
+                        Err(_) => break,
                     }
                 }
                 _ = ticker.tick() => {

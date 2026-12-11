@@ -14,6 +14,7 @@ import { MediaDetails } from "@assemble/media/components/media-details";
 import { MediaWorkspace } from "@assemble/media/components/workspace";
 import type { MediaEntry, MediaJob, MediaList } from "@assemble/media/model";
 import { DataTableProvider } from "@assemble/ui/data-table";
+import { invalidateContent } from "@assemble/ui/lib/content-changes";
 import { act, useState } from "react";
 import {
   chooseSelect,
@@ -1097,7 +1098,8 @@ describe("影视业务界面与权限", () => {
         expect(control.disabled).toBe(true);
     }
   });
-  test("关闭导入窗口停止轮询，重新打开能续看原任务且不重复入队", async () => {
+  test("关闭导入窗口取消订阅，重新打开读取原任务并由推送完成，不重复入队", async () => {
+    let completed = false;
     handle = (path, init) =>
       path === "/v1/admin/media/imports" && init?.method === "POST"
         ? json({
@@ -1111,8 +1113,11 @@ describe("影视业务界面与权限", () => {
         : path === "/v1/admin/media/jobs/job-1"
           ? json({
               ...initialJob,
-              status: "completed",
-              entryId: entry.id,
+              status: completed ? "completed" : "queued",
+              entryId: completed ? entry.id : null,
+              stage: completed ? initialJob.stage : null,
+              completedItems: completed ? initialJob.completedItems : null,
+              totalItems: completed ? initialJob.totalItems : null,
               errorCode: null,
             })
           : response(path);
@@ -1137,7 +1142,10 @@ describe("影视业务界面与权限", () => {
     dialog = document.body.querySelector<HTMLElement>('[role="dialog"]');
     if (!dialog) throw new Error("missing reopened dialog");
     await click(button(dialog, "继续查看任务"));
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 1250)));
+    await act(async () => {
+      completed = true;
+      invalidateContent(["mediaJobs"]);
+    });
     await settle();
     expect(
       requests.filter((item) => item.path === "/v1/admin/media/imports"),

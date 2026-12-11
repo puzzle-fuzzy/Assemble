@@ -39,7 +39,7 @@ describe("登录拦截", () => {
     expect(dialog()).toBeDefined();
     await act(async () => source.push(snapshot({ phase: "signedIn" })));
     expect(document.body.querySelector('[role="dialog"]')).toBeNull();
-    expect(button(view.host, "文件传输")).toBeDefined();
+    expect(button(view.host, "云盘")).toBeDefined();
     await act(async () => source.push(snapshot()));
     expect(text(dialog())).toContain("需要登录");
     expect(view.host.querySelector("nav")).toBeNull();
@@ -58,7 +58,7 @@ describe("登录拦截", () => {
     await act(async () => finish?.(source.current));
     await settle();
     expect(document.body.querySelector('[role="dialog"]')).toBeNull();
-    expect(button(view.host, "文件传输")).toBeDefined();
+    expect(button(view.host, "云盘")).toBeDefined();
   });
 
   test("登录请求未结束时仍可取消，取消后继续拦截", async () => {

@@ -1721,6 +1721,8 @@ fn rebuild_shell(fixture: &mut Fixture, history: &Path, session: SessionView) {
 async fn restarting_the_shell_restores_received_files_without_download_or_path_disclosure() {
     let mut f = fixture().await;
     let history = attach_history(&f);
+    let messages = f.dir.path().join("desktop-data/system-notifications.json");
+    f.state().attach_system_notifications(messages.clone());
     f.start_receiving();
     let bytes = payload(2_001);
     f.send("重启后仍可定位.txt", &bytes).await;
@@ -1731,9 +1733,25 @@ async fn restarting_the_shell_restores_received_files_without_download_or_path_d
     })
     .await;
     let path = f.state().saved_file(&offered.id).unwrap();
+    let notifications = f.state().snapshot().system_notifications;
+    assert_eq!(notifications.items.len(), 1);
+    let receipt = &notifications.items[0];
+    assert!(matches!(&receipt.content,
+        assemble_protocol::system_notifications::SystemNotificationContent::TransferReceived { transfer_id, name, size, .. }
+        if transfer_id == &offered.id && name == "重启后仍可定位.txt" && *size == bytes.len() as u64));
+    assert!(receipt.read_at.is_none());
+    f.state()
+        .read_system_notifications(&[
+            assemble_protocol::system_notifications::SystemNotificationRead {
+                id: receipt.id.clone(),
+                revision: receipt.revision,
+            },
+        ])
+        .unwrap();
     let session = f.state().snapshot().session;
     f.state().flush_transfer_history().unwrap();
     rebuild_shell(&mut f, &history, session);
+    f.state().attach_system_notifications(messages);
 
     assert_eq!(f.state().saved_file(&offered.id), Some(path.clone()));
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
@@ -1741,6 +1759,19 @@ async fn restarting_the_shell_restores_received_files_without_download_or_path_d
     assert_eq!(f.state().next_job(), Next::Nothing);
     let snapshot = serde_json::to_value(f.state().snapshot()).unwrap();
     assert!(snapshot["transfers"][0].get("savedPath").is_none());
+    assert_eq!(
+        snapshot["systemNotifications"]["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        snapshot["systemNotifications"]["items"][0]["id"],
+        receipt.id
+    );
+    assert!(!snapshot["systemNotifications"]["items"][0]["readAt"].is_null());
+    assert!(!snapshot.to_string().contains(path.to_str().unwrap()));
     let cancel = CancellationToken::new();
     resync(&f.state(), &cancel).await.unwrap();
     assert_eq!(f.state().snapshot().transfers.len(), 1);

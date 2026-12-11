@@ -75,6 +75,9 @@ pub struct RemoteSession {
 #[serde(rename_all = "camelCase")]
 pub struct RemoteView {
     pub sessions: Vec<RemoteSession>,
+    /// 同账户其他已登记的被控端。旧服务端缺少该字段时，按未知处理。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub host_ids: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

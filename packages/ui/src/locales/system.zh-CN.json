@@ -26,5 +26,8 @@
   "downloadAction": "查看下载",
   "accountAction": "前往登录",
   "accountViewAction": "查看账户",
-  "unknown": "系统通知"
+  "unknown": "系统通知",
+  "transferReceived": "收到文件：{{name}}",
+  "receivedFrom": "来自 {{peer}} · {{size}}",
+  "openFolder": "打开文件夹"
 }

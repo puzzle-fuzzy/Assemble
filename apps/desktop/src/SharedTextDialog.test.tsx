@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { setLanguage } from "@assemble/display";
+import { invalidateContent } from "@assemble/ui/lib/content-changes";
 import { act, useState } from "react";
 import { App } from "./App";
 import { BridgeError } from "./lib/bridge";
@@ -14,34 +15,16 @@ import { SharedTextEditor } from "./SharedTextDialog";
 import { button, cleanup, click, render, settle } from "./test-support/dom";
 import { ACCOUNT, FakeBridge, signedIn, snapshot } from "./test-support/fakes";
 
-const realInterval = globalThis.setInterval;
-const realClear = globalThis.clearInterval;
-const intervals = new Map<number, () => void>();
-let nextTimer = 0;
 beforeEach(async () => {
-  intervals.clear();
-  globalThis.setInterval = ((callback: () => void, delay?: number) => {
-    if (delay !== 1000) return realInterval(callback, delay);
-    const id = --nextTimer;
-    intervals.set(id, callback);
-    return id;
-  }) as unknown as typeof setInterval;
-  globalThis.clearInterval = ((id: Parameters<typeof clearInterval>[0]) => {
-    if (typeof id === "number" && intervals.delete(id)) return;
-    realClear(id);
-  }) as typeof clearInterval;
   await setLanguage("zh-CN");
 });
 afterEach(async () => {
   await cleanup();
-  globalThis.setInterval = realInterval;
-  globalThis.clearInterval = realClear;
-  intervals.clear();
   await setLanguage("zh-CN");
 });
 async function tick() {
   await act(async () => {
-    for (const run of [...intervals.values()]) run();
+    invalidateContent(["sharedText"]);
   });
   await settle();
 }
@@ -208,7 +191,7 @@ test("using the other text is an explicit local choice and does not write anothe
   expect(store.value.version).toBe(1);
 });
 
-test("a delayed poll cannot roll back a newer draft, acknowledgement or base version", async () => {
+test("a delayed notification read cannot roll back a newer draft, acknowledgement or base version", async () => {
   const store = new Store();
   const old = gate<SharedText>();
   let reads = 0;
@@ -257,7 +240,7 @@ test.each(["UNREACHABLE", "VERSION_CONFLICT"])(
   },
 );
 
-test("temporary disconnection retries at polling pace and eventually shares the latest draft", async () => {
+test("temporary disconnection reconciles on recovery and eventually shares the latest draft", async () => {
   const store = new Store();
   const a = await mount(store);
   const b = await mount(store);
@@ -315,7 +298,7 @@ function Harness({
     />
   );
 }
-test("hidden pages retain their unsaved draft, stop polling and resume in the same session", async () => {
+test("hidden pages retain their unsaved draft, defer notification reads and resume in the same session", async () => {
   const store = new Store();
   let update: ((value: HarnessState) => void) | undefined;
   const initial = { scope: "a:device", active: true, source: store };

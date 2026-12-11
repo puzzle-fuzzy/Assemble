@@ -25,7 +25,9 @@
     "**/.codegraph": true,
     "**/.cargo": true,
     "**/.agents": true,
-    "**/skills-lock.json": true
+    "**/skills-lock.json": true,
+    "**/vite.config.ts": true,
+    "**/components.json": true
   },
   "editor.cursorSmoothCaretAnimation": "on",
   "workbench.tree.indent": 10,

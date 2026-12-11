@@ -21,6 +21,7 @@ pub mod admin;
 pub mod agenda;
 pub mod browser;
 pub mod contacts;
+pub mod content;
 pub mod device;
 pub mod dht;
 pub mod downloads;

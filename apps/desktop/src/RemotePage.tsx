@@ -218,9 +218,12 @@ export function RemotePage({
         }}
       />
     );
+  const hosts = new Set(view.hostIds);
   const peers = devices.filter(
     (d) =>
-      d.id !== ownId && (d.platform === "windows" || d.platform === "macos"),
+      d.id !== ownId &&
+      hosts.has(d.id) &&
+      (d.platform === "windows" || d.platform === "macos"),
   );
   return (
     <div className="flex w-full max-w-3xl min-w-0 flex-col gap-4">

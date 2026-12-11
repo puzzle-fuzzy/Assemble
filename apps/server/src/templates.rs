@@ -97,9 +97,9 @@ pub(crate) fn form_page(title: &str, heading: &str, description: &str, body: &st
         &format!(
             "<div class=\"flex min-h-svh flex-col items-center justify-center gap-6 bg-muted p-6 md:p-10\">\
 <div class=\"flex w-full max-w-sm flex-col gap-6\">\
-<header class=\"flex items-center gap-2 self-center font-medium\"><span aria-hidden=\"true\" class=\"flex size-6 items-center justify-center rounded-md bg-primary text-primary-foreground\">{}</span>Assemble</header>\
+<header class=\"flex items-center gap-2 self-center font-medium\"><span aria-hidden=\"true\" class=\"flex size-6 items-center justify-center rounded-md bg-neutral-950\"><img src=\"{}\" width=\"24\" height=\"24\" alt=\"\"></span>Assemble</header>\
 <main {}><div {}><div {}><h1>{}</h1></div>{description}</div><div {}>{body}</div></main></div></div>",
-            markup("brand"),
+            crate::web_ui::app_icon_url(),
             attrs("card"),
             attrs("auth_header"),
             attrs("title"),

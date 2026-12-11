@@ -98,6 +98,8 @@ export function DriveWorkspace({
     {
       enabled: active && Boolean(account) && mode === "failed",
       identity: source,
+      resources: ["drive"],
+      failed: mode === "failed",
     },
   );
   if (!account) return null;
@@ -225,7 +227,12 @@ function DriveFilesAndTrash({
         // 失败后继续自动探测，不影响文件浏览。
       }
     },
-    { enabled: active && capability === "failed", identity: source },
+    {
+      enabled: active && capability === "failed",
+      identity: source,
+      resources: ["drive"],
+      failed: capability === "failed",
+    },
   );
   useEffect(() => {
     onLocationChange(tab === "files" ? fileLocation : trashLocation);

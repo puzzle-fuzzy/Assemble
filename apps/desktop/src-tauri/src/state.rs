@@ -324,6 +324,9 @@ pub struct Snapshot {
     #[serde(rename = "snapshotRevision")]
     pub revision: snapshot_order::SnapshotRevision,
     #[serde(default)]
+    pub content_revisions:
+        std::collections::BTreeMap<assemble_protocol::content::ContentResource, String>,
+    #[serde(default)]
     pub remote: assemble_protocol::remote::RemoteView,
     #[serde(default)]
     pub system_notifications: assemble_protocol::system_notifications::SystemNotifications,
@@ -459,6 +462,7 @@ pub struct Stored {
 /// 界面能看到的那部分状态。改动都经过 [`AppState::update`]。
 #[derive(Debug, Clone, PartialEq)]
 pub struct View {
+    content_revisions: std::collections::BTreeMap<assemble_protocol::content::ContentResource, u64>,
     remote: assemble_protocol::remote::RemoteView,
     downloads: assemble_protocol::downloads::DownloadsView,
     service: ServiceView,
@@ -514,6 +518,11 @@ impl View {
     fn snapshot(&self, launch_at_login: LaunchState) -> Snapshot {
         Snapshot {
             revision: snapshot_order::SnapshotRevision::default(),
+            content_revisions: self
+                .content_revisions
+                .iter()
+                .map(|(resource, revision)| (*resource, revision.to_string()))
+                .collect(),
             remote: self.remote.clone(),
             system_notifications:
                 assemble_protocol::system_notifications::SystemNotifications::default(),
@@ -541,6 +550,7 @@ impl View {
 
     fn initial(origin: &ServerOrigin) -> Self {
         Self {
+            content_revisions: std::collections::BTreeMap::new(),
             remote: assemble_protocol::remote::RemoteView::default(),
             downloads: assemble_protocol::downloads::DownloadsView::default(),
             service: ServiceView {
@@ -741,6 +751,15 @@ impl<R: tauri::Runtime> AppState<R> {
         self.update(|view| view.notice = None);
     }
 
+    pub fn content_changed(&self, resources: &[assemble_protocol::content::ContentResource]) {
+        self.update(|view| {
+            for resource in resources {
+                let revision = view.content_revisions.entry(*resource).or_default();
+                *revision = revision.saturating_add(1);
+            }
+        });
+    }
+
     pub fn set_reachable(&self, reachable: bool) {
         self.update(|view| view.service.reachable = Some(reachable));
     }
@@ -785,6 +804,9 @@ impl<R: tauri::Runtime> AppState<R> {
                 view.planner = None;
                 view.planner_sync = crate::planner::sync::Sync::default();
                 view.planner_focus = None;
+            }
+            if view.session.device_id() != session.device_id() {
+                view.content_revisions.clear();
             }
             view.session = session;
         });
@@ -1239,7 +1261,37 @@ impl<R: tauri::Runtime> AppState<R> {
 
     /// 收到的文件已经存好，回执还没发。
     pub fn receive_completed(&self, id: &str, name: &str, path: PathBuf, handle: i32) {
-        self.registry(|registry| registry.receive_completed(id, name, path, handle));
+        let received = self.registry_view(|view| {
+            let already_saved = view.registry.saved_file(id).is_some();
+            view.registry.receive_completed(id, name, path, handle);
+            if already_saved {
+                return None;
+            }
+            let SessionView::SignedIn { account, .. } = &view.session else {
+                return None;
+            };
+            let transfer = view.registry.views().into_iter().find(|transfer| {
+                transfer.id == id && transfer.phase == crate::registry::TransferPhase::Complete
+            })?;
+            Some((account.id.clone(), transfer))
+        });
+        if let Some((account, transfer)) = received {
+            let changed = {
+                // 恢复账本写入可能回滚完成状态；只为仍属于当前账户且已提交的收件登记消息。
+                let view = self.view.lock().unwrap_or_else(PoisonError::into_inner);
+                let committed = matches!(&view.session, SessionView::SignedIn { account: current, .. } if current.id == account)
+                    && view.registry.saved_file(id).is_some();
+                committed
+                    && self
+                        .system_inbox
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .received(&account, self.client.origin().as_str(), &transfer)
+            };
+            if changed {
+                self.publish_current();
+            }
+        }
         self.transfers_changed.notify_one();
     }
 

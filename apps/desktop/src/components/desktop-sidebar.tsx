@@ -26,7 +26,6 @@ import {
 } from "@assemble/ui/sidebar";
 import { SidebarAccountMenu } from "@assemble/ui/sidebar-account-menu";
 import {
-  ArrowLeftRight,
   CalendarClock,
   Cloud,
   ContactRound,
@@ -54,7 +53,6 @@ import { cn } from "@/lib/utils";
 
 export function desktopModules() {
   return [
-    { id: "transfers", label: uiText("fileTransfers"), icon: ArrowLeftRight },
     { id: "drive", label: uiText("cloudDrive"), icon: Cloud },
     { id: "downloads", label: downloadText("title"), icon: Download },
     { id: "localSites", label: localSitesText("title"), icon: Globe },
@@ -72,7 +70,10 @@ export function desktopModules() {
     { id: "about", label: uiText("about"), icon: InfoIcon },
   ] as const;
 }
-export type DesktopModule = ReturnType<typeof desktopModules>[number]["id"];
+export type DesktopModule =
+  | ReturnType<typeof desktopModules>[number]["id"]
+  | "messages"
+  | "transfers";
 
 function inAccountMenu(id: DesktopModule) {
   return id === "account" || id === "settings" || id === "about";
