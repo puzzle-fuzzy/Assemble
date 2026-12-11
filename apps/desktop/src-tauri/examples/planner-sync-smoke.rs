@@ -153,7 +153,8 @@ mod probe {
                         title: "隔离同步验收".into(),
                         location: None,
                         start_at: Timestamp::from_millis(Timestamp::now().as_millis() + 3_600_000)
-                            .ok_or("SMOKE_TIME")?,
+                            .ok_or("SMOKE_TIME")?
+                            .into(),
                         end_at: None,
                         repeat: Repeat::None,
                         repeat_until: None,
