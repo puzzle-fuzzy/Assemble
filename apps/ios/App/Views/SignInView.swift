@@ -139,8 +139,6 @@ struct PasteSheet: View {
                         .textInputAutocapitalization(.never)
                         .accessibilityIdentifier("pairing.address")
                         .onSubmit(begin)
-                } footer: {
-                    Text("形如 assemble://pair?ticket=…")
                 }
             }
             .navigationTitle(Words.paste)

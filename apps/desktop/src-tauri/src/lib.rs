@@ -51,6 +51,8 @@ use assemble_client::{Client, ServerOrigin};
 use assemble_protocol::origin::OriginError;
 use assemble_store::logfile::LogFile;
 use assemble_store::secret::SecretStore;
+#[cfg(target_os = "windows")]
+use tauri::Emitter;
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_autostart::MacosLauncher;
 
@@ -122,6 +124,13 @@ pub fn run() -> Result<(), StartupError> {
         .invoke_handler(handlers())
         .setup(move |app| start(app, client, background, pending_sends, pending_sites, sink))
         .on_window_event(|window, event| {
+            #[cfg(target_os = "windows")]
+            if window.label() == MAIN_WINDOW
+                && matches!(event, WindowEvent::Resized(_))
+                && let Ok(maximized) = window.is_maximized()
+            {
+                let _ = window.emit("assemble://main-window-maximized", maximized);
+            }
             // 把文件拖进主窗口：交给发送面板。位置由系统直接交给 Rust，不经过界面。
             if window.label() == MAIN_WINDOW
                 && let WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event
@@ -203,6 +212,10 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync +
         commands::local_sites_copy,
         commands::local_sites_focus_revision,
         commands::main_window_always_on_top,
+        commands::main_window_is_maximized,
+        commands::main_window_minimize,
+        commands::main_window_toggle_maximize,
+        commands::main_window_close,
         commands::remote_request,
         commands::remote_approve,
         commands::remote_end,
@@ -281,6 +294,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync +
         commands::drive_tree_upload,
         commands::drive_upload,
         commands::drive_download,
+        commands::drive_preview_available,
         commands::drive_preview_open,
         commands::drive_preview_close,
         commands::drive_rename,
@@ -293,6 +307,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync +
         commands::resume_transfer,
         commands::open_main,
         commands::open_public_media,
+        commands::open_about_link,
         commands::dismiss_notice,
         commands::update_check,
         commands::update_restart,
@@ -495,6 +510,8 @@ fn open_main_window(app: &tauri::AppHandle, visible: bool) -> tauri::Result<()> 
     if app.get_webview_window(MAIN_WINDOW).is_none() {
         let page = if cfg!(target_os = "macos") {
             "index.html?window=main-overlay"
+        } else if cfg!(target_os = "windows") {
+            "index.html?window=main-windows"
         } else {
             "index.html"
         };
@@ -513,6 +530,8 @@ fn open_main_window(app: &tauri::AppHandle, visible: bool) -> tauri::Result<()> 
             .title_bar_style(tauri::TitleBarStyle::Overlay)
             .hidden_title(true)
             .traffic_light_position(tauri::LogicalPosition::new(16.0, 26.0));
+        #[cfg(target_os = "windows")]
+        let window = window.decorations(false);
         window.build()?;
     }
     if visible {

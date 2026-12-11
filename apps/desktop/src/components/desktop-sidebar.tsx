@@ -23,6 +23,7 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  useSidebar,
 } from "@assemble/ui/sidebar";
 import { SidebarAccountMenu } from "@assemble/ui/sidebar-account-menu";
 import {
@@ -38,6 +39,8 @@ import {
   MenuIcon,
   Monitor,
   NotebookPen,
+  PanelLeftClose,
+  PanelLeftOpen,
   Settings2,
   TextCursorInput,
   UserRound,
@@ -50,6 +53,7 @@ import { memoText } from "@/lib/memo-i18n";
 import { remoteText } from "@/lib/remote-i18n";
 import { sharedTextText } from "@/lib/shared-text-i18n";
 import type { SessionView } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 export function desktopModules() {
   return [
@@ -88,18 +92,21 @@ export function DesktopSidebar({
   onNavigate,
   onOpenSharedText,
   overlayTitlebar = false,
+  canCollapse = false,
   session,
   pending,
   onSignOut,
   onNavigateFocus,
 }: NavigationProps & {
   overlayTitlebar?: boolean;
+  canCollapse?: boolean;
   session: SessionView | undefined;
   pending: boolean;
   onSignOut: () => void;
   onNavigateFocus: () => void;
 }) {
   useDesktopTranslation();
+  const { open } = useSidebar();
   const account = session?.phase === "signedIn" ? session.account : null;
   const identity = {
     name:
@@ -115,8 +122,12 @@ export function DesktopSidebar({
   };
   return (
     <Sidebar
+      id="desktop-sidebar"
       collapsible="none"
-      className="hidden min-h-0 shrink-0 md:flex"
+      className={cn(
+        "hidden min-h-0 shrink-0",
+        (!canCollapse || open) && "md:flex",
+      )}
       aria-label={uiText("sidebar")}
       role="complementary"
     >
@@ -176,7 +187,7 @@ export function DesktopSidebar({
                 label,
                 icon,
                 onSelect: () => onNavigate(id),
-                focusPage: true,
+                focusPage: id !== "about",
                 current: section === id,
               })),
             ...(account
@@ -194,6 +205,28 @@ export function DesktopSidebar({
         />
       </SidebarFooter>
     </Sidebar>
+  );
+}
+
+export function DesktopSidebarToggle() {
+  useDesktopTranslation();
+  const { open, setOpen } = useSidebar();
+  const label = uiText(open ? "collapseSidebar" : "expandSidebar");
+  const Icon = open ? PanelLeftClose : PanelLeftOpen;
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      className="hidden md:inline-flex"
+      aria-label={label}
+      title={label}
+      aria-expanded={open}
+      aria-controls="desktop-sidebar"
+      onClick={() => setOpen(!open)}
+    >
+      <Icon aria-hidden="true" />
+    </Button>
   );
 }
 
@@ -217,7 +250,7 @@ export function DesktopMobileMenu({
       key={id}
       value={id}
       onSelect={() => {
-        focusPageOnClose.current = true;
+        focusPageOnClose.current = id !== "about";
         onNavigate(id);
       }}
     >

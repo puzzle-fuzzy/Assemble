@@ -39,8 +39,8 @@ beforeEach(() => {
   setSystemTime(new Date(2026, 10, 25, 12));
 });
 
-afterEach(() => {
-  cleanup();
+afterEach(async () => {
+  await cleanup();
   setSystemTime();
 });
 
@@ -685,7 +685,6 @@ describe("到点提醒", () => {
     await settle();
     const toggle = switchNamed(view.host, "到点时弹提醒");
     expect(toggle.getAttribute("aria-checked")).toBe("true");
-    expect(text(view.host)).toContain("这台电脑会弹系统通知。");
 
     await click(toggle);
     expect(source.calls).toEqual(["setPlannerMuted:true"]);
@@ -698,7 +697,6 @@ describe("到点提醒", () => {
     expect(
       switchNamed(view.host, "到点时弹提醒").getAttribute("aria-checked"),
     ).toBe("false");
-    expect(text(view.host)).toContain("这台电脑不弹提醒");
   });
 
   test("没登录时没有这一项", async () => {

@@ -40,6 +40,7 @@ import {
   type PageBreadcrumbAncestor,
   PageBreadcrumbs,
 } from "./page-breadcrumbs";
+import { ErrorToast } from "./sonner";
 
 export interface DriveTreeLocation {
   currentId: string;
@@ -375,7 +376,6 @@ export function DriveTreeBrowser({
             <LoadingState label={t("loading")} />
           ) : failed ? (
             <div className="flex flex-col items-center gap-2">
-              <p role="alert">{t("loadFailed")}</p>
               <Button variant="outline" onClick={retry}>
                 {t("retry")}
               </Button>
@@ -385,8 +385,8 @@ export function DriveTreeBrowser({
           )
         }
       />
-      {failed && data ? <p role="alert">{t("loadFailed")}</p> : null}
-      {uploadError ? <p role="alert">{t(uploadError)}</p> : null}
+      <ErrorToast message={failed ? t("loadFailed") : null} />
+      <ErrorToast message={uploadError ? t(uploadError) : null} />
       {operation ? (
         <OperationDialog
           key={
@@ -505,7 +505,7 @@ function OperationDialog({
       }}
     >
       <DialogContent
-        aria-describedby={error ? `${id}-error` : undefined}
+        aria-describedby={error === "invalid" ? `${id}-error` : undefined}
         className="max-h-[90svh] overflow-y-auto"
         onCloseAutoFocus={(event) => event.preventDefault()}
       >
@@ -537,7 +537,9 @@ function OperationDialog({
                   maxLength={255}
                   value={name}
                   aria-invalid={error === "invalid" || undefined}
-                  aria-describedby={error ? `${id}-error` : undefined}
+                  aria-describedby={
+                    error === "invalid" ? `${id}-error` : undefined
+                  }
                   onChange={(event) => {
                     setName(event.target.value);
                     setRequestId(crypto.randomUUID());
@@ -568,11 +570,14 @@ function OperationDialog({
               </p>
             </>
           )}
-          {error ? (
+          {error === "invalid" ? (
             <FieldError id={`${id}-error`} role="alert">
               {t(error)}
             </FieldError>
           ) : null}
+          <ErrorToast
+            message={error && error !== "invalid" ? t(error) : null}
+          />
           <DialogFooter>
             <Button
               type="button"
@@ -710,8 +715,8 @@ function FolderPicker({
           emptyState={<p>{t("empty")}</p>}
         />
       ) : failed ? (
-        <div role="alert">
-          {t("loadFailed")}
+        <div>
+          <ErrorToast message={t("loadFailed")} />
           <Button
             type="button"
             variant="outline"

@@ -9,6 +9,7 @@ import {
 } from "@assemble/ui/dialog";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@assemble/ui/field";
 import { Input } from "@assemble/ui/input";
+import { ErrorToast } from "@assemble/ui/sonner";
 import { useEffect, useId, useRef, useState } from "react";
 import { type Bridge, toBridgeError } from "@/lib/bridge";
 import { useDriveTranslation } from "@/lib/drive-i18n";
@@ -160,17 +161,20 @@ function DriveRenameForm({
               disabled={pending}
               value={name}
               aria-invalid={error === "invalid"}
-              aria-describedby={error ? `${id}-error` : undefined}
+              aria-describedby={error === "invalid" ? `${id}-error` : undefined}
               onChange={(event) => {
                 setName(event.target.value);
                 setError(null);
               }}
             />
-            {error ? (
+            {error === "invalid" ? (
               <FieldError id={`${id}-error`}>{t(`errors.${error}`)}</FieldError>
             ) : null}
           </Field>
         </FieldGroup>
+        <ErrorToast
+          message={error && error !== "invalid" ? t(`errors.${error}`) : null}
+        />
         <DialogFooter>
           <Button
             type="button"

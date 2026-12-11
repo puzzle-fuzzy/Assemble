@@ -2,6 +2,7 @@
 #![cfg_attr(test, allow(clippy::pedantic))]
 
 pub mod assistant;
+mod bilibili;
 pub mod browser;
 mod douyin;
 mod hls;

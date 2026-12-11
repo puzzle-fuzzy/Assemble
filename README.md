@@ -12,7 +12,7 @@ Assemble 是一个全新的、自带服务端的项目，用来完全替换 jarv
 
 参考实现是 `jarvis` 仓库（只读，本仓库不修改它）。用户已明确授权导入线上影视，以及日程、提醒和附属个人资料；账号、认证关联及旧站点配置不在迁移范围。日程导入和地址导航规则见[迁移手册](docs/runbooks/planner-migration.md)。
 
-桌面新增[局域网文件夹静态服务](docs/runbooks/local-folder-sites.md)：Windows 文件夹及空白处右键可开启，子文件夹可单独共享；跨平台页面显示多个服务的端口、访问地址和逐条停止入口。服务只在本机运行，不需要登录，退出应用停止；源码验证与打包版真机验收分别记录。
+桌面新增[局域网文件夹静态服务](docs/runbooks/local-folder-sites.md)：Windows 文件夹及空白处右键可开启，子文件夹可单独共享；跨平台页面显示多个服务的端口、访问地址和逐条停止入口。服务只在本机运行，原生监听与局域网读取不依赖账户，退出应用停止；桌面页面按新的[登录拦截约定](docs/reports/2026-12-11-desktop-session-gate.md)在登录后进入。源码验证与打包版真机验收分别记录。
 
 ## 现在能做什么
 
@@ -41,13 +41,17 @@ Assemble 是一个全新的、自带服务端的项目，用来完全替换 jarv
 
 日程与提醒新增独立时间窗、固定截止时刻的未处理查询和一致分页；并发修改会使旧页明确失效，查询不触发通知。[Q2 实施记录](docs/reports/2026-11-30-planner-agenda.md)说明范围与集成验证，接口用法见[查询手册](docs/runbooks/planner-query.md)。
 
-网络文件下载支持本机 M3U8、抖音单视频、磁力链及 Chrome 开发插件入口。视频需要本机 FFmpeg/ffprobe；磁力需要登录，由服务器解析和下载，再经 HTTPS 校验保存到 Mac，支持文件选择、暂停续传与重启后手动继续。每任务服务器上传限 256 KiB/秒、完成即停，客户端无需设置直连。使用和验证范围见[网络下载说明](docs/runbooks/network-downloads.md)、[决策 0019](docs/decisions/0019-hosted-magnet-downloads.md)与[插件说明](apps/browser-extension/README.md)。
+网络文件下载支持本机 M3U8、抖音单视频、B 站公开视频、磁力链接及 Chrome 开发插件入口。下载表单直接展示，四项来源使用胶囊单选，历史记录按需在居中弹窗中查看。视频需要本机 FFmpeg/ffprobe；磁力需要登录，由服务器解析和下载，再经 HTTPS 校验保存到本机，支持文件选择、暂停续传与重启后手动继续。每任务服务器上传限 256 KiB/秒、完成即停，客户端无需设置直连。使用和验证范围见[网络下载说明](docs/runbooks/network-downloads.md)、[决策 0019](docs/decisions/0019-hosted-magnet-downloads.md)与[插件说明](apps/browser-extension/README.md)。
 
 云盘分片续传见[上传手册](docs/runbooks/drive-uploads.md)，重开应用后的恢复与云盘下载续传见[恢复手册](docs/runbooks/drive-recovery.md)。设备中转续传仍按 N4.3 独立推进。
 
 产品下载页源码位于 `/download/`，统一展示 iOS、Android、macOS 与 Windows 的实际发布状态；没有可用产物时显示未发布。维护与真实安装包发布见[下载手册](docs/runbooks/releases.md)。本轮个人片库、传输历史、云盘改名及助手下载的验证和发布范围见[实施报告](docs/reports/2026-11-27-personal-libraries-and-downloads.md)。
 
 浏览器登录、设备授权和账户相关页面复用管理端、桌面端的共享 shadcn 样式，仍由 Rust 原生表单处理。样式更新和隔离浏览器验收见[身份页界面说明](docs/runbooks/browser-identity-ui.md)。
+
+## 网页快传
+
+独立的 `/quick/` 网页快传已接入源码：双方无需登录，通过一次性链接或二维码配对，确认后优先 WebRTC 直连，不能打洞时自动改走本站加密中转。支持进度、取消、完整摘要核验与连续发送；发布状态和局域网/公网验收边界见[网页快传手册](docs/runbooks/quick-transfer.md)及[实施记录](docs/reports/2026-12-11-web-quick-transfer.md)。
 
 ## 远程控制
 

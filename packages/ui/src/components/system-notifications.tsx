@@ -10,7 +10,6 @@ import type {
 } from "../lib/system-notifications";
 import en from "../locales/system.en.json";
 import zh from "../locales/system.zh-CN.json";
-import { Alert, AlertDescription } from "./alert";
 import { Button } from "./button";
 import {
   Dialog,
@@ -21,6 +20,7 @@ import {
   DialogTrigger,
 } from "./dialog";
 import { Empty, EmptyDescription, EmptyHeader } from "./empty";
+import { ErrorToast } from "./sonner";
 
 registerTranslations("systemNotifications", { "zh-CN": zh, en });
 
@@ -152,16 +152,8 @@ export function SystemNotificationCenter({
           )}
         </DialogHeader>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4">
-          {error && (
-            <Alert variant="destructive" role="status">
-              <AlertDescription>{t("error")}</AlertDescription>
-            </Alert>
-          )}
-          {readError && (
-            <Alert variant="destructive" role="status">
-              <AlertDescription>{t("readError")}</AlertDescription>
-            </Alert>
-          )}
+          <ErrorToast message={error ? t("error") : null} />
+          <ErrorToast message={readError ? t("readError") : null} />
           {loading && items.length === 0 ? (
             <p role="status" className="py-6 text-sm text-muted-foreground">
               {t("loading")}

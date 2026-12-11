@@ -46,14 +46,15 @@ afterEach(async () => {
 });
 
 describe("版本信息", () => {
-  test("左下角用户菜单的关于展示版本与官网，侧栏功能区不再重复入口", async () => {
+  test("顶栏显示版本，用户菜单的关于展示官网，侧栏功能区不重复入口", async () => {
     for (const current of [
-      snapshot(),
       snapshot({ phase: "signedIn" }),
-      snapshot({ service: service({ reachable: false }) }),
+      snapshot({ phase: "signedIn", service: service({ reachable: false }) }),
     ]) {
       const view = await renderApp(new FakeBridge(current));
-      expect(text(view.host)).not.toContain("本地测试 - 0.1.0.1234567");
+      expect(view.host.querySelector("header")?.textContent).toContain(
+        "本地测试 - 0.1.0.1234567",
+      );
       expect(view.host.querySelector("footer") === null).toBe(true);
       const nav = view.host.querySelector(
         'nav[aria-label="主功能"]',
@@ -66,31 +67,68 @@ describe("版本信息", () => {
         ...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]'),
       ].find((item) => item.textContent === "关于");
       await click(about);
-      expect(text(view.host)).toContain("本地测试 - 0.1.0.1234567");
-      expect(text(view.host)).toContain("http://127.0.0.1:8787");
+      const aboutDialog =
+        document.body.querySelector<HTMLElement>('[role="dialog"]');
+      expect(aboutDialog?.textContent).toContain("本地测试 - 0.1.0.1234567");
+      expect(aboutDialog?.textContent).toContain("http://127.0.0.1:8787");
+      expect(aboutDialog?.textContent).toContain(
+        "github.com/puzzle-fuzzy/Assemble",
+      );
+      expect(aboutDialog?.textContent).toContain("烟熏三文鱼");
+      expect(aboutDialog?.textContent).toContain("开发人员");
+      expect(aboutDialog?.textContent).toContain("技术栈");
+      for (const technology of [
+        "Rust",
+        "Tauri 2",
+        "React",
+        "TypeScript",
+        "SQLite",
+        "Bun",
+      ])
+        expect(aboutDialog?.textContent).toContain(technology);
+      expect(aboutDialog?.contains(document.activeElement)).toBe(true);
       expect(
         view.host.querySelector("section[id^=view-]:not([hidden])")?.id,
-      ).toBe("view-about");
-      const heading = view.host.querySelector(
-        'header [data-slot="breadcrumb-page"]',
-      );
-      expect(heading?.textContent).toBe("关于");
-      expect(document.activeElement).toBe(heading);
+      ).toBe("view-transfers");
       expect(document.body.querySelector('[role="menu"]')).toBeNull();
-      await openAccountMenu(view.host);
-      expect(
-        document.body.querySelector('[role="menuitem"][aria-current="page"]')
-          ?.textContent,
-      ).toBe("关于");
       await act(async () => {
         document.activeElement?.dispatchEvent(
           new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
         );
       });
       await settle();
+      expect(document.body.querySelector('[role="dialog"]')).toBeNull();
       expect(document.activeElement).toBe(trigger);
       await view.unmount();
     }
+  });
+});
+
+describe("关于链接", () => {
+  test("只向 Rust 传递固定目标，不传入网址", async () => {
+    const source = new FakeBridge(snapshot({ phase: "signedIn" }));
+    const view = await renderApp(source);
+    await openAccountMenu(view.host);
+    await click(
+      [
+        ...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+      ].find((item) => item.textContent === "关于"),
+    );
+    await click(button(document.body, "http://127.0.0.1:8787"));
+    await click(button(document.body, "github.com/puzzle-fuzzy/Assemble"));
+    const developer = [
+      ...document.body.querySelectorAll<HTMLButtonElement>("button"),
+    ].find(
+      (item) =>
+        item.textContent?.includes("puzzle-fuzzy") &&
+        item.textContent?.includes("烟熏三文鱼"),
+    );
+    await click(developer);
+    expect(source.calls).toEqual([
+      "openAboutLink:service",
+      "openAboutLink:repository",
+      "openAboutLink:developer",
+    ]);
   });
 });
 
@@ -98,6 +136,7 @@ describe("连接状态", () => {
   test("探测期间提示检测，正常连接后不再显示含糊的服务类型", async () => {
     const source = new FakeBridge(
       snapshot({
+        phase: "signedIn",
         service: service({ target: "development", reachable: null }),
       }),
     );
@@ -108,6 +147,7 @@ describe("连接状态", () => {
     await act(async () => {
       source.push(
         snapshot({
+          phase: "signedIn",
           service: service({ target: "development", reachable: true }),
         }),
       );
@@ -121,15 +161,16 @@ describe("连接状态", () => {
   test("服务不可达时如实说明", async () => {
     const source = new FakeBridge(
       snapshot({
+        phase: "signedIn",
         service: service({ target: "production", reachable: false }),
       }),
     );
     const view = await renderApp(source);
     await settle();
-    expect(text(view.host)).toContain("暂时无法连接服务器");
+    expect(text(view.host)).toContain("连接已断开，正在重连");
   });
 
-  test("登录后显示事件流的连接情况", async () => {
+  test("登录后只提示连接中和断线，正常连接不显示状态文字", async () => {
     const source = new FakeBridge(
       snapshot({
         phase: "signedIn",
@@ -149,7 +190,7 @@ describe("连接状态", () => {
         }),
       );
     });
-    expect(text(view.host)).toContain("已连接");
+    expect(text(view.host)).not.toContain("已连接");
     expect(text(view.host)).not.toContain("正在连接");
 
     await act(async () => {
@@ -176,10 +217,10 @@ describe("连接状态", () => {
 describe("账户", () => {
   test("未登录时可以发起登录，进行中不重复触发", async () => {
     const source = new FakeBridge(snapshot());
-    const view = await renderApp(source, "账户");
+    await renderApp(source, "账户");
     await settle();
 
-    const signIn = button(view.host, "使用浏览器登录");
+    const signIn = button(document.body, "使用浏览器登录");
     if (!signIn) throw new Error("没有找到登录按钮");
     // 让登录命令一直挂着，断言完再放行：不靠零延时定时器和界面的重渲染赛跑。
     source.hold();
@@ -187,10 +228,10 @@ describe("账户", () => {
     await settle();
     expect(source.calls).toEqual(["signIn"]);
     // 命令还没返回：不再显示可重复点击的按钮。
-    expect(button(view.host, "使用浏览器登录")).toBeUndefined();
+    expect(button(document.body, "使用浏览器登录")).toBeUndefined();
     source.release();
     await settle();
-    expect(button(view.host, "使用浏览器登录")).toBeDefined();
+    expect(button(document.body, "使用浏览器登录")).toBeDefined();
     // 整个过程只触发了一次登录。
     expect(source.calls).toEqual(["signIn"]);
   });
@@ -201,23 +242,21 @@ describe("账户", () => {
         service: service({ target: "production", reachable: false }),
       }),
     );
-    const view = await renderApp(source, "账户");
+    await renderApp(source, "账户");
     await settle();
 
-    expect(button(view.host, "使用浏览器登录")?.disabled).toBe(true);
-    expect(text(view.host)).toContain("服务暂不可达，恢复后即可登录。");
+    expect(button(document.body, "使用浏览器登录")?.disabled).toBe(true);
+    expect(text(document.body)).toContain("服务暂不可达，恢复后即可登录。");
     expect(source.calls).toEqual([]);
   });
 
   test("登录进行中可以取消", async () => {
     const source = new FakeBridge(snapshot({ phase: "signingIn" }));
-    const view = await renderApp(source, "账户");
+    await renderApp(source, "账户");
     await settle();
 
-    expect(text(view.host)).toContain(
-      "已在浏览器打开登录页，完成后会自动返回。",
-    );
-    await click(button(view.host, "取消"));
+    expect(text(document.body)).toContain("正在等待系统浏览器完成登录。");
+    await click(button(document.body, "取消登录"));
     expect(source.calls).toEqual(["cancelSignIn"]);
   });
 
@@ -296,63 +335,48 @@ describe("账户", () => {
 });
 
 describe("提示", () => {
-  test("登录超时只在 toast 中提示，状态重复推送时不叠加", async () => {
+  test("登录超时使用 toast，状态重复推送时不叠加", async () => {
     const source = new FakeBridge(
       snapshot({
         notice: { kind: "error", message: "等待浏览器登录超时，请重试。" },
       }),
     );
-    const view = await renderApp(source);
-    await settle();
-
-    const timeout = "等待浏览器登录超时，请重试。";
+    await renderApp(source);
+    expect(text(document.body)).toContain("等待浏览器登录超时，请重试。");
     expect(
-      view.host.querySelector("[data-sonner-toast]")?.textContent,
-    ).toContain(timeout);
-    expect(view.host.querySelector("main")?.textContent).not.toContain(timeout);
+      document.body.querySelectorAll('[data-sonner-toast][data-type="error"]'),
+    ).toHaveLength(1);
     expect(
-      view.host
-        .querySelector('[aria-live="polite"]')
-        ?.contains(view.host.querySelector("[data-sonner-toast]")),
-    ).toBe(true);
-
-    await act(async () => {
-      source.push({ ...source.current });
-    });
-    await settle();
-    expect(view.host.querySelectorAll("[data-sonner-toast]")).toHaveLength(1);
+      document.body.querySelector('[role="dialog"] [role="alert"]'),
+    ).toBeNull();
+    await act(async () => source.push({ ...source.current }));
+    expect(
+      document.body.querySelectorAll('[data-sonner-toast][data-type="error"]'),
+    ).toHaveLength(1);
   });
 
-  test("关闭超时 toast 会通知 Rust，重试后的超时仍能再次提示", async () => {
+  test("关闭 toast 会通知 Rust，后续超时仍能重新弹出", async () => {
     const timeout = {
       kind: "error",
       message: "等待浏览器登录超时，请重试。",
     } as const;
     const source = new FakeBridge(snapshot({ notice: timeout }));
-    const view = await renderApp(source);
-    await settle();
-
-    const close = view.host.querySelector<HTMLButtonElement>(
-      'button[aria-label="关闭提示"]',
+    await renderApp(source);
+    await click(
+      document.body.querySelector<HTMLElement>(
+        "[data-sonner-toast] [data-close-button]",
+      ) ?? undefined,
     );
-    if (!close) throw new Error("没有找到 toast 关闭按钮");
-    await click(close);
     expect(source.calls).toEqual(["dismissNotice"]);
-
-    await act(async () => {
-      source.push(snapshot({ notice: null }));
-    });
-    await act(async () => {
-      source.push(snapshot({ notice: timeout }));
-    });
-    await settle();
-    expect(view.host.querySelectorAll("[data-sonner-toast]")).toHaveLength(1);
+    await act(async () => source.push(snapshot({ notice: null })));
+    await act(async () => source.push(snapshot({ notice: timeout })));
     expect(
-      view.host.querySelector("[data-sonner-toast]")?.textContent,
-    ).toContain(timeout.message);
+      document.body.querySelectorAll('[data-sonner-toast][data-type="error"]'),
+    ).toHaveLength(1);
+    expect(text(document.body)).toContain(timeout.message);
   });
 
-  test("登录超时的命令拒绝不再往页面叠加通用错误", async () => {
+  test("登录超时的命令拒绝不叠加通用错误", async () => {
     const source = new FakeBridge(snapshot());
     source.signIn = async () => {
       source.push(
@@ -362,37 +386,35 @@ describe("提示", () => {
       );
       throw new BridgeError("LOGIN_CALLBACK_FAILED", "login timed out");
     };
-    const view = await renderApp(source, "账户");
-    await settle();
-    await click(button(view.host, "使用浏览器登录"));
-    expect(
-      view.host.querySelector("[data-sonner-toast]")?.textContent,
-    ).toContain("等待浏览器登录超时，请重试。");
-    expect(view.host.querySelector("main")?.textContent).not.toContain(
-      "操作没有完成",
-    );
-    expect(view.host.querySelector("main")?.textContent).not.toContain(
-      "等待浏览器登录超时",
-    );
+    await renderApp(source);
+    await click(button(document.body, "使用浏览器登录"));
+    expect(text(document.body)).toContain("等待浏览器登录超时，请重试。");
+    expect(text(document.body)).not.toContain("操作没有完成");
   });
 
-  test("其他错误提示沿用页面原有呈现", async () => {
+  test("其他 Rust 错误统一使用 toast，页面不保留错误块", async () => {
     const source = new FakeBridge(
       snapshot({
+        phase: "signedIn",
         notice: { kind: "error", message: "请先登录，再发送文件。" },
       }),
     );
     const view = await renderApp(source);
     await settle();
     expect(
-      view.host.querySelector('main [role="alert"]')?.textContent,
+      view.host.querySelector('[data-sonner-toast][data-type="error"]')
+        ?.textContent,
     ).toContain("请先登录，再发送文件。");
-    expect(button(view.host, "知道了")).toBeDefined();
+    expect(view.host.querySelector('main [role="alert"]')).toBeNull();
+    expect(
+      view.host.querySelector("[data-sonner-toast] [data-close-button]"),
+    ).not.toBeNull();
   });
 
   test("点「知道了」告诉 Rust 收起提示", async () => {
     const source = new FakeBridge(
       snapshot({
+        phase: "signedIn",
         notice: { kind: "info", message: "登录已失效，请重新登录。" },
       }),
     );
@@ -406,6 +428,7 @@ describe("提示", () => {
   test("随后的状态推送会替换掉旧提示", async () => {
     const source = new FakeBridge(
       snapshot({
+        phase: "signedIn",
         notice: { kind: "info", message: "登录已失效，请重新登录。" },
       }),
     );
@@ -414,84 +437,93 @@ describe("提示", () => {
     expect(text(view.host)).toContain("登录已失效，请重新登录。");
 
     await act(async () => {
-      source.push(snapshot({ notice: null }));
+      source.push(snapshot({ phase: "signedIn", notice: null }));
     });
     expect(text(view.host)).not.toContain("登录已失效，请重新登录。");
   });
 });
 
-/** "关于"在左下角的账户菜单里。 */
-async function openAbout(host: HTMLElement) {
-  await openAccountMenu(host);
-  const item = [
-    ...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]'),
-  ].find((candidate) => candidate.textContent === "关于");
-  await click(item);
+/** 更新状态由顶部版本入口的浮层展示。 */
+async function openUpdate(host: HTMLElement) {
+  await click(
+    host.querySelector<HTMLButtonElement>(
+      'header button[title$=" · 软件更新"]',
+    ) ?? undefined,
+  );
 }
 
-/** 关于页上"更新"那一行的说法。 */
-function updateLine(host: HTMLElement) {
-  return host.querySelector('[data-testid="update-status"]')?.textContent;
+function updateLine() {
+  return document.body.querySelector('[data-testid="update-status"]')
+    ?.textContent;
 }
 
 describe("自动更新", () => {
-  test("从设置的软件更新入口可以打开关于页并检查更新", async () => {
-    const source = new FakeBridge(snapshot());
+  test("从本机设置的软件更新入口打开顶部浮层并检查更新", async () => {
+    const source = new FakeBridge(snapshot({ phase: "signedIn" }));
     const view = await renderApp(source);
 
     await navigateSettings(view.host);
     await click(button(view.host, "软件更新"));
 
-    expect(view.host.querySelector("#view-about")?.hasAttribute("hidden")).toBe(
-      false,
-    );
-    await click(button(view.host, "检查更新"));
+    expect(document.body.querySelector("#desktop-update-panel")).not.toBeNull();
+    await click(button(document.body, "检查更新"));
     expect(source.calls).toEqual(["updateCheck"]);
   });
 
-  test("关于页写明走到哪一步；还没查过的时候可以查", async () => {
-    const source = new FakeBridge(snapshot());
+  test("更新浮层写明走到哪一步；还没查过的时候可以查", async () => {
+    const source = new FakeBridge(snapshot({ phase: "signedIn" }));
     const view = await renderApp(source);
-    await openAbout(view.host);
+    await openUpdate(view.host);
 
-    expect(updateLine(view.host)).toBe("还没有查过有没有新版本。");
-    expect(button(view.host, "立即更新并重新打开")).toBeUndefined();
-    await click(button(view.host, "检查更新"));
+    expect(updateLine()).toBe("还没有查过有没有新版本。");
+    expect(button(document.body, "立即更新并重新打开")).toBeUndefined();
+    await click(button(document.body, "检查更新"));
     expect(source.calls).toEqual(["updateCheck"]);
   });
 
   test("新版下载好之后可以立刻换上", async () => {
     const source = new FakeBridge(
       snapshot({
+        phase: "signedIn",
         update: { ...UPDATE, state: "ready", version: "0.1.432" },
       }),
     );
     const view = await renderApp(source);
-    await openAbout(view.host);
+    const icon = button(view.host, "立即更新并重新打开");
+    expect(icon?.closest("header")).not.toBeNull();
+    expect(icon?.textContent).toBe("");
+    await click(icon);
+    expect(source.calls).toEqual(["updateRestart"]);
+    source.calls.length = 0;
+    await openUpdate(view.host);
 
-    expect(updateLine(view.host)).toBe(
+    expect(updateLine()).toBe(
       "新版本 0.1.432 已经准备好：空闲时自动换上，也可以现在就换。",
     );
-    expect(button(view.host, "检查更新")).toBeUndefined();
-    await click(button(view.host, "立即更新并重新打开"));
+    expect(button(document.body, "检查更新")).toBeUndefined();
+    await click(button(document.body, "立即更新并重新打开"));
     expect(source.calls).toEqual(["updateRestart"]);
   });
 
   test("不自动更新的构建没有按钮", async () => {
     const source = new FakeBridge(
-      snapshot({ update: { ...UPDATE, state: "unsupported" } }),
+      snapshot({
+        phase: "signedIn",
+        update: { ...UPDATE, state: "unsupported" },
+      }),
     );
     const view = await renderApp(source);
-    await openAbout(view.host);
+    await openUpdate(view.host);
 
-    expect(updateLine(view.host)).toBe("这个构建不自动更新。");
-    expect(button(view.host, "检查更新")).toBeUndefined();
-    expect(button(view.host, "立即更新并重新打开")).toBeUndefined();
+    expect(updateLine()).toBe("这个构建不自动更新。");
+    expect(button(document.body, "检查更新")).toBeUndefined();
+    expect(button(document.body, "立即更新并重新打开")).toBeUndefined();
   });
 
   test("下载进度写成大小；没成的时候写明错误码", async () => {
     const downloading = new FakeBridge(
       snapshot({
+        phase: "signedIn",
         update: {
           ...UPDATE,
           state: "downloading",
@@ -502,16 +534,15 @@ describe("自动更新", () => {
       }),
     );
     const first = await renderApp(downloading);
-    await openAbout(first.host);
-    expect(updateLine(first.host)).toBe(
-      "正在下载新版本 0.1.432：512 KB / 8.0 MB",
-    );
+    await openUpdate(first.host);
+    expect(updateLine()).toBe("正在下载新版本 0.1.432：512 KB / 8.0 MB");
     // 正在下载的时候不去打断它。
-    expect(button(first.host, "检查更新")?.disabled).toBe(false);
+    expect(button(document.body, "检查更新")?.disabled).toBe(true);
     await cleanup();
 
     const failed = new FakeBridge(
       snapshot({
+        phase: "signedIn",
         update: {
           ...UPDATE,
           state: "failed",
@@ -520,23 +551,22 @@ describe("自动更新", () => {
       }),
     );
     const second = await renderApp(failed);
-    await openAbout(second.host);
-    expect(updateLine(second.host)).toBe(
-      "更新没有成（UPDATE_UNREACHABLE），稍后会再试。",
-    );
+    await openUpdate(second.host);
+    expect(updateLine()).toBe("更新没有成（UPDATE_UNREACHABLE），稍后会再试。");
   });
 
   test("换新版没成时显示提示，不显示内部诊断", async () => {
     const source = new FakeBridge(
       snapshot({
+        phase: "signedIn",
         update: { ...UPDATE, state: "ready", version: "0.1.432" },
       }),
     );
     source.failWith = new BridgeError("UPDATE_INSTALL_FAILED", "os error 5");
     const view = await renderApp(source);
-    await openAbout(view.host);
+    await openUpdate(view.host);
 
-    await click(button(view.host, "立即更新并重新打开"));
+    await click(button(document.body, "立即更新并重新打开"));
     expect(text(view.host)).toContain("新版本没能装上，稍后会再试一次。");
     expect(text(view.host)).not.toContain("os error");
   });
@@ -544,7 +574,9 @@ describe("自动更新", () => {
 
 describe("开机启动", () => {
   test("开关反映系统里的实际状态，点击后才请求修改", async () => {
-    const source = new FakeBridge(snapshot({ launchAtLogin: "disabled" }));
+    const source = new FakeBridge(
+      snapshot({ phase: "signedIn", launchAtLogin: "disabled" }),
+    );
     const view = await renderApp(source, "设置");
     await settle();
 
@@ -557,13 +589,15 @@ describe("开机启动", () => {
     expect(launchSwitch(view.host).getAttribute("aria-checked")).toBe("false");
 
     await act(async () => {
-      source.push(snapshot({ launchAtLogin: "enabled" }));
+      source.push(snapshot({ phase: "signedIn", launchAtLogin: "enabled" }));
     });
     expect(launchSwitch(view.host).getAttribute("aria-checked")).toBe("true");
   });
 
   test("不支持时禁用并说明原因", async () => {
-    const source = new FakeBridge(snapshot({ launchAtLogin: "unsupported" }));
+    const source = new FakeBridge(
+      snapshot({ phase: "signedIn", launchAtLogin: "unsupported" }),
+    );
     const view = await renderApp(source, "设置");
     await settle();
 
@@ -572,7 +606,9 @@ describe("开机启动", () => {
   });
 
   test("等待系统批准时不显示为已开启", async () => {
-    const source = new FakeBridge(snapshot({ launchAtLogin: "unknown" }));
+    const source = new FakeBridge(
+      snapshot({ phase: "signedIn", launchAtLogin: "unknown" }),
+    );
     const view = await renderApp(source, "设置");
     await settle();
 
@@ -581,7 +617,9 @@ describe("开机启动", () => {
   });
 
   test("系统拒绝修改时显示提示", async () => {
-    const source = new FakeBridge(snapshot({ launchAtLogin: "disabled" }));
+    const source = new FakeBridge(
+      snapshot({ phase: "signedIn", launchAtLogin: "disabled" }),
+    );
     source.failWith = new BridgeError("SYSTEM_REJECTED", "os error 5");
     const view = await renderApp(source, "设置");
     await settle();
@@ -1025,7 +1063,9 @@ describe("云盘", () => {
 
 describe("右键菜单", () => {
   test("不是 Windows 的打包运行时没有这一项", async () => {
-    const source = new FakeBridge(snapshot({ sendMenu: "unsupported" }));
+    const source = new FakeBridge(
+      snapshot({ phase: "signedIn", sendMenu: "unsupported" }),
+    );
     const view = await renderApp(source, "设置");
     await settle();
     expect(text(view.host)).not.toContain("右键菜单");
@@ -1033,7 +1073,9 @@ describe("右键菜单", () => {
   });
 
   test("开着时说明它在哪儿，点开关只把要改成什么交给 Rust", async () => {
-    const source = new FakeBridge(snapshot({ sendMenu: "enabled" }));
+    const source = new FakeBridge(
+      snapshot({ phase: "signedIn", sendMenu: "enabled" }),
+    );
     const view = await renderApp(source, "设置");
     await settle();
     expect(text(view.host)).toContain("右键菜单");
@@ -1054,16 +1096,24 @@ describe("右键菜单", () => {
   });
 
   test("关掉时如实说菜单里没有它", async () => {
-    const source = new FakeBridge(snapshot({ sendMenu: "disabled" }));
+    const source = new FakeBridge(
+      snapshot({ phase: "signedIn", sendMenu: "disabled" }),
+    );
     const view = await renderApp(source, "设置");
     await settle();
-    expect(text(view.host)).toContain(
-      "文件发送与文件夹静态服务的右键菜单均已关闭",
-    );
+    expect(
+      view.host
+        .querySelector(
+          '[role="switch"][aria-label="Assemble 文件与文件夹右键菜单"]',
+        )
+        ?.getAttribute("aria-checked"),
+    ).toBe("false");
   });
 
   test("系统不让改时显示固定文案", async () => {
-    const source = new FakeBridge(snapshot({ sendMenu: "disabled" }));
+    const source = new FakeBridge(
+      snapshot({ phase: "signedIn", sendMenu: "disabled" }),
+    );
     source.failWith = new BridgeError("SYSTEM_REJECTED", "os error 5");
     const view = await renderApp(source, "设置");
     await settle();
@@ -1079,7 +1129,7 @@ describe("右键菜单", () => {
 
 describe("接收位置", () => {
   test("默认是下载/Assemble，点「更改」由系统选择器来挑", async () => {
-    const source = new FakeBridge(snapshot());
+    const source = new FakeBridge(snapshot({ phase: "signedIn" }));
     const view = await renderApp(source, "设置");
     await settle();
 
@@ -1092,7 +1142,10 @@ describe("接收位置", () => {
 
   test("选了文件夹之后只显示它的名字，可以恢复默认", async () => {
     const source = new FakeBridge(
-      snapshot({ receive: { customFolder: "工作资料", displayPath: null } }),
+      snapshot({
+        phase: "signedIn",
+        receive: { customFolder: "工作资料", displayPath: null },
+      }),
     );
     const view = await renderApp(source, "设置");
     await settle();
@@ -1106,14 +1159,14 @@ describe("接收位置", () => {
     expect(text(view.host)).toContain("「工作资料」文件夹");
 
     await act(async () => {
-      source.push(snapshot());
+      source.push(snapshot({ phase: "signedIn" }));
     });
     expect(text(view.host)).toContain("下载/Assemble");
     expect(button(view.host, "恢复默认")).toBeUndefined();
   });
 
   test("选的文件夹不能用时说明原因", async () => {
-    const source = new FakeBridge(snapshot());
+    const source = new FakeBridge(snapshot({ phase: "signedIn" }));
     source.failWith = new BridgeError("INVALID_RECEIVE_FOLDER", "NotDirectory");
     const view = await renderApp(source, "设置");
     await settle();
@@ -1128,7 +1181,10 @@ describe("接收位置", () => {
   test("Windows 展示系统给出的完整目录，更改和恢复默认后跟随状态更新", async () => {
     const defaultPath = "D:\\系统下载\\Assemble";
     const source = new FakeBridge(
-      snapshot({ receive: { customFolder: null, displayPath: defaultPath } }),
+      snapshot({
+        phase: "signedIn",
+        receive: { customFolder: null, displayPath: defaultPath },
+      }),
     );
     const view = await renderApp(source, "设置");
     await settle();
@@ -1140,6 +1196,7 @@ describe("接收位置", () => {
     await act(async () => {
       source.push(
         snapshot({
+          phase: "signedIn",
           receive: { customFolder: "收件文件夹", displayPath: customPath },
         }),
       );
@@ -1154,7 +1211,10 @@ describe("接收位置", () => {
 
     await act(async () => {
       source.push(
-        snapshot({ receive: { customFolder: null, displayPath: defaultPath } }),
+        snapshot({
+          phase: "signedIn",
+          receive: { customFolder: null, displayPath: defaultPath },
+        }),
       );
     });
     expect(text(card(view.host, "本机"))).toContain(defaultPath);

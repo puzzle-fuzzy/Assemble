@@ -1,5 +1,5 @@
 // 本机下载的公开展示契约；地址只在提交时单向交给 Rust。
-export type DownloadKind = "hls" | "douyin" | "video" | "magnet";
+export type DownloadKind = "hls" | "douyin" | "bilibili" | "video" | "magnet";
 export type MagnetNetwork = "system" | "direct";
 export interface DownloadInput {
   magnetNetwork?: MagnetNetwork;
@@ -81,6 +81,7 @@ const optionalString = (value: unknown) =>
 const kind = (value: unknown) =>
   value === "hls" ||
   value === "douyin" ||
+  value === "bilibili" ||
   value === "video" ||
   value === "magnet";
 

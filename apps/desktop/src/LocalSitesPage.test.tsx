@@ -12,6 +12,7 @@ import {
   button,
   cleanup,
   click,
+  errorToastText,
   press,
   render,
   settle,
@@ -127,7 +128,7 @@ test("选择器取消不改变名单，重复同一根目录不增加服务，�
   await settle();
   await click(button(host, "选择文件夹并开启"));
   expect(text(host)).toContain("正在运行 1 个服务");
-  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(errorToastText()).toBe("");
   f.source.chooseAndStart = async () => parent;
   await click(button(host, "选择文件夹并开启"));
   expect(text(host)).toContain("正在运行 1 个服务");
@@ -154,15 +155,13 @@ test("右键启动变更事件刷新名单，读取失败保留已有名单和�
   };
   await act(async () => f.state.changed());
   await settle();
-  expect(host.querySelector('[role="alert"]')?.textContent).toContain(
-    "无法读取服务列表",
-  );
+  expect(errorToastText()).toContain("无法读取服务列表");
   expect(text(host)).toContain("正在运行 2 个服务");
   expect(text(host)).toContain(child.name);
-  expect(text(host)).not.toContain("private error detail");
+  expect(errorToastText()).not.toContain("private error detail");
   f.source.list = read;
   await click(button(host, "刷新"));
-  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(errorToastText()).toBe("");
 });
 
 test("首次读取失败不冒称零个服务，订阅失败时仍能手动读取", async () => {
@@ -175,12 +174,12 @@ test("首次读取失败不冒称零个服务，订阅失败时仍能手动读�
   };
   const { host } = await render(<LocalSitesPage source={f.source} />);
   await settle();
-  expect(text(host)).toContain("无法读取服务列表");
+  expect(errorToastText()).toContain("无法读取服务列表");
   expect(text(host)).not.toContain("正在运行 0 个服务");
   f.source.list = async () => sites;
   await click(button(host, "刷新"));
   expect(text(host)).toContain("正在运行 2 个服务");
-  expect(text(host)).toContain("自动刷新暂不可用");
+  expect(errorToastText()).toContain("自动刷新暂不可用");
 });
 
 test("停止期间忽略旧名单，较晚的读取不会把服务恢复到界面", async () => {
@@ -229,9 +228,9 @@ test("一个服务操作中不重复提交，其他服务仍能独立关闭；�
     }),
   );
   await settle();
-  expect(text(host)).toContain("静态服务未能停止");
+  expect(errorToastText()).toContain("静态服务未能停止");
   expect(text(host)).toContain(parent.name);
-  expect(text(host)).not.toContain("/Users/private");
+  expect(errorToastText()).not.toContain("/Users/private");
   expect(button(host, stopLabel(parent))?.disabled).toBe(false);
 });
 

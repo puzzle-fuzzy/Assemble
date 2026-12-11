@@ -1,4 +1,3 @@
-import { Alert, AlertDescription, AlertTitle } from "@assemble/ui/alert";
 import { Button } from "@assemble/ui/button";
 import {
   Empty,
@@ -16,6 +15,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@assemble/ui/select";
+import { ErrorToast } from "@assemble/ui/sonner";
 import {
   ChevronsLeftIcon,
   ChevronsRightIcon,
@@ -36,19 +36,17 @@ export function MediaError({
   if (!error) return null;
   const code = mediaErrorCode(error);
   return (
-    <Alert variant="destructive">
-      <AlertTitle>
-        {t(`error.${code}`, { defaultValue: t("error.generic") })}
-      </AlertTitle>
+    <>
+      <ErrorToast
+        message={t(`error.${code}`, { defaultValue: t("error.generic") })}
+      />
       {retry && (
-        <AlertDescription>
-          <Button variant="outline" size="default" onClick={retry}>
-            <RefreshCwIcon data-icon="inline-start" />
-            {t("common.retry")}
-          </Button>
-        </AlertDescription>
+        <Button variant="outline" size="default" onClick={retry}>
+          <RefreshCwIcon data-icon="inline-start" />
+          {t("common.retry")}
+        </Button>
       )}
-    </Alert>
+    </>
   );
 }
 export function MediaLoading() {

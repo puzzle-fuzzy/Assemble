@@ -9,7 +9,7 @@ import type { DriveTreeLocation } from "@assemble/ui/drive-tree-browser";
 import { FieldError } from "@assemble/ui/field";
 import { LoadingState } from "@assemble/ui/loading-state";
 import { PageBreadcrumbs } from "@assemble/ui/page-breadcrumbs";
-import { ArrowDownToLine, ArrowUpToLine, UserRound } from "lucide-react";
+import { ArrowDownToLine, ArrowUpToLine } from "lucide-react";
 import {
   Fragment,
   lazy,
@@ -22,12 +22,16 @@ import {
 } from "react";
 import { toast } from "sonner";
 import { AssistantDownloadsSetting } from "@/AssistantDownloadsSetting";
+import { AboutDialog } from "@/components/about-dialog";
+import { DesktopSessionGate } from "@/components/desktop-session-gate";
 import {
   DesktopMobileMenu,
   DesktopSidebar,
+  DesktopSidebarToggle,
   desktopModules as SECTIONS,
   type DesktopModule as Section,
 } from "@/components/desktop-sidebar";
+import { DesktopUpdate } from "@/components/desktop-update";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -39,21 +43,15 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty";
+import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { SidebarProvider } from "@/components/ui/sidebar";
-import { Toaster } from "@/components/ui/sonner";
+import { ErrorToast, Toaster } from "@/components/ui/sonner";
 import { Switch } from "@/components/ui/switch";
+import { WindowControls } from "@/components/window-controls";
 import { WindowPinButton } from "@/components/window-pin-button";
 import { DownloadsPage } from "@/DownloadsPage";
 import { DrivePreviewAction } from "@/DrivePreview";
@@ -72,7 +70,6 @@ import {
   sharedTextBridge,
   toBridgeError,
 } from "@/lib/bridge";
-import { formatBuildInfo } from "@/lib/build-info";
 import {
   formatStoredDate,
   platformName,
@@ -104,7 +101,6 @@ import type {
   Snapshot,
   TransferView,
 } from "@/lib/types";
-import { updateStatus } from "@/lib/update-text";
 import { cn } from "@/lib/utils";
 import { RemoteBanner, RemotePage } from "@/RemotePage";
 import { SharedTextDialog } from "@/SharedTextDialog";
@@ -126,6 +122,7 @@ export interface AppProps {
   /** 默认使用真实的桥接；测试时注入替身。 */
   bridge?: Bridge;
   overlayTitlebar?: boolean;
+  windowsTitlebar?: boolean;
   mediaBridge?: MediaBridge;
   memoBridge?: MemoBridge;
   remoteBridge?: RemoteBridge;
@@ -133,11 +130,10 @@ export interface AppProps {
   localSitesBridge?: LocalSitesBridge;
 }
 
-const LOGIN_TIMEOUT_MESSAGE = "等待浏览器登录超时，请重试。";
-
 export function App({
   bridge: source = bridge,
   overlayTitlebar = false,
+  windowsTitlebar = false,
   mediaBridge: mediaSource = mediaBridge,
   memoBridge: memoSource = memoBridge,
   remoteBridge: remoteSource = remoteBridge,
@@ -151,6 +147,9 @@ export function App({
   const accountAction = useRef(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [section, setSection] = useState<Section>("transfers");
+  const [updateOpen, setUpdateOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const aboutInvoker = useRef<HTMLElement | null>(null);
   useEffect(() => {
     let active = true;
     let stop: (() => void) | undefined;
@@ -242,6 +241,8 @@ export function App({
     previousAccount.current = accountId;
     setQueries({});
     setActionError(null);
+    setAboutOpen(false);
+    setUpdateOpen(false);
   }, [accountId]);
 
   // 托盘与系统通知各自响应变化；普通状态刷新不会抢走当前页面。
@@ -276,6 +277,15 @@ export function App({
   }, [section, sectionLabel, currentMediaLocation, currentDriveLocation]);
 
   function navigate(next: Section) {
+    if (next === "about") {
+      aboutInvoker.current = document.querySelector<HTMLElement>(
+        window.matchMedia("(min-width: 768px)").matches
+          ? `[aria-label="${uiText("accountMenu")}"]`
+          : `[aria-label="${uiText("openNavigationMenu")}"]`,
+      );
+      setAboutOpen(true);
+      return;
+    }
     setSection(next);
     setActionError(null);
     // Rust 确认清除入口后，同一条通知或同类托盘操作才可再次触发定位。
@@ -333,6 +343,17 @@ export function App({
     }));
   }
 
+  if (phase !== "signedIn") {
+    return (
+      <DesktopSessionGate
+        source={source}
+        snapshot={snapshot}
+        loadError={loadError}
+        onClose={windowsTitlebar ? () => source.mainWindowClose() : undefined}
+      />
+    );
+  }
+
   return (
     <>
       <Toaster
@@ -340,12 +361,19 @@ export function App({
         closeButton
         containerAriaLabel={uiText("actionNotifications")}
       />
+      <AboutDialog
+        source={source}
+        open={aboutOpen}
+        onOpenChange={setAboutOpen}
+        onCloseFocus={() => aboutInvoker.current?.focus()}
+      />
       <SidebarProvider className="h-dvh min-h-0 items-stretch">
         <DesktopSidebar
           section={section}
           onNavigate={navigate}
           onOpenSharedText={openSharedText}
-          overlayTitlebar={overlayTitlebar}
+          overlayTitlebar={overlayTitlebar || windowsTitlebar}
+          canCollapse={windowsTitlebar}
           session={snapshot?.session}
           pending={accountPending}
           onSignOut={() => void signOut()}
@@ -359,6 +387,7 @@ export function App({
             )}
           >
             <div className="flex min-w-0 items-center gap-2 px-4">
+              {windowsTitlebar && <DesktopSidebarToggle />}
               <DesktopMobileMenu
                 section={section}
                 onNavigate={navigate}
@@ -395,7 +424,7 @@ export function App({
                 currentRef={contentHeading}
               />
             </div>
-            {overlayTitlebar && (
+            {(overlayTitlebar || windowsTitlebar) && (
               <div
                 aria-hidden="true"
                 className="min-w-12 flex-1 self-stretch select-none"
@@ -403,6 +432,17 @@ export function App({
               />
             )}
             <div className="flex min-w-0 shrink-0 items-center gap-2 px-4">
+              <ServiceStatus
+                service={snapshot?.service}
+                signedIn={phase === "signedIn"}
+              />
+              <DesktopUpdate
+                source={source}
+                update={snapshot?.update}
+                open={updateOpen}
+                onOpenChange={setUpdateOpen}
+                onError={setActionError}
+              />
               <DesktopSystemNotifications
                 key={accountId ?? "local"}
                 source={source}
@@ -426,21 +466,14 @@ export function App({
                       false))
                 }
               />
-              <ServiceStatus
-                service={snapshot?.service}
-                signedIn={phase === "signedIn"}
-              />
               <WindowPinButton source={source} />
+              {windowsTitlebar && <WindowControls source={source} />}
             </div>
           </header>
           <ScrollArea className="min-h-0 min-w-0 flex-1 [&>[data-slot=scroll-area-viewport]]:overscroll-y-contain">
             {/* Card 的外描边需要留在滚动区内，避免顶部贴边时被视口裁掉。 */}
             <div className="@container mx-auto flex w-full min-w-0 flex-col gap-4 p-4 pt-1">
-              {loadError ? (
-                <Alert variant="destructive">
-                  <AlertDescription>{loadError}</AlertDescription>
-                </Alert>
-              ) : null}
+              <ErrorToast message={loadError} />
               <RemoteBanner
                 key={accountId ?? "remote-signedOut"}
                 source={remoteSource}
@@ -458,51 +491,23 @@ export function App({
                   onDismiss={() => void dismiss(source)}
                 />
               ) : null}
-              {actionError ? (
-                <Alert variant="destructive">
-                  <AlertDescription>
-                    {messageFor(toBridgeError({ code: actionError }))}
-                  </AlertDescription>
-                </Alert>
-              ) : null}
-              {phase !== "signedIn" &&
-              section !== "localSites" &&
-              section !== "media" &&
-              section !== "settings" &&
-              section !== "downloads" &&
-              section !== "account" &&
-              section !== "about" ? (
-                <Empty className="min-h-64">
-                  <EmptyHeader>
-                    <EmptyMedia variant="icon">
-                      <UserRound aria-hidden="true" />
-                    </EmptyMedia>
-                    <EmptyTitle>
-                      {snapshot
-                        ? uiText("signInToAssemble")
-                        : uiText("loadingDeviceStatusEllipsis")}
-                    </EmptyTitle>
-                    <EmptyDescription>
-                      {uiText("completeSignInInYourSystemBrowser")}
-                    </EmptyDescription>
-                  </EmptyHeader>
-                  <EmptyContent>
-                    <Button
-                      variant="outline"
-                      onClick={() => navigate("account")}
-                    >
-                      {uiText("openAccountCenter")}
-                    </Button>
-                  </EmptyContent>
-                </Empty>
-              ) : null}
+              <ErrorToast
+                message={
+                  actionError
+                    ? messageFor(toBridgeError({ code: actionError }))
+                    : null
+                }
+              />
               {/* 只隐藏非当前页面，同一账户的草稿与进行中的操作继续保留。 */}
               {section === "localSites" && (
                 <section
                   id="view-localSites"
                   aria-label={localSitesText("title")}
                 >
-                  <LocalSitesPage source={localSitesSource} />
+                  <LocalSitesPage
+                    source={localSitesSource}
+                    sendMenu={snapshot?.sendMenu}
+                  />
                 </section>
               )}
               <section
@@ -512,7 +517,13 @@ export function App({
                 }
                 hidden={section !== "downloads"}
               >
-                <DownloadsPage source={source} view={snapshot?.downloads} />
+                <DownloadsPage
+                  source={source}
+                  view={snapshot?.downloads}
+                  focusRequest={
+                    systemFocus?.section === "downloads" ? systemFocus : null
+                  }
+                />
               </section>
               <section
                 id="view-transfers"
@@ -612,8 +623,10 @@ export function App({
                   <Button
                     className="self-end"
                     variant="outline"
-                    aria-controls="view-about"
-                    onClick={() => navigate("about")}
+                    aria-controls="desktop-update-panel"
+                    aria-haspopup="dialog"
+                    aria-expanded={updateOpen}
+                    onClick={() => setUpdateOpen(true)}
                   >
                     {uiText("softwareUpdates")}
                   </Button>
@@ -715,17 +728,6 @@ export function App({
                   />
                 </div>
               </section>
-              <section
-                id="view-about"
-                aria-label={uiText("about")}
-                hidden={section !== "about"}
-              >
-                <AboutCard
-                  source={source}
-                  snapshot={snapshot}
-                  onError={setActionError}
-                />
-              </section>
             </div>
           </ScrollArea>
         </main>
@@ -754,74 +756,7 @@ export function App({
   );
 }
 
-/** 版本、更新与官网只在关于页展示，避免每个页面重复占用内容空间。 */
-function AboutCard({ source, snapshot, onError }: CardProps) {
-  const [busy, setBusy] = useState(false);
-  const update = snapshot?.update;
-  // 读回的结果由 Rust 经状态推送回来，界面不自行改状态。
-  const run = async (action: () => Promise<unknown>) => {
-    setBusy(true);
-    onError(null);
-    try {
-      await action();
-    } catch (error) {
-      onError(toBridgeError(error).code);
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Card>
-      <CardHeader className="sr-only">
-        <CardTitle>{uiText("about")}</CardTitle>
-      </CardHeader>
-      <CardContent>
-        <dl className="flex flex-col gap-4 text-sm">
-          <div className="flex flex-col gap-1">
-            <dt className="text-muted-foreground">{uiText("version")}</dt>
-            <dd className="select-text">
-              {formatBuildInfo(__ASSEMBLE_BUILD__)}
-            </dd>
-          </div>
-          <div className="flex flex-col gap-1">
-            <dt className="text-muted-foreground">{uiText("website")}</dt>
-            <dd className="break-all select-text">
-              {__ASSEMBLE_BUILD__.website}
-            </dd>
-          </div>
-          {update ? (
-            <div className="flex flex-col gap-1">
-              <dt className="text-muted-foreground">{uiText("update")}</dt>
-              <dd className="flex flex-wrap items-center justify-between gap-3">
-                <span data-testid="update-status">{updateStatus(update)}</span>
-                {update.state === "ready" ? (
-                  <Button
-                    size="sm"
-                    disabled={busy}
-                    onClick={() => void run(() => source.updateRestart())}
-                  >
-                    {uiText("updateRestart")}
-                  </Button>
-                ) : update.state === "unsupported" ? null : (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={busy || update.state === "checking"}
-                    onClick={() => void run(() => source.updateCheck())}
-                  >
-                    {uiText("updateCheck")}
-                  </Button>
-                )}
-              </dd>
-            </div>
-          ) : null}
-        </dl>
-      </CardContent>
-    </Card>
-  );
-}
-
-/** 页头只保留检测、断网与登录后的连接状态。 */
+/** 正常连接不占用页头，只提示检测、连接中与断网。 */
 function ServiceStatus({
   service,
   signedIn,
@@ -846,14 +781,13 @@ function ServiceStatus({
     );
   }
   if (signedIn) {
+    if (service.stream === "connected") return null;
     return (
       <p className="text-sm text-muted-foreground">
-        {service.stream === "connected"
-          ? uiText("connected")
-          : // `off` 只出现在刚登录、事件流还没开始建立的那一瞬间。
-            service.stream === "connecting" || service.stream === "off"
-            ? uiText("connectingEllipsis")
-            : uiText("connectionLostReconnectingEllipsis")}
+        {/* `off` 只出现在刚登录、事件流还没开始建立的那一瞬间。 */}
+        {service.stream === "connecting" || service.stream === "off"
+          ? uiText("connectingEllipsis")
+          : uiText("connectionLostReconnectingEllipsis")}
       </p>
     );
   }
@@ -877,15 +811,11 @@ function NoticeLine({
   notice: Notice;
   onDismiss: () => void;
 }) {
-  if (notice.kind === "error" && notice.message === LOGIN_TIMEOUT_MESSAGE) {
-    return <LoginTimeoutToast onDismiss={onDismiss} />;
-  }
   const isError = notice.kind === "error";
+  if (isError)
+    return <ErrorToast message={noticeText(notice)} onDismiss={onDismiss} />;
   return (
-    <Alert
-      variant={isError ? "destructive" : "default"}
-      role={isError ? "alert" : "status"}
-    >
+    <Alert role="status">
       <AlertDescription>{noticeText(notice)}</AlertDescription>
       <AlertAction>
         <Button type="button" variant="ghost" size="sm" onClick={onDismiss}>
@@ -894,29 +824,6 @@ function NoticeLine({
       </AlertAction>
     </Alert>
   );
-}
-
-function LoginTimeoutToast({ onDismiss }: { onDismiss: () => void }) {
-  useDesktopTranslation();
-  const message = uiText("browserSignInTimedOutPleaseTryAgain");
-  const dismissRef = useRef(onDismiss);
-  dismissRef.current = onDismiss;
-
-  useEffect(() => {
-    toast.error(message, {
-      id: "login-timeout",
-      duration: Number.POSITIVE_INFINITY,
-      onDismiss: () => dismissRef.current(),
-    });
-  }, [message]);
-  useEffect(
-    () => () => {
-      toast.dismiss("login-timeout");
-    },
-    [],
-  );
-
-  return null;
 }
 
 interface CardProps {
@@ -1224,11 +1131,17 @@ function DeviceRow({
           </div>
         )}
       </div>
-      {problem ? (
+      {problem === "INVALID_INPUT" ? (
         <FieldError className="mt-1">
           {messageFor(toBridgeError({ code: problem }))}
         </FieldError>
-      ) : null}
+      ) : (
+        <ErrorToast
+          message={
+            problem ? messageFor(toBridgeError({ code: problem })) : null
+          }
+        />
+      )}
     </div>
   );
 }
@@ -1849,15 +1762,6 @@ function LaunchCard({ source, snapshot, onError }: CardProps) {
               <p className="text-sm font-medium">
                 {uiText("reminderNotifications")}
               </p>
-              <p className="text-sm text-muted-foreground">
-                {snapshot.plannerMuted
-                  ? uiText(
-                      "remindersStayInYourScheduleWithoutNotifyingThisDevice",
-                    )
-                  : uiText(
-                      "showSystemNotificationsOnThisDeviceWhenSchedulesAndRemindersAreDue",
-                    )}
-              </p>
             </div>
             <Switch
               aria-label={uiText("notifyWhenDue")}
@@ -1877,11 +1781,11 @@ function LaunchCard({ source, snapshot, onError }: CardProps) {
                 <p className="text-sm font-medium">
                   {uiText("fileContextMenu")}
                 </p>
-                <p className="text-sm text-muted-foreground">
-                  {sendMenu === "enabled"
-                    ? uiText("rightClickAFileAndChooseSendWithAssemble")
-                    : uiText("sendWithAssembleIsDisabledInTheFileContextMenu")}
-                </p>
+                {sendMenu === "enabled" ? (
+                  <p className="text-sm text-muted-foreground">
+                    {uiText("rightClickAFileAndChooseSendWithAssemble")}
+                  </p>
+                ) : null}
               </div>
               <Switch
                 aria-label={uiText("sendWithAssembleInTheFileContextMenu")}

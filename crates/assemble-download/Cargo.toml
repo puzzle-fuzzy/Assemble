@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-description = "本机 M3U8、抖音视频与磁力下载核心"
+description = "本机 M3U8、抖音、B 站视频与磁力下载核心"
 
 [features]
 test-fixtures = ["assemble-dht/test-fixtures"]

@@ -105,6 +105,49 @@ pub fn main_window_always_on_top(
     Ok(pinned)
 }
 
+fn require_windows_main_window(window: &tauri::WebviewWindow) -> Result<(), CommandError> {
+    if !cfg!(target_os = "windows") || window.label() != crate::state::MAIN_WINDOW {
+        return Err(CommandError::local(
+            "FORBIDDEN",
+            "window controls require the Windows main window",
+        ));
+    }
+    Ok(())
+}
+
+fn window_control_failed(_: tauri::Error) -> CommandError {
+    CommandError::local("WINDOW_UNAVAILABLE", "the window operation is unavailable")
+}
+
+#[tauri::command]
+pub fn main_window_is_maximized(window: tauri::WebviewWindow) -> Result<bool, CommandError> {
+    require_windows_main_window(&window)?;
+    window.is_maximized().map_err(window_control_failed)
+}
+
+#[tauri::command]
+pub fn main_window_minimize(window: tauri::WebviewWindow) -> Result<(), CommandError> {
+    require_windows_main_window(&window)?;
+    window.minimize().map_err(window_control_failed)
+}
+
+#[tauri::command]
+pub fn main_window_toggle_maximize(window: tauri::WebviewWindow) -> Result<(), CommandError> {
+    require_windows_main_window(&window)?;
+    if window.is_maximized().map_err(window_control_failed)? {
+        window.unmaximize().map_err(window_control_failed)
+    } else {
+        window.maximize().map_err(window_control_failed)
+    }
+}
+
+#[tauri::command]
+pub fn main_window_close(window: tauri::WebviewWindow) -> Result<(), CommandError> {
+    require_windows_main_window(&window)?;
+    // 仍触发既有 CloseRequested：释放预览、收起远控与主窗口，后台任务继续运行。
+    window.close().map_err(window_control_failed)
+}
+
 fn remote_window(
     window: &tauri::WebviewWindow,
     state: &AppState,
@@ -146,6 +189,7 @@ pub async fn remote_request(
 ) -> Result<assemble_protocol::remote::RemoteSession, CommandError> {
     let state = app.state::<AppState>();
     let call = remote_window(&window, &state)?;
+    crate::remote::prepare_identity(&state)?;
     call.finish(
         &state,
         state
@@ -210,6 +254,7 @@ pub async fn remote_poll(
             "only the controller may view frames",
         ));
     }
+    crate::remote::verify_controller_peer(&state, &result.session)?;
     Ok(result)
 }
 #[tauri::command]
@@ -1236,6 +1281,25 @@ pub async fn drive_rename(
     Ok(state.snapshot())
 }
 
+/// 检查实际内容，不建立预览租约，避免列表探测替换用户正在查看的文件。
+#[tauri::command]
+pub async fn drive_preview_available(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    file_id: String,
+) -> Result<bool, CommandError> {
+    let state = app.state::<AppState>();
+    let call = remote_window(&window, &state)?;
+    let preview = call.finish(
+        &state,
+        state
+            .client
+            .drive_preview(&file_id, &RequestOptions::new(&call.cancel))
+            .await,
+    )?;
+    Ok(preview.info.kind != assemble_protocol::preview::PreviewKind::Unsupported)
+}
+
 /// 预览只对登录的主窗口开放；界面不接触读取凭据或本机路径。
 #[tauri::command]
 pub async fn drive_preview_open(
@@ -1326,6 +1390,35 @@ pub fn open_public_media(app: AppHandle) -> Result<(), CommandError> {
     let address = state.client.origin().join("/movies/");
     app.opener()
         .open_url(address.as_str(), None::<&str>)
+        .map_err(|_| CommandError::local("BROWSER_UNAVAILABLE", "browser could not be opened"))
+}
+
+#[derive(Debug, Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AboutLink {
+    Service,
+    Repository,
+    Developer,
+}
+
+/// 关于弹窗只接受固定目标标识，不能借此打开界面传入的任意地址。
+fn about_link_address(origin: &assemble_client::ServerOrigin, target: AboutLink) -> String {
+    match target {
+        AboutLink::Service => origin.join("/").to_string(),
+        AboutLink::Repository => "https://github.com/puzzle-fuzzy/Assemble".to_owned(),
+        AboutLink::Developer => "https://github.com/puzzle-fuzzy".to_owned(),
+    }
+}
+
+#[tauri::command]
+pub fn open_about_link(app: AppHandle, target: AboutLink) -> Result<(), CommandError> {
+    use tauri_plugin_opener::OpenerExt;
+    let state = app.state::<AppState>();
+    app.opener()
+        .open_url(
+            about_link_address(state.client.origin(), target),
+            None::<&str>,
+        )
         .map_err(|_| CommandError::local("BROWSER_UNAVAILABLE", "browser could not be opened"))
 }
 
@@ -2460,6 +2553,24 @@ pub async fn media_copy_magnet(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn about_links_only_accept_fixed_targets_and_the_configured_service() {
+        let origin = assemble_client::ServerOrigin::development();
+        assert_eq!(
+            about_link_address(&origin, AboutLink::Service),
+            "http://127.0.0.1:8787/"
+        );
+        assert_eq!(
+            about_link_address(&origin, AboutLink::Repository),
+            "https://github.com/puzzle-fuzzy/Assemble"
+        );
+        assert_eq!(
+            about_link_address(&origin, AboutLink::Developer),
+            "https://github.com/puzzle-fuzzy"
+        );
+        assert!(serde_json::from_str::<AboutLink>(r#""https://evil.example""#).is_err());
+    }
 
     struct SilentNotifications;
     impl crate::state::Notifier for SilentNotifications {

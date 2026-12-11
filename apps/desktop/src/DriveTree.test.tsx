@@ -12,6 +12,7 @@ import type {
 import { isDriveTreeListing } from "@assemble/ui/lib/drive-tree";
 import { driveTreeError } from "@assemble/ui/lib/drive-tree-i18n";
 import { act } from "react";
+import { errorToastText } from "@/test-support/dom";
 import samples from "../contract/snapshots.json";
 import { DriveWorkspace } from "./DriveWorkspace";
 import {
@@ -116,11 +117,11 @@ test("创建使用弹窗，校验后只传名字父级和稳定请求键；服�
   await click(button(dialog(), "创建"));
   expect(created).toHaveLength(1);
   expect(created[0]).toMatchObject({ parentId: "root", name: folder.name });
-  expect(text(dialog())).toContain("同名文件夹");
-  expect(text(dialog())).not.toContain("private Rust");
+  expect(errorToastText()).toContain("同名文件夹");
+  expect(errorToastText()).not.toContain("private Rust");
   await act(async () => setLanguage("en"));
   await settle();
-  expect(text(dialog())).toContain("already exists");
+  expect(errorToastText()).toContain("already exists");
   expect((dialog().querySelector("input") as HTMLInputElement).value).toContain(
     folder.name,
   );
@@ -234,7 +235,7 @@ test("只有根入口404回退旧列表，网络失败不隐藏错误；迟到�
     />,
   );
   await settle();
-  expect(text(failed.host)).toContain("暂时无法读取");
+  expect(errorToastText()).toContain("暂时无法读取");
   expect(text(failed.host)).not.toContain("legacy-list");
   expect(driveTreeError({ message: "raw Rust diagnostic" })).toBe("failed");
 });
@@ -298,8 +299,8 @@ test("移动需明确确认，选择目标不会提交；非空删除保留弹�
   await settle();
   expect(document.activeElement).toBe(button(dialog(), "取消") ?? null);
   await click(button(dialog(), "确认删除"));
-  expect(text(dialog())).toContain("仍有内容");
-  expect(text(dialog())).not.toContain("SQL diagnostic");
+  expect(errorToastText()).toContain("仍有内容");
+  expect(errorToastText()).not.toContain("SQL diagnostic");
   await act(async () => setLanguage("en"));
-  expect(text(dialog())).toContain("still contains items");
+  expect(errorToastText()).toContain("still contains items");
 });

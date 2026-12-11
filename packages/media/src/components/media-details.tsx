@@ -1,7 +1,7 @@
-import { Alert, AlertDescription } from "@assemble/ui/alert";
 import { Badge } from "@assemble/ui/badge";
 import { Button } from "@assemble/ui/button";
 import { Separator } from "@assemble/ui/separator";
+import { ErrorToast } from "@assemble/ui/sonner";
 import { CopyIcon } from "lucide-react";
 import { useState } from "react";
 import type { MediaClient } from "../client";
@@ -50,7 +50,7 @@ export function MediaDetails({
   const details = (
     <>
       {!reading && <Separator />}
-      {(!reading || entry.overview.trim()) && (
+      {entry.overview.trim() && (
         <section className={reading ? "detail-section" : "flex flex-col gap-2"}>
           <SectionHeading className="font-medium">
             {t("entry.overview")}
@@ -62,11 +62,11 @@ export function MediaDetails({
                 : "whitespace-pre-wrap break-words text-sm leading-relaxed"
             }
           >
-            {entry.overview || t("entry.noOverview")}
+            {entry.overview}
           </p>
         </section>
       )}
-      {(!reading || entry.review?.trim()) && (
+      {entry.review?.trim() && (
         <section className={reading ? "detail-section" : "flex flex-col gap-2"}>
           <SectionHeading className="font-medium">
             {t("entry.review")}
@@ -78,7 +78,7 @@ export function MediaDetails({
                 : "whitespace-pre-wrap break-words text-sm leading-relaxed"
             }
           >
-            {entry.review || t("entry.noReview")}
+            {entry.review}
           </p>
         </section>
       )}
@@ -98,7 +98,7 @@ export function MediaDetails({
           </p>
         </section>
       )}
-      {(!reading || entry.cast.length > 0) && (
+      {entry.cast.length > 0 && (
         <section className={reading ? "detail-section" : "flex flex-col gap-3"}>
           <SectionHeading className="font-medium">
             {t("entry.cast")}
@@ -307,11 +307,9 @@ export function MediaDetails({
               </p>
             )
           )}
-          {copy === "error" && (
-            <Alert variant="destructive">
-              <AlertDescription>{t("entry.copyFailed")}</AlertDescription>
-            </Alert>
-          )}
+          <ErrorToast
+            message={copy === "error" ? t("entry.copyFailed") : null}
+          />
           {reading && <div>{details}</div>}
         </div>
       </div>

@@ -34,8 +34,9 @@ import {
 } from "@assemble/ui/field";
 import { Input } from "@assemble/ui/input";
 import { LoadingState } from "@assemble/ui/loading-state";
+import { ErrorToast } from "@assemble/ui/sonner";
 import { Textarea } from "@assemble/ui/textarea";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { LocatedText } from "@/LocatedText";
 import { toBridgeError } from "@/lib/bridge";
@@ -238,15 +239,6 @@ function MemosContent({
       },
     );
   }
-  function problem(): ReactNode {
-    return (
-      error && (
-        <Alert variant="destructive">
-          <AlertDescription>{t(error)}</AlertDescription>
-        </Alert>
-      )
-    );
-  }
   const time = (value: string) => (
     <time dateTime={value}>
       {new Intl.DateTimeFormat(i18n.resolvedLanguage || i18n.language, {
@@ -257,7 +249,7 @@ function MemosContent({
   );
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      {!editor && !removing && !details && problem()}
+      <ErrorToast message={error ? t(error) : null} />
       <DataTable
         variant="management"
         label={t("title")}
@@ -405,9 +397,6 @@ function MemosContent({
             <Empty>
               <EmptyHeader>
                 <EmptyTitle>{t(query.q ? "noMatches" : "empty")}</EmptyTitle>
-                <EmptyDescription>
-                  {t(query.q ? "noMatchesHint" : "emptyHint")}
-                </EmptyDescription>
               </EmptyHeader>
             </Empty>
           )
@@ -424,14 +413,13 @@ function MemosContent({
       >
         <DialogContent
           className="max-h-[85svh] overflow-y-auto sm:max-w-2xl"
+          aria-describedby={undefined}
           onCloseAutoFocus={restoreFocus}
           showCloseButton={!busy}
         >
           <DialogHeader>
             <DialogTitle>{t(editor?.memo ? "edit" : "create")}</DialogTitle>
-            <DialogDescription>{t("textHint")}</DialogDescription>
           </DialogHeader>
-          {problem()}
           <form
             onSubmit={(event) => {
               event.preventDefault();
@@ -528,7 +516,6 @@ function MemosContent({
               {details && time(details.updatedAt)}
             </DialogDescription>
           </DialogHeader>
-          {problem()}
           <FieldGroup>
             <Field>
               {details?.locations?.length && source.openLocation ? (
@@ -597,7 +584,6 @@ function MemosContent({
               {removing?.title} — {t("removeDescription")}
             </AlertDialogDescription>
           </AlertDialogHeader>
-          {problem()}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={busy}>{t("cancel")}</AlertDialogCancel>
             <AlertDialogAction

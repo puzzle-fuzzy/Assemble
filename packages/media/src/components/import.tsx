@@ -10,7 +10,6 @@ import {
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@assemble/ui/dialog";
@@ -107,10 +106,12 @@ export function MediaImport({
         }
       }}
     >
-      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent
+        className="max-h-[90svh] overflow-y-auto sm:max-w-2xl"
+        aria-describedby={undefined}
+      >
         <DialogHeader>
           <DialogTitle>{t("import.title")}</DialogTitle>
-          <DialogDescription>{t("import.hint")}</DialogDescription>
         </DialogHeader>
         {!enabled ? (
           <MediaEmpty title={t("import.noProvider")} />
@@ -267,7 +268,10 @@ export function MediaImport({
                   {candidate.title} {candidate.year ?? ""}
                 </h3>
               </CardTitle>
-              <CardDescription>{candidate.originalTitle}</CardDescription>
+              {candidate.originalTitle &&
+              candidate.originalTitle !== candidate.title ? (
+                <CardDescription>{candidate.originalTitle}</CardDescription>
+              ) : null}
             </CardHeader>
             <CardContent>
               <p className="whitespace-pre-wrap text-sm">

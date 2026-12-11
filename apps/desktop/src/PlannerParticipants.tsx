@@ -1,5 +1,6 @@
 import { Checkbox } from "@assemble/ui/checkbox";
 import { LoadingState } from "@assemble/ui/loading-state";
+import { ErrorToast } from "@assemble/ui/sonner";
 import { useEffect, useId, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -221,8 +222,8 @@ export function PlannerParticipants({
         </>
       )}
       {error ? (
-        <div role="alert" className="text-sm text-destructive">
-          <p>{uiText(error)}</p>
+        <div>
+          <ErrorToast message={uiText(error)} />
           {!loading && !pending && !current ? (
             <Button
               variant="outline"
@@ -233,11 +234,9 @@ export function PlannerParticipants({
           ) : null}
         </div>
       ) : null}
-      {conflict ? (
-        <p role="alert" className="text-sm text-destructive">
-          {uiText("plannerParticipantsChanged")}
-        </p>
-      ) : null}
+      <ErrorToast
+        message={conflict ? uiText("plannerParticipantsChanged") : null}
+      />
     </section>
   );
 }

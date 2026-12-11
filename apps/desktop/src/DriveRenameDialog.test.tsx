@@ -7,9 +7,9 @@ import {
   button,
   cleanup,
   click,
+  errorToastText,
   render,
   settle,
-  text,
   textField,
   typeInto,
 } from "@/test-support/dom";
@@ -72,11 +72,11 @@ test("服务端拒绝保留草稿，英文只显示本地文案；取消后再�
   await typeInto(dialog(), "保留的草稿<中文>.pdf");
   source.failWith = new BridgeError("NOT_FOUND", "Rust secret diagnostic");
   await click(button(dialog(), "保存"));
-  expect(text(dialog())).toContain("文件已不存在");
+  expect(errorToastText()).toContain("文件已不存在");
   expect(textField(dialog()).value).toBe("保留的草稿<中文>.pdf");
   await act(async () => setLanguage("en"));
-  expect(text(dialog())).toContain("This file no longer exists");
-  expect(text(dialog())).not.toContain("Rust secret diagnostic");
+  expect(errorToastText()).toContain("This file no longer exists");
+  expect(errorToastText()).not.toContain("Rust secret diagnostic");
   expect(textField(dialog()).value).toBe("保留的草稿<中文>.pdf");
   await click(button(dialog(), "Cancel"));
   await click(button(view.host, "Rename"));

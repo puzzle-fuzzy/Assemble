@@ -22,13 +22,10 @@
   "preview": "Preview",
   "updatedAt": "Updated",
   "createdAt": "Created",
-  "textHint": "Plain text only. Line breaks and spaces are preserved. Up to 100,000 characters.",
   "titlePlaceholder": "Give this text a title",
   "textPlaceholder": "Type or paste the text to save",
   "empty": "No memos yet",
-  "emptyHint": "Create a memo for text you frequently copy.",
   "noMatches": "No matching memos",
-  "noMatchesHint": "Try another keyword.",
   "loading": "Loading memos",
   "error": "Unable to load memos",
   "failed": "The action did not finish. Try again.",
@@ -36,7 +33,7 @@
   "notFound": "This memo no longer exists. Refresh the list.",
   "invalid": "Enter a title and text. Titles allow up to 200 characters and text up to 100,000 characters.",
   "signIn": "Sign in to use memos",
-  "privateHint": "Memos are saved separately for each account and return when you switch back.",
+  "privateHint": "Only visible to your account.",
   "openAccount": "Open account center",
   "close": "Close"
 }

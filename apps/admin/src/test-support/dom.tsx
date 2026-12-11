@@ -1,3 +1,4 @@
+import { toast } from "@assemble/ui/sonner";
 import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { adminText } from "../lib/i18n";
@@ -25,10 +26,22 @@ export async function render(ui: ReactElement) {
 }
 
 export async function cleanup() {
+  await act(async () => {
+    toast.dismiss();
+  });
   for (const { host, root } of mounted.splice(0)) {
     await act(async () => root.unmount());
     host.remove();
   }
+}
+
+export function errorToastText() {
+  return toast
+    .getToasts()
+    .flatMap((item) =>
+      "type" in item && item.type === "error" ? [item.title] : [],
+    )
+    .join("\n");
 }
 
 export async function settle() {

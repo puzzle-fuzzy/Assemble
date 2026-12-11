@@ -11,7 +11,7 @@ export function formatBuildInfo(info: BuildInfo): string {
   });
 }
 
-/** 关于页在渲染时调用，官网地址与版本值仍由构建元数据原样提供。 */
+/** 展示标签在渲染时翻译，服务地址与版本值仍由构建元数据原样提供。 */
 export function buildInfoLabels(): { version: string; website: string } {
   return {
     version: text("build.currentVersion"),

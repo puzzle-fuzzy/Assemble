@@ -43,6 +43,9 @@ Assemble 是一个全新的、自带服务端的项目，用来完全替换 jarv
 
 ## 怎么写
 
+- **不使用侧边栏抽屉。** 用户 2026-12-11 明确要求永远不使用侧滑 Sheet/Drawer 展示历史、详情或导航；按需展示使用居中弹窗。固定的页面导航侧栏仍按现有布局展示，窄屏导航也使用弹窗。
+
+- **全项目 UI：Avoid unnecessary secondary labels and descriptions. Let the layout do the explaining.** 桌面端、管理端、影视站、下载页、浏览器扩展、身份页及手机端统一遵循。优先用布局、分组、间距、层级和明确的操作名称表达用途；不重复面包屑标题、按钮含义或显而易见的空态操作。状态、错误、约束、权限和操作风险仅在相关场景保留必要提示；可见文案精简不删除无障碍名称，中英同步调整。见 `PRODUCT.md` 与[决策 0006](docs/decisions/0006-admin-and-shared-sidebar-ui.md)。
 - 规则放在 `crates/` 里，脱离窗口与网络就能测试；`apps/desktop/src-tauri` 只做编排。壳里有几块不碰网络、文件与窗口的纯规则，放在应用壳里并各有单元测试：传输记录表（`registry.rs`，只记状态、挑下一件事）、更新的空闲判定、日程名单的展开与刷新合并、预览的租约表。新写的规则照旧优先放进 `crates/`；确需留在壳里的，前提是不碰网络、文件与窗口，并且有自己的单元测试。
 - 应用目录按操作系统命名：手机是 `apps/ios`，将来的安卓版是 `apps/android`，不按机型叫（用户 2026-11-27 纠正过，原来叫 `apps/iphone`）。
 - iOS 应用（`apps/ios`）照同一条规矩分：规则放在不依赖界面的 `AssembleCore` 里，`AppModel` 只做编排。线上的类型和重复规则由 Rust 侧导出的样本钉住（`apps/ios/Fixtures/`，不手改）：协议或规则一改，Rust 那边的样本测试先红，刷新样本之后 Swift 的测试再守一道。做法见 [apps/ios/README.md](apps/ios/README.md)。

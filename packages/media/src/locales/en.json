@@ -39,12 +39,10 @@
     "close": "Close",
     "empty": "No entries yet",
     "noMatches": "No matching entries",
-    "noMatchesHint": "Adjust the filters or clear the search and try again.",
-    "emptyHint": "Add an entry or import from a catalog to build your library.",
     "unavailable": "Data is temporarily unavailable. Please try again.",
     "saved": "Saved",
     "removeConfirm": "Delete “{{title}}”?",
-    "removeHint": "This removes the entry and viewing records from this library. Other libraries are unaffected."
+    "removeHint": "This deletes the title and its shared viewing records."
   },
   "list": {
     "query": "Search library",
@@ -125,7 +123,6 @@
   },
   "import": {
     "title": "Find and import catalog data",
-    "hint": "Results come from the selected catalog. Progress reflects actual server tasks.",
     "provider": "Catalog",
     "tmdb": "TMDB",
     "douban": "Douban",
@@ -182,7 +179,6 @@
   },
   "collections": {
     "title": "Collections",
-    "hint": "Collections contain shared entries only, in the order shown here.",
     "create": "New collection",
     "empty": "No collections yet",
     "name": "Collection name",
@@ -203,7 +199,6 @@
   "statistics": {
     "countHeader": "Titles",
     "title": "All library statistics",
-    "hint": "Includes shared entries and every user's library. Administrators only.",
     "total": "All works",
     "movies": "Movies",
     "tv": "TV series",

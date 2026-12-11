@@ -15,7 +15,10 @@ createRoot(root).render(
     {which === "send" ? (
       <SendPanel />
     ) : (
-      <App overlayTitlebar={which === "main-overlay"} />
+      <App
+        overlayTitlebar={which === "main-overlay"}
+        windowsTitlebar={which === "main-windows"}
+      />
     )}
   </StrictMode>,
 );

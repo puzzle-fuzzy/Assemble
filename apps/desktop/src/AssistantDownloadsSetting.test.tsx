@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { setLanguage } from "@assemble/display";
 import { BridgeError } from "@/lib/bridge";
-import { cleanup, click, render, text } from "@/test-support/dom";
+import { cleanup, click, errorToastText, render } from "@/test-support/dom";
 import { FakeBridge, snapshot } from "@/test-support/fakes";
 import { renderApp } from "@/test-support/render-app";
 import { AssistantDownloadsSetting } from "./AssistantDownloadsSetting";
@@ -12,7 +12,7 @@ afterEach(async () => {
 });
 
 test("设置可关闭助手下载，按 Rust 新快照显示开关状态", async () => {
-  const source = new FakeBridge(snapshot());
+  const source = new FakeBridge(snapshot({ phase: "signedIn" }));
   const view = await renderApp(source, "设置");
   const toggle = view.host.querySelector<HTMLElement>(
     '[role="switch"][aria-label="允许助手在这台电脑下载"]',
@@ -38,7 +38,7 @@ test("助手开关使用英语，保存失败不改变值或暴露原始诊断",
   );
   await click(toggle ?? undefined);
   expect(toggle?.getAttribute("aria-checked")).toBe("true");
-  expect(text(view.host)).toContain("Could not save the file");
-  expect(text(view.host)).not.toContain("private");
-  expect(text(view.host)).not.toContain("Rust:");
+  expect(errorToastText()).toContain("Could not save the file");
+  expect(errorToastText()).not.toContain("private");
+  expect(errorToastText()).not.toContain("Rust:");
 });

@@ -7,14 +7,14 @@ enum Words {
 
     // ---- 登录 ----
     static let signInTitle = "登录 Assemble"
-    static let signInBody = "在已登录的电脑上打开账户页，点“添加手机”，再用这里扫它显示的二维码。"
+    static let signInBody = "在电脑的账户页选择“添加手机”。"
     static let scan = "扫描二维码"
     static let paste = "粘贴配对地址"
-    static let pastePrompt = "把电脑上显示的那一串粘贴到这里"
+    static let pastePrompt = "配对地址"
     static let continueWord = "继续"
     static let claiming = "正在认领这张二维码…"
     static let confirmTitle = "回到电脑上核对"
-    static let confirmBody = "手机上显示的六位数字和电脑上的一样时，在电脑上点“允许”。这里会自己接着往下走。"
+    static let confirmBody = "确认两端数字相同后，在电脑上点“允许”。"
     static let cancel = "取消"
     static let startOver = "重新开始"
     static let badPairingAddress = "这不是配对地址。电脑上“扫不了码？”下面那一串才是。"

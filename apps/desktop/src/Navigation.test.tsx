@@ -33,7 +33,7 @@ beforeEach(() => document.body.replaceChildren());
 afterEach(cleanup);
 
 describe("主窗口导航", () => {
-  test("未登录可管理本机静态服务，文件夹右键请求定位到服务和端口名单", async () => {
+  test("登录后可管理本机静态服务，文件夹右键请求定位到服务和端口名单", async () => {
     let focus: (() => void) | undefined;
     const sites: LocalSitesBridge = {
       list: async () => localSitesSamples.sites,
@@ -49,7 +49,7 @@ describe("主窗口导航", () => {
         };
       },
     };
-    const source = new FakeBridge(snapshot({ phase: "signedOut" }));
+    const source = new FakeBridge(snapshot({ phase: "signedIn" }));
     const view = await render(<App bridge={source} localSitesBridge={sites} />);
     await settle();
     await act(async () => focus?.());
@@ -63,7 +63,7 @@ describe("主窗口导航", () => {
   });
 
   test("顶栏最右侧可以切换置顶，失败时保留原状态", async () => {
-    const source = new FakeBridge(snapshot({ phase: "signedOut" }));
+    const source = new FakeBridge(snapshot({ phase: "signedIn" }));
     const view = await render(<App overlayTitlebar bridge={source} />);
     await settle();
     const pin = button(view.host, "窗口置顶");
@@ -101,6 +101,9 @@ describe("主窗口导航", () => {
       />,
     );
     await settle();
+    expect(button(view.host, "最小化")).toBeUndefined();
+    expect(button(view.host, "最大化")).toBeUndefined();
+    expect(button(view.host, "关闭窗口")).toBeUndefined();
     const regions = view.host.querySelectorAll("[data-tauri-drag-region]");
     expect(regions).toHaveLength(2);
     expect(regions[0]?.nextElementSibling?.getAttribute("data-slot")).toBe(
@@ -120,6 +123,66 @@ describe("主窗口导航", () => {
       view.host.querySelector('header [data-slot="breadcrumb-page"]')
         ?.textContent,
     ).toBe("云盘");
+  });
+
+  test("Windows 窗口按钮紧接置顶，操作与拖动区域相互独立", async () => {
+    const source = new FakeBridge(snapshot({ phase: "signedIn" }));
+    const view = await render(<App windowsTitlebar bridge={source} />);
+    await settle();
+    const pin = button(view.host, "窗口置顶");
+    const minimize = button(view.host, "最小化");
+    const maximize = button(view.host, "最大化");
+    const close = button(view.host, "关闭窗口");
+    expect(pin?.nextElementSibling).toBe(minimize ?? null);
+    expect(minimize?.nextElementSibling).toBe(maximize ?? null);
+    expect(maximize?.nextElementSibling).toBe(close ?? null);
+    expect(close?.parentElement?.lastElementChild).toBe(close ?? null);
+    expect(view.host.querySelectorAll("[data-tauri-drag-region]")).toHaveLength(
+      2,
+    );
+    expect(view.host.querySelector("header")?.className).not.toContain("pl-24");
+    for (const control of [pin, minimize, maximize, close]) {
+      expect(control).toBeDefined();
+      expect(control?.closest("[data-tauri-drag-region]")).toBeNull();
+    }
+
+    await click(maximize);
+    expect(button(view.host, "还原窗口")).toBe(maximize);
+    await click(maximize);
+    expect(button(view.host, "最大化")).toBe(maximize);
+    await act(async () => source.pushMainWindowMaximized(true));
+    expect(button(view.host, "还原窗口")).toBe(maximize);
+    await click(minimize);
+    await click(close);
+    expect(source.calls).toEqual([
+      "mainWindowToggleMaximize",
+      "mainWindowToggleMaximize",
+      "mainWindowMinimize",
+      "mainWindowClose",
+    ]);
+
+    source.failWith = new BridgeError("WINDOW_UNAVAILABLE", "fixture");
+    await click(maximize);
+    expect(button(view.host, "还原窗口")).toBe(maximize);
+    expect(maximize?.disabled).toBe(false);
+  });
+
+  test("迟到的窗口缩放查询不覆盖系统快捷键的新状态", async () => {
+    const source = new FakeBridge(snapshot({ phase: "signedIn" }));
+    let resolve: ((value: boolean) => void) | undefined;
+    source.mainWindowIsMaximized = () =>
+      new Promise<boolean>((done) => {
+        resolve = done;
+      });
+    const view = await render(<App windowsTitlebar bridge={source} />);
+    await settle();
+    expect(resolve).toBeDefined();
+    await act(async () => {
+      source.pushMainWindowMaximized(true);
+      resolve?.(false);
+    });
+    expect(button(view.host, "还原窗口")).toBeDefined();
+    expect(button(view.host, "最大化")).toBeUndefined();
   });
 
   test("默认显示传输，菜单展示文字与唯一选中项，点击后切换整页内容", async () => {
@@ -231,7 +294,9 @@ describe("主窗口导航", () => {
     expect(trigger.disabled).toBe(false);
     expect(trigger.textContent).toContain(ACCOUNT.displayName);
     expect(field(view.host, "标题").value).toBe("退出失败仍需保留");
-    expect(view.host.querySelector('[role="alert"]')).not.toBeNull();
+    expect(
+      view.host.querySelector('[data-sonner-toast][data-type="error"]'),
+    ).not.toBeNull();
   });
 
   test("提醒草稿在页面之间切换后仍保留", async () => {
@@ -328,9 +393,10 @@ describe("主窗口导航", () => {
   test("浏览器完成登录后账户中心显示当前账户与设备", async () => {
     const source = new FakeBridge(snapshot({ phase: "signingIn" }));
     const view = await renderApp(source, "账户");
-    expect(text(view.host)).toContain("完成后会自动返回");
+    expect(text(document.body)).toContain("完成后会自动进入");
     await act(async () => source.push(snapshot({ phase: "signedIn" })));
     await settle();
+    await navigateAccount(view.host);
     expect(button(view.host, "退出登录")).toBeDefined();
     expect(text(view.host)).toContain("这台设备：MacBook-Pro");
   });

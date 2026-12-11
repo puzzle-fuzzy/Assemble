@@ -18,6 +18,7 @@ path = "src/main.rs"
 
 [dependencies]
 assemble-protocol.workspace = true
+assemble-quick-transfer.workspace = true
 assemble-dht.workspace = true
 assemble-download.workspace = true
 assemble-schedule.workspace = true

@@ -23,7 +23,7 @@ use url::Url;
 use crate::hls::{self, Track, Variant};
 use crate::network::{Network, headers, source_url};
 use crate::space;
-use crate::{DownloadError, MAX_METADATA, MediaTools, Result, douyin, random_id};
+use crate::{DownloadError, MAX_METADATA, MediaTools, Result, bilibili, douyin, random_id};
 
 /// 一次下载的暂存目录在接收目录里叫这个名字开头。完成了它会连着内容一起消失；
 /// 进程被杀掉的时候它就留下了，下次启动时由 [`DownloadManager::sweep_staging`] 清掉。
@@ -347,10 +347,10 @@ impl DownloadManager {
         if input.magnet_network.is_some() {
             return Err(DownloadError::InvalidSource);
         }
-        let request_headers = headers(if input.kind == DownloadKind::Douyin {
-            Some("https://www.douyin.com/")
-        } else {
-            input.page_url.as_deref()
+        let request_headers = headers(match input.kind {
+            DownloadKind::Douyin => Some("https://www.douyin.com/"),
+            DownloadKind::Bilibili => Some("https://www.bilibili.com/"),
+            _ => input.page_url.as_deref(),
         })?;
         let (title, host, sources, duration) = match input.kind {
             DownloadKind::Magnet => return Err(DownloadError::InvalidSource),
@@ -414,6 +414,15 @@ impl DownloadManager {
                         Source::Video(url),
                     )],
                     None,
+                )
+            }
+            DownloadKind::Bilibili => {
+                let video = bilibili::resolve(&input.url, &self.network, &self.lifetime).await?;
+                (
+                    video.title,
+                    "bilibili.com".into(),
+                    vec![(video.variant, Source::Video(video.url))],
+                    Some(video.duration),
                 )
             }
         };
@@ -499,6 +508,7 @@ impl DownloadManager {
             match kind {
                 DownloadKind::Hls => "HLS",
                 DownloadKind::Douyin => "Douyin",
+                DownloadKind::Bilibili => "Bilibili",
                 DownloadKind::Video => "Video",
                 DownloadKind::Magnet => "Magnet",
             }

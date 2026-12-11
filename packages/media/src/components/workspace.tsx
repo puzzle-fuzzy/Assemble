@@ -19,7 +19,6 @@ import {
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@assemble/ui/dialog";
@@ -728,16 +727,18 @@ function WorkspaceContent({
               }
             }}
           >
-            <DialogHeader className="pr-8">
+            <DialogHeader
+              className={
+                detailTask.pending || detailTask.error ? "pr-8" : "sr-only"
+              }
+            >
               <DialogTitle>
                 {selected?.title ?? t("common.viewDetails")}
               </DialogTitle>
             </DialogHeader>
             {detailTask.pending ? (
               <MediaLoading />
-            ) : detailTask.error ? (
-              <MediaError error={detailTask.error} />
-            ) : (
+            ) : detailTask.error ? null : (
               selected && (
                 <>
                   {allowed && (
@@ -859,12 +860,14 @@ function WorkspaceContent({
           }
         }}
       >
-        <DialogContent className="max-h-[85svh] overflow-y-auto sm:max-w-2xl">
+        <DialogContent
+          className="max-h-[85svh] overflow-y-auto sm:max-w-2xl"
+          aria-describedby={undefined}
+        >
           <DialogHeader>
             <DialogTitle>
               {t("entry.actorCredits", { name: actor?.name })}
             </DialogTitle>
-            <DialogDescription>{t("entry.source")}</DialogDescription>
           </DialogHeader>
           <MediaError error={actorTask.error} />
           {actorTask.pending ? (

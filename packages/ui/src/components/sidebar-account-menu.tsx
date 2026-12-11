@@ -87,7 +87,7 @@ export function SidebarAccountMenu({
               </div>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
-            <DisplayPreferencesItems />
+            <DisplayPreferencesItems flat />
             <DropdownMenuSeparator />
             {groups
               .filter((group) => group.length > 0)

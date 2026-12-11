@@ -20,6 +20,7 @@ import {
   button,
   cleanup,
   click,
+  errorToastText,
   field,
   fill,
   render,
@@ -405,7 +406,9 @@ test("联系人保存冲突后显示重新选择提示并采用最新版本，�
   };
   await click(button(host, "保存一起的人"));
   await settle();
-  expect(text(host)).toContain("日程已在别处更新，请重新选择一起的人后保存");
+  expect(errorToastText()).toContain(
+    "日程已在别处更新，请重新选择一起的人后保存",
+  );
   expect(
     host
       .querySelector('[role="checkbox"][aria-label="Ting"]')
@@ -441,13 +444,13 @@ test("全年读取失败提供重试，成功空名单才展示没有日程", as
   );
   await click(button(host, "全年"));
   await settle();
-  expect(text(host)).toContain("日程暂时无法读取，请重试");
+  expect(errorToastText()).toContain("日程暂时无法读取，请重试");
   expect(text(host)).not.toContain("没有日程");
   source.plannerAgenda = async () => ({ revision: "7", entries: [] });
   await click(button(host, "重试"));
   await settle();
   expect(text(host)).toContain("没有日程");
-  expect(text(host)).not.toContain("日程暂时无法读取");
+  expect(errorToastText()).not.toContain("日程暂时无法读取");
 });
 
 test("月历读取失败仍可选日期，重试后在右侧显示所选日期的记录", async () => {
@@ -465,7 +468,7 @@ test("月历读取失败仍可选日期，重试后在右侧显示所选日期�
   );
   await settle();
   await click(button(host, "2026年12月11日"));
-  expect(text(host)).toContain("日程暂时无法读取，请重试");
+  expect(errorToastText()).toContain("日程暂时无法读取，请重试");
   expect(text(host)).not.toContain("没有日程");
   source.plannerAgenda = async () => ({
     revision: "7",

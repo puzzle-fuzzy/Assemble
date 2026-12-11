@@ -193,16 +193,15 @@ describe("发送面板", () => {
     expect(source.calls).toEqual(["sendToDevice:device-2"]);
   });
 
-  test("没登录时请用户先去主窗口登录", async () => {
+  test("没登录时显示登录弹窗，不能进入发送界面", async () => {
     const source = new FakeBridge(snapshot());
     const view = await render(<SendPanel bridge={source} />);
     await settle();
-
-    expect(text(view.host)).toContain(
-      "请先在 Assemble 主窗口登录，再发送文件。",
-    );
-    await click(button(view.host, "打开 Assemble"));
-    expect(source.calls).toEqual(["openMain"]);
+    expect(text(document.body)).toContain("需要登录");
+    expect(view.host.querySelector('[data-slot="sidebar"]')).toBeNull();
+    await click(button(document.body, "使用浏览器登录"));
+    expect(source.calls).toEqual(["signIn"]);
+    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
   });
 
   test("没有挑文件时如实说，并能重新选择或关闭", async () => {

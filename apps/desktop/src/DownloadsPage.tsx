@@ -1,8 +1,6 @@
-import { Alert, AlertDescription } from "@assemble/ui/alert";
 import { Button } from "@assemble/ui/button";
 import {
   Card,
-  CardAction,
   CardContent,
   CardDescription,
   CardFooter,
@@ -30,10 +28,15 @@ import {
   Field,
   FieldError,
   FieldGroup,
+  FieldLegend,
+  FieldSet,
   FieldLabel as Label,
 } from "@assemble/ui/field";
 import { Input } from "@assemble/ui/input";
 import { Progress } from "@assemble/ui/progress";
+import { ErrorToast } from "@assemble/ui/sonner";
+import { ToggleGroup, ToggleGroupItem } from "@assemble/ui/toggle-group";
+import { HistoryIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { type Bridge, toBridgeError } from "@/lib/bridge";
 import {
@@ -45,91 +48,217 @@ import {
   type DownloadKind,
   type DownloadPreview,
   type DownloadsView,
+  type DownloadTask,
   downloadProgress,
 } from "@/lib/downloads";
+import { formatStoredDate } from "@/lib/i18n";
 import { formatSize } from "@/lib/transfer-text";
+
+function isActiveDownload(task: DownloadTask) {
+  return ["queued", "downloading", "receiving", "muxing", "verifying"].includes(
+    task.phase,
+  );
+}
+
+function isHistoricalDownload(task: DownloadTask) {
+  return ["completed", "cancelled", "failed", "interrupted"].includes(
+    task.phase,
+  );
+}
+
+function focusDownload(taskId: string) {
+  const row = document.getElementById(`network-download-${taskId}`);
+  row?.focus({ preventScroll: true });
+  row?.scrollIntoView?.({ block: "nearest" });
+  return Boolean(row);
+}
 
 export function DownloadsPage({
   source,
   view,
+  focusRequest,
 }: {
   source: Bridge;
   view: DownloadsView | undefined;
+  focusRequest?: { id: string | null; revision: number } | null;
 }) {
   useDownloadTranslation();
   const id = useId();
   const locked = useRef(false);
+  const mounted = useRef(true);
+  const preparingMagnet = useRef(false);
+  const returnToComposer = useRef(false);
+  const historyFocus = useRef<string | null>(null);
   const [kind, setKind] = useState<DownloadKind>("hls");
   const [url, setUrl] = useState("");
   const [page, setPage] = useState("");
   const [preview, setPreview] = useState<DownloadPreview | null>(null);
   const [fileIds, setFileIds] = useState<number[]>([]);
-  const composeRef = useRef(false);
   const [variant, setVariant] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
-  const [compose, setCompose] = useState(false);
-  const needsImportLink = error === "IMPORT_DOWNLOAD_LINK_NEEDED";
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const invalidUrl =
+    error === "IMPORT_DOWNLOAD_LINK_NEEDED" ||
+    error === "DOWNLOAD_INVALID_SOURCE";
+  const tasks = view?.tasks ?? [];
+  const activeTasks = tasks.filter((task) => !isHistoricalDownload(task));
+  const history = tasks.filter(isHistoricalDownload);
+  const focusedHistoryId = history.find(
+    (task) => `network-download-${task.id}` === focusRequest?.id,
+  )?.id;
+  const focusRevision = focusRequest?.revision;
+
   useEffect(() => {
-    if (compose && needsImportLink && !pending)
-      document.getElementById(`${id}-url`)?.focus();
-  }, [compose, id, needsImportLink, pending]);
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      if (preparingMagnet.current) {
+        // 退出页面后只释放准备中的解析，不停止已经提交的下载。
+        void source.downloadCancelPreparation().catch(() => undefined);
+      }
+    };
+  }, [source]);
+  useEffect(() => {
+    if (pending || (!invalidUrl && !returnToComposer.current)) return;
+    returnToComposer.current = false;
+    const input = document.getElementById(`${id}-url`);
+    if (!input?.closest("[hidden]")) input?.focus();
+  }, [id, invalidUrl, pending]);
+  useEffect(() => {
+    // 同一条失败通知再次打开时，也重新定位历史中的原任务。
+    void focusRevision;
+    if (!focusedHistoryId) return;
+    historyFocus.current = focusedHistoryId;
+    setHistoryOpen(true);
+    if (focusDownload(focusedHistoryId)) historyFocus.current = null;
+  }, [focusedHistoryId, focusRevision]);
+
   async function run(
     action: () => Promise<unknown>,
     invalidSourceError = "DOWNLOAD_INVALID_SOURCE",
+    report = setError,
   ) {
     if (locked.current) return;
     locked.current = true;
     setPending(true);
-    setError(null);
+    report(null);
     try {
       await action();
     } catch (cause) {
-      const code = toBridgeError(cause).code;
-      const message =
-        code === "DOWNLOAD_INVALID_SOURCE" ? invalidSourceError : code;
-      setError(message);
+      if (mounted.current) {
+        const code = toBridgeError(cause).code;
+        report(code === "DOWNLOAD_INVALID_SOURCE" ? invalidSourceError : code);
+      }
     } finally {
       locked.current = false;
-      setPending(false);
+      if (mounted.current) setPending(false);
     }
   }
+  const runAction = (action: () => Promise<unknown>) =>
+    run(action, "DOWNLOAD_INVALID_SOURCE", setActionError);
   function accept(value: DownloadPreview | null) {
-    if (value) {
-      if (!composeRef.current) return;
-      setPreview(value);
-      setFileIds(value.files?.map((f) => f.id) ?? []);
-      setVariant(value.variants[0]?.id ?? "");
-      setUrl("");
-      setPage("");
+    if (!value || !mounted.current) return;
+    setPreview(value);
+    setFileIds(value.files?.map((file) => file.id) ?? []);
+    setVariant(value.variants[0]?.id ?? "");
+    setUrl("");
+    setPage("");
+  }
+  async function prepare(action: () => Promise<DownloadPreview | null>) {
+    preparingMagnet.current = kind === "magnet";
+    try {
+      accept(await action());
+    } finally {
+      preparingMagnet.current = false;
     }
   }
+  const invalidInput =
+    error !== null &&
+    [
+      "DOWNLOAD_INVALID_SOURCE",
+      "IMPORT_DOWNLOAD_LINK_NEEDED",
+      "INVALID_INPUT",
+    ].includes(error);
+
   return (
-    <Dialog
-      open={compose}
-      onOpenChange={(open) => {
-        composeRef.current = open;
-        setCompose(open);
-        if (!open && pending && kind === "magnet") {
-          void source
-            .downloadCancelPreparation()
-            .catch((cause) => setError(toBridgeError(cause).code));
-        }
-      }}
-    >
-      <DialogContent
-        aria-describedby={undefined}
-        className="max-h-[85dvh] overflow-y-auto sm:max-w-xl"
-        onOpenAutoFocus={(event) => {
-          event.preventDefault();
-          document.getElementById(`${id}-url`)?.focus();
-        }}
-      >
-        <DialogHeader>
-          <DialogTitle>{t("new")}</DialogTitle>
-        </DialogHeader>
+    <div className="flex min-w-0 flex-col gap-6">
+      <ErrorToast message={actionError ? downloadError(actionError) : null} />
+      <ErrorToast
+        message={error && !invalidInput ? downloadError(error) : null}
+      />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="min-w-0 break-words text-sm text-muted-foreground">
+          {t("folder", { name: view?.folderName || t("defaultFolder") })}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={pending}
+            onClick={() => void runAction(() => source.downloadChooseFolder())}
+          >
+            {t("chooseFolder")}
+          </Button>
+          <Dialog
+            open={historyOpen}
+            onOpenChange={(open) => {
+              setHistoryOpen(open);
+              setActionError(null);
+            }}
+          >
+            <DialogTrigger asChild>
+              <Button type="button" variant="outline">
+                <HistoryIcon data-icon="inline-start" aria-hidden="true" />
+                {t("history")}
+              </Button>
+            </DialogTrigger>
+            <DialogContent
+              aria-describedby={undefined}
+              className="flex max-h-[85dvh] flex-col sm:max-w-2xl motion-reduce:transition-none motion-reduce:data-open:animate-none motion-reduce:data-closed:animate-none"
+              onOpenAutoFocus={(event) => {
+                if (
+                  historyFocus.current &&
+                  focusDownload(historyFocus.current)
+                ) {
+                  historyFocus.current = null;
+                  event.preventDefault();
+                }
+              }}
+            >
+              <DialogHeader>
+                <DialogTitle>{t("history")}</DialogTitle>
+              </DialogHeader>
+              <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain">
+                {history.length ? (
+                  <DownloadTaskList
+                    tasks={history}
+                    source={source}
+                    pending={pending}
+                    onAction={runAction}
+                    onReactivate={() => setHistoryOpen(false)}
+                    showDate
+                  />
+                ) : (
+                  <Empty className="py-12">
+                    <EmptyHeader>
+                      <EmptyTitle>{t("historyEmpty")}</EmptyTitle>
+                    </EmptyHeader>
+                  </Empty>
+                )}
+              </div>
+            </DialogContent>
+          </Dialog>
+        </div>
+      </div>
+      <div className="flex w-full max-w-3xl min-w-0 flex-col gap-4">
+        {!view?.toolsAvailable && kind !== "magnet" ? (
+          <p className="text-sm text-muted-foreground">{t("toolsMissing")}</p>
+        ) : null}
         <form
-          className="flex flex-col gap-3"
+          aria-label={t("new")}
+          className="flex flex-col gap-4"
           onSubmit={(event) => {
             event.preventDefault();
             void run(async () => {
@@ -137,8 +266,8 @@ export function DownloadsPage({
                 setError("DOWNLOAD_INVALID_SOURCE");
                 return;
               }
-              accept(
-                await source.downloadPrepare({
+              await prepare(() =>
+                source.downloadPrepare({
                   kind,
                   url,
                   pageUrl: kind === "hls" ? page || null : null,
@@ -148,29 +277,36 @@ export function DownloadsPage({
           }}
         >
           <FieldGroup>
-            <Field>
-              <Label htmlFor={`${id}-kind`}>{t("source")}</Label>
-              <Select
+            <FieldSet>
+              <FieldLegend variant="label">{t("source")}</FieldLegend>
+              <ToggleGroup
+                type="single"
+                variant="segmented"
+                spacing={1}
+                className="w-full max-w-lg"
                 value={kind}
                 disabled={pending}
+                aria-label={t("source")}
                 onValueChange={(value) => {
+                  if (!value) return;
                   setKind(value as DownloadKind);
                   setPreview(null);
                   setError(null);
                 }}
               >
-                <SelectTrigger id={`${id}-kind`} className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent position="popper">
-                  <SelectGroup>
-                    <SelectItem value="hls">{t("hls")}</SelectItem>
-                    <SelectItem value="douyin">{t("douyin")}</SelectItem>
-                    <SelectItem value="magnet">{t("magnet")}</SelectItem>
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-            </Field>
+                {(["hls", "douyin", "bilibili", "magnet"] as const).map(
+                  (value) => (
+                    <ToggleGroupItem
+                      key={value}
+                      className="min-w-0 flex-1"
+                      value={value}
+                    >
+                      {t(value)}
+                    </ToggleGroupItem>
+                  ),
+                )}
+              </ToggleGroup>
+            </FieldSet>
             <Field>
               <Label htmlFor={`${id}-url`}>
                 {t(
@@ -178,19 +314,23 @@ export function DownloadsPage({
                     ? "hlsAddress"
                     : kind === "magnet"
                       ? "magnetAddress"
-                      : "address",
+                      : kind === "bilibili"
+                        ? "bilibiliAddress"
+                        : "address",
                 )}
               </Label>
               <Input
                 id={`${id}-url`}
+                name="url"
+                autoCapitalize="none"
                 value={url}
                 onChange={(e) => {
                   setUrl(e.target.value);
                   setPreview(null);
                   setError(null);
                 }}
-                aria-invalid={needsImportLink}
-                aria-describedby={needsImportLink ? `${id}-error` : undefined}
+                aria-invalid={invalidUrl}
+                aria-describedby={invalidUrl ? `${id}-error` : undefined}
                 disabled={pending}
                 autoComplete="off"
                 spellCheck={false}
@@ -202,6 +342,8 @@ export function DownloadsPage({
                 <Label htmlFor={`${id}-page`}>{t("page")}</Label>
                 <Input
                   id={`${id}-page`}
+                  name="pageUrl"
+                  autoCapitalize="none"
                   value={page}
                   onChange={(e) => {
                     setPage(e.target.value);
@@ -216,14 +358,16 @@ export function DownloadsPage({
               </Field>
             ) : null}
             {kind === "magnet" ? (
-              <div className="space-y-2">
-                <p className="text-sm text-muted-foreground">
-                  {t("magnetHint")}
-                </p>
-              </div>
+              <p className="max-w-prose text-sm text-muted-foreground">
+                {t("magnetHint")}
+              </p>
             ) : null}
             <div className="flex flex-wrap gap-2">
-              <Button type="submit" disabled={pending}>
+              <Button
+                type="submit"
+                variant={preview ? "outline" : "default"}
+                disabled={pending}
+              >
                 {t(pending ? "parsing" : "parse")}
               </Button>
               {pending && kind === "magnet" ? (
@@ -263,7 +407,7 @@ export function DownloadsPage({
             </div>
           </FieldGroup>
         </form>
-        {error ? (
+        {invalidInput && error ? (
           <FieldError id={`${id}-error`}>{downloadError(error)}</FieldError>
         ) : null}
         {preview ? (
@@ -277,7 +421,7 @@ export function DownloadsPage({
             </CardHeader>
             <CardContent>
               {preview.kind === "magnet" ? (
-                <div className="space-y-3">
+                <div className="flex flex-col gap-3">
                   <p className="text-sm">
                     {t("selectedFiles", {
                       count: fileIds.length,
@@ -311,7 +455,7 @@ export function DownloadsPage({
                     </Button>
                   </div>
                   <ul
-                    className="max-h-64 space-y-2 overflow-auto"
+                    className="flex max-h-64 flex-col gap-2 overflow-auto"
                     aria-label={t("files")}
                   >
                     {(preview.files ?? []).map((file) => (
@@ -374,6 +518,7 @@ export function DownloadsPage({
             </CardContent>
             <CardFooter>
               <Button
+                type="button"
                 disabled={
                   pending ||
                   (preview.kind === "magnet"
@@ -387,9 +532,10 @@ export function DownloadsPage({
                       variant,
                       preview.kind === "magnet" ? fileIds : [],
                     );
-                    setPreview(null);
-                    composeRef.current = false;
-                    setCompose(false);
+                    if (mounted.current) {
+                      setPreview(null);
+                      returnToComposer.current = true;
+                    }
                   })
                 }
               >
@@ -398,205 +544,194 @@ export function DownloadsPage({
             </CardFooter>
           </Card>
         ) : null}
-      </DialogContent>
-      <Card>
-        <CardHeader className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <CardTitle>{t("queue")}</CardTitle>
-            <p className="mt-1 break-words text-sm text-muted-foreground">
-              {t("folder", { name: view?.folderName || "网络下载" })}
+      </div>
+      {activeTasks.length ? (
+        <section
+          aria-labelledby={`${id}-active-title`}
+          className="flex w-full max-w-3xl min-w-0 flex-col gap-4 border-t pt-6"
+        >
+          <h2 id={`${id}-active-title`} className="text-base font-medium">
+            {t("activeDownloads")}
+          </h2>
+          <DownloadTaskList
+            tasks={activeTasks}
+            source={source}
+            pending={pending}
+            onAction={runAction}
+          />
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
+function DownloadTaskList({
+  tasks,
+  source,
+  pending,
+  onAction,
+  onReactivate,
+  showDate = false,
+}: {
+  tasks: DownloadTask[];
+  source: Bridge;
+  pending: boolean;
+  onAction: (action: () => Promise<unknown>) => Promise<void>;
+  onReactivate?: () => void;
+  showDate?: boolean;
+}) {
+  return (
+    <ul className="divide-y">
+      {tasks.map((task) => {
+        const active = isActiveDownload(task);
+        const progress = downloadProgress(task);
+        return (
+          <li
+            key={task.id}
+            id={`network-download-${task.id}`}
+            tabIndex={-1}
+            className="flex flex-col gap-2 py-4 first:pt-0 last:pb-0"
+          >
+            <p className="break-words text-sm font-medium">
+              {task.fileName ?? task.title}
             </p>
-          </div>
-          <CardAction className="ms-auto flex min-w-0 flex-wrap gap-2">
-            <DialogTrigger asChild>
-              <Button type="button" variant="outline" size="default">
-                {t("new")}
-              </Button>
-            </DialogTrigger>
-            <Button
-              type="button"
-              variant="outline"
-              size="default"
-              disabled={pending}
-              onClick={() => void run(() => source.downloadChooseFolder())}
-            >
-              {t("chooseFolder")}
-            </Button>
-          </CardAction>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {!view?.toolsAvailable ? (
-            <p className="text-sm text-muted-foreground">{t("toolsMissing")}</p>
-          ) : null}
-          {error && !compose ? (
-            <Alert variant="destructive">
-              <AlertDescription>{downloadError(error)}</AlertDescription>
-            </Alert>
-          ) : null}
-          {!view?.tasks.length ? (
-            <Empty className="py-8">
-              <EmptyHeader>
-                <EmptyTitle>{t("empty")}</EmptyTitle>
-              </EmptyHeader>
-            </Empty>
-          ) : (
-            <ul className="divide-y">
-              {view.tasks.map((task) => {
-                const active = [
-                  "queued",
-                  "downloading",
-                  "receiving",
-                  "muxing",
-                  "verifying",
-                ].includes(task.phase);
-                const progress = downloadProgress(task);
-                return (
-                  <li
-                    key={task.id}
-                    id={`network-download-${task.id}`}
-                    tabIndex={-1}
-                    className="flex flex-col gap-2 py-4 first:pt-0 last:pb-0"
+            {task.phase !== "completed" ? (
+              <p
+                className="text-xs text-muted-foreground"
+                role={active ? undefined : "status"}
+              >
+                {t(task.phase)}
+              </p>
+            ) : null}
+            {active || task.phase === "paused" ? (
+              <Progress
+                value={progress}
+                aria-label={`${task.title} · ${t(task.phase)}`}
+              />
+            ) : null}
+            <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+              {task.kind === "magnet" ? <span>{t("hostedMagnet")}</span> : null}
+              {task.initiatedBy === "assistant" ? (
+                <span>{t("initiatedByAssistant")}</span>
+              ) : null}
+              {showDate && Number.isFinite(Date.parse(task.createdAt)) ? (
+                <time dateTime={task.createdAt}>
+                  {formatStoredDate(task.createdAt)}
+                </time>
+              ) : null}
+              <span>
+                {formatSize(task.receivedBytes)}
+                {task.kind === "magnet" && task.totalBytes !== null
+                  ? ` / ${formatSize(task.totalBytes)}`
+                  : ""}
+              </span>
+              {active && task.totalSegments !== null ? (
+                <span>
+                  {t("parts", {
+                    done: task.completedSegments,
+                    total: task.totalSegments,
+                  })}
+                </span>
+              ) : null}
+              {active && task.bytesPerSecond > 0 ? (
+                <span>
+                  {t("speed", {
+                    size: formatSize(task.bytesPerSecond),
+                  })}
+                </span>
+              ) : null}
+            </div>
+            {task.errorCode ? (
+              <p className="text-sm text-destructive">
+                {downloadError(task.errorCode)}
+              </p>
+            ) : null}
+            <div className="flex flex-wrap gap-2">
+              {active && task.kind === "magnet" ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={pending}
+                  onClick={() =>
+                    void onAction(() => source.downloadPause(task.id))
+                  }
+                >
+                  {t("pause")}
+                </Button>
+              ) : null}
+              {task.kind === "magnet" && task.phase === "paused" ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={pending}
+                  onClick={() =>
+                    void onAction(() => source.downloadResume(task.id))
+                  }
+                >
+                  {t("resume")}
+                </Button>
+              ) : null}
+              {active ||
+              (task.kind === "magnet" &&
+                ["paused", "failed", "interrupted"].includes(task.phase)) ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="default"
+                  disabled={pending}
+                  onClick={() =>
+                    void onAction(() => source.downloadCancel(task.id))
+                  }
+                >
+                  {t("cancel")}
+                </Button>
+              ) : null}
+              {task.retryable ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="default"
+                  disabled={pending}
+                  onClick={() =>
+                    void onAction(async () => {
+                      await source.downloadRetry(task.id);
+                      onReactivate?.();
+                    })
+                  }
+                >
+                  {t("retry")}
+                </Button>
+              ) : null}
+              {task.phase === "completed" ? (
+                <>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="default"
+                    disabled={pending}
+                    onClick={() =>
+                      void onAction(() => source.downloadOpen(task.id))
+                    }
                   >
-                    <p className="break-words text-sm font-medium">
-                      {task.fileName ?? task.title}
-                    </p>
-                    {task.phase !== "completed" ? (
-                      <p
-                        className="text-xs text-muted-foreground"
-                        role={active ? undefined : "status"}
-                      >
-                        {t(task.phase)}
-                      </p>
-                    ) : null}
-                    {active || task.phase === "paused" ? (
-                      <Progress
-                        value={progress}
-                        aria-label={`${task.title} · ${t(task.phase)}`}
-                      />
-                    ) : null}
-                    <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
-                      {task.kind === "magnet" ? (
-                        <span>{t("hostedMagnet")}</span>
-                      ) : null}
-                      {task.initiatedBy === "assistant" ? (
-                        <span>{t("initiatedByAssistant")}</span>
-                      ) : null}
-                      <span>
-                        {formatSize(task.receivedBytes)}
-                        {task.kind === "magnet" && task.totalBytes !== null
-                          ? ` / ${formatSize(task.totalBytes)}`
-                          : ""}
-                      </span>
-                      {active && task.totalSegments !== null ? (
-                        <span>
-                          {t("parts", {
-                            done: task.completedSegments,
-                            total: task.totalSegments,
-                          })}
-                        </span>
-                      ) : null}
-                      {active && task.bytesPerSecond > 0 ? (
-                        <span>
-                          {t("speed", {
-                            size: formatSize(task.bytesPerSecond),
-                          })}
-                        </span>
-                      ) : null}
-                    </div>
-                    {task.errorCode ? (
-                      <p className="text-sm text-destructive">
-                        {downloadError(task.errorCode)}
-                      </p>
-                    ) : null}
-                    <div className="flex flex-wrap gap-2">
-                      {active && task.kind === "magnet" ? (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          disabled={pending}
-                          onClick={() =>
-                            void run(() => source.downloadPause(task.id))
-                          }
-                        >
-                          {t("pause")}
-                        </Button>
-                      ) : null}
-                      {task.kind === "magnet" && task.phase === "paused" ? (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          disabled={pending}
-                          onClick={() =>
-                            void run(() => source.downloadResume(task.id))
-                          }
-                        >
-                          {t("resume")}
-                        </Button>
-                      ) : null}
-                      {active ||
-                      (task.kind === "magnet" &&
-                        ["paused", "failed", "interrupted"].includes(
-                          task.phase,
-                        )) ? (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="default"
-                          disabled={pending}
-                          onClick={() =>
-                            void run(() => source.downloadCancel(task.id))
-                          }
-                        >
-                          {t("cancel")}
-                        </Button>
-                      ) : null}
-                      {task.retryable ? (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="default"
-                          disabled={pending}
-                          onClick={() =>
-                            void run(() => source.downloadRetry(task.id))
-                          }
-                        >
-                          {t("retry")}
-                        </Button>
-                      ) : null}
-                      {task.phase === "completed" ? (
-                        <>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="default"
-                            disabled={pending}
-                            onClick={() =>
-                              void run(() => source.downloadOpen(task.id))
-                            }
-                          >
-                            {t(task.kind === "magnet" ? "openFolder" : "open")}
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="default"
-                            disabled={pending}
-                            onClick={() =>
-                              void run(() => source.downloadReveal(task.id))
-                            }
-                          >
-                            {t("reveal")}
-                          </Button>
-                        </>
-                      ) : null}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
-    </Dialog>
+                    {t(task.kind === "magnet" ? "openFolder" : "open")}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="default"
+                    disabled={pending}
+                    onClick={() =>
+                      void onAction(() => source.downloadReveal(task.id))
+                    }
+                  >
+                    {t("reveal")}
+                  </Button>
+                </>
+              ) : null}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

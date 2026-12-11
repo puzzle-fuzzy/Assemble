@@ -2,7 +2,14 @@ import { afterEach, expect, mock, test } from "bun:test";
 import { setLanguage } from "@assemble/display";
 import { act } from "react";
 import { AdminSystemNotifications } from "./components/system-notifications";
-import { button, cleanup, click, render, settle } from "./test-support/dom";
+import {
+  button,
+  cleanup,
+  click,
+  errorToastText,
+  render,
+  settle,
+} from "./test-support/dom";
 
 const originalFetch = globalThis.fetch;
 afterEach(async () => {
@@ -86,8 +93,8 @@ test("管理端通过同源具名接口读写通知，只在服务确认后改�
     "刷新",
   );
   await click(button(document.body, "标为已读"));
-  expect(document.body.textContent).toContain("已读状态未能保存");
-  expect(document.body.textContent).not.toContain("private Rust message");
+  expect(errorToastText()).toContain("已读状态未能保存");
+  expect(errorToastText()).not.toContain("private Rust message");
   expect(calls.at(-1)?.init?.headers).toEqual({
     Accept: "application/json",
     "X-CSRF-Token": "synthetic-csrf",
@@ -99,7 +106,7 @@ test("管理端通过同源具名接口读写通知，只在服务确认后改�
   });
   fail = false;
   await click(button(document.body, "标为已读"));
-  expect(document.body.textContent).not.toContain("已读状态未能保存");
+  expect(errorToastText()).not.toContain("已读状态未能保存");
   await click(button(document.body, "查看存储"));
   expect(onStorage).toHaveBeenCalledTimes(1);
   await settle();

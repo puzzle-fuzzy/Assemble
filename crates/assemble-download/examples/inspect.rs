@@ -18,6 +18,8 @@ async fn main() {
     .expect("local history");
     let kind = if value.contains("douyin.com") {
         DownloadKind::Douyin
+    } else if value.contains("bilibili.com") || value.contains("b23.tv") {
+        DownloadKind::Bilibili
     } else {
         DownloadKind::Hls
     };

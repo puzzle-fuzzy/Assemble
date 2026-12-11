@@ -1,7 +1,6 @@
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@assemble/ui/dialog";
@@ -73,6 +72,7 @@ export function PlannerScheduleDetail({
     >
       <DialogContent
         className="max-h-[85vh] overflow-y-auto sm:max-w-xl"
+        aria-describedby={undefined}
         data-schedule-detail={scheduleId}
       >
         <DialogHeader>
@@ -80,13 +80,10 @@ export function PlannerScheduleDetail({
             <PlannerPeople contacts={people} />
             <span>{item?.title ?? uiText("plannerScheduleDetail")}</span>
           </DialogTitle>
-          <DialogDescription>
-            {uiText("plannerScheduleDetail")}
-          </DialogDescription>
         </DialogHeader>
         {failed ? (
-          <div role="alert" className="flex flex-col gap-2">
-            <p>{uiText("plannerLoadFailed")}</p>
+          <div className="flex flex-col gap-2">
+            <ErrorToast message={uiText("plannerLoadFailed")} />
             <Button
               variant="outline"
               onClick={() => setAttempt((value) => value + 1)}
@@ -161,3 +158,5 @@ export function PlannerScheduleDetail({
     </Dialog>
   );
 }
+
+import { ErrorToast } from "@assemble/ui/sonner";

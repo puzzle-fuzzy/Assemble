@@ -1,11 +1,6 @@
 import { Alert, AlertDescription } from "@assemble/ui/alert";
 import { Button } from "@assemble/ui/button";
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
-} from "@assemble/ui/empty";
+import { Empty, EmptyHeader, EmptyTitle } from "@assemble/ui/empty";
 import {
   Field,
   FieldDescription,
@@ -21,7 +16,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@assemble/ui/select";
-import { ToggleGroup, ToggleGroupItem } from "@assemble/ui/toggle-group";
+import { ErrorToast } from "@assemble/ui/sonner";
 import {
   Circle,
   ClipboardCopy,
@@ -221,16 +216,11 @@ export function RemotePage({
   );
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      {feedback ? (
-        <Alert
-          variant={feedback.failed ? "destructive" : "default"}
-          role={feedback.failed ? "alert" : "status"}
-        >
+      <ErrorToast message={feedback?.failed ? feedback.message : null} />
+      {feedback && !feedback.failed ? (
+        <Alert role="status">
           <AlertDescription>{feedback.message}</AlertDescription>
         </Alert>
-      ) : null}
-      {peers.length ? (
-        <p className="text-sm text-muted-foreground">{t("intro")}</p>
       ) : null}
       {peers.length ? (
         <ul className="divide-y rounded-lg border">
@@ -263,7 +253,6 @@ export function RemotePage({
         <Empty>
           <EmptyHeader>
             <EmptyTitle>{t("empty")}</EmptyTitle>
-            <EmptyDescription>{t("intro")}</EmptyDescription>
           </EmptyHeader>
         </Empty>
       )}
@@ -578,7 +567,7 @@ function RemoteController({
             () => void poll(),
             [100, 250][readFailures++] ?? 250,
           );
-        } else finish(remoteText("failed"));
+        } else finish(remoteError(error));
       }
     }
     void poll();
@@ -748,10 +737,7 @@ function RemoteController({
             </SelectContent>
           </Select>
         ) : null}
-        <ToggleGroup
-          type="single"
-          variant="outline"
-          size="sm"
+        <Select
           value={quality}
           onValueChange={(value) => {
             if (!value) return;
@@ -760,18 +746,23 @@ function RemoteController({
             queue.push({ type: "quality", quality: value as RemoteQuality });
           }}
           disabled={!active || clipboardBusy || qualityPending !== null}
-          aria-label={t("quality.label")}
         >
-          {(["auto", "smooth", "balanced", "sharp"] as const).map((value) => (
-            <ToggleGroupItem key={value} value={value}>
-              {t(`quality.${value}`)}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
-        <ToggleGroup
-          type="single"
-          variant="outline"
-          size="sm"
+          <SelectTrigger size="sm" aria-label={t("quality.label")}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectGroup>
+              {(["auto", "smooth", "balanced", "sharp"] as const).map(
+                (value) => (
+                  <SelectItem key={value} value={value}>
+                    {t(`quality.${value}`)}
+                  </SelectItem>
+                ),
+              )}
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+        <Select
           value={scaling}
           onValueChange={(value) => {
             if (!value) return;
@@ -779,11 +770,17 @@ function RemoteController({
             setScaling(value as "fit" | "actual");
             if (value === "fit") setBrowsing(false);
           }}
-          aria-label={t("scaling.label")}
         >
-          <ToggleGroupItem value="fit">{t("scaling.fit")}</ToggleGroupItem>
-          <ToggleGroupItem value="actual">1:1</ToggleGroupItem>
-        </ToggleGroup>
+          <SelectTrigger size="sm" aria-label={t("scaling.label")}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectGroup>
+              <SelectItem value="fit">{t("scaling.fit")}</SelectItem>
+              <SelectItem value="actual">1:1</SelectItem>
+            </SelectGroup>
+          </SelectContent>
+        </Select>
         {scaling === "actual" ? (
           <Button
             size="sm"

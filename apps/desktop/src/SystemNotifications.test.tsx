@@ -5,7 +5,13 @@ import { act } from "react";
 import { App } from "./App";
 import { BridgeError } from "./lib/bridge";
 import { DesktopSystemNotifications } from "./SystemNotifications";
-import { cleanup, click, render, settle } from "./test-support/dom";
+import {
+  cleanup,
+  click,
+  errorToastText,
+  render,
+  settle,
+} from "./test-support/dom";
 import { FakeBridge, snapshot, transfer } from "./test-support/fakes";
 
 afterEach(async () => {
@@ -30,13 +36,13 @@ test("本机通知同步失败会自动重试，恢复时保持弹窗打开且�
   await settle();
   await click(button("通知"));
   const dialog = document.querySelector('[role="dialog"]');
-  expect(dialog?.textContent).toContain("正在自动重试");
+  expect(errorToastText()).toContain("正在自动重试");
   source.failWith = null;
   await act(async () => window.dispatchEvent(new Event("focus")));
   await settle();
   expect(document.querySelector('[role="dialog"]')).toBe(dialog);
   expect(dialog?.textContent).toContain("暂无系统通知");
-  expect(dialog?.textContent).not.toContain("正在自动重试");
+  expect(errorToastText()).not.toContain("正在自动重试");
   expect(dialog?.textContent).not.toContain("刷新");
   expect(
     source.calls.filter((call) => call === "systemNotificationsRefresh"),

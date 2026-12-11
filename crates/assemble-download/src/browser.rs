@@ -952,13 +952,16 @@ mod tests {
             title: Some("原文".into()),
             body: format!(" \t<em>原文</em>\r\n{} ", "选".repeat(95_000)),
         };
-        let response = client.post(&url).json(&input).send().await.unwrap();
+        // 权限拒绝不读取正文；Windows 可能中止仍在发送大正文的连接。
+        // 用小请求核验拒绝状态，长文本仍由下面已授权的真实写入覆盖。
+        let denied = serde_json::json!({ "requestId": "denied", "body": "原文" });
+        let response = client.post(&url).json(&denied).send().await.unwrap();
         assert_eq!(response.status(), StatusCode::FORBIDDEN);
         let response = client
             .post(&url)
             .bearer_auth(&endpoint.token.0)
             .header("origin", "https://example.test")
-            .json(&input)
+            .json(&denied)
             .send()
             .await
             .unwrap();

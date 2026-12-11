@@ -1,7 +1,8 @@
-//! 远程编排：本机批准才创建工作线程，断线、退出或取消都显式释放输入。
+//! 远程编排：人工批准或已记住的设备身份匹配后才创建工作线程，断线显式释放输入。
 use crate::{commands::CommandError, state::AppState};
 use assemble_client::{Client, RequestOptions};
 use assemble_protocol::remote::{RemotePhase, RemoteSession, RemoteView};
+use assemble_store::remote::{PeerStatus, RemoteIdentity};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
@@ -16,6 +17,9 @@ struct Worker {
 pub struct Runtime {
     worker: Mutex<Option<Worker>>,
     transition: tokio::sync::Mutex<()>,
+    identity: Mutex<Option<(String, RemoteIdentity)>>,
+    verified: Mutex<Option<(String, PeerStatus)>>,
+    auto_attempt: Mutex<Option<String>>,
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     playback: Mutex<Option<(String, assemble_remote::native::Playback)>>,
 }
@@ -29,6 +33,8 @@ impl Runtime {
         {
             w.cancel.cancel();
         }
+        *self.identity.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        *self.verified.lock().unwrap_or_else(PoisonError::into_inner) = None;
     }
     pub async fn stop(&self, id: Option<&str>) {
         // 先取消，再等前一次批准/收尾；新会话不能抢在旧会话松键之前开始。
@@ -56,6 +62,14 @@ impl Runtime {
         if let Some(worker) = worker {
             worker.cancel.cancel();
             let _ = worker.task.await;
+        }
+        if id.is_none() {
+            *self.identity.lock().unwrap_or_else(PoisonError::into_inner) = None;
+            *self.verified.lock().unwrap_or_else(PoisonError::into_inner) = None;
+            *self
+                .auto_attempt
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = None;
         }
         #[cfg(any(target_os = "windows", target_os = "macos"))]
         {
@@ -98,10 +112,159 @@ pub fn options(cancel: &CancellationToken) -> RequestOptions<'_> {
     }
 }
 
+fn with_identity<R: tauri::Runtime, T>(
+    state: &AppState<R>,
+    action: impl FnOnce(&RemoteIdentity) -> Result<T, CommandError>,
+) -> Result<T, CommandError> {
+    let own = state
+        .device_id()
+        .ok_or_else(|| CommandError::local("UNAUTHORIZED", "a device session is required"))?;
+    let mut slot = state
+        .remote_runtime
+        .identity
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    if slot.as_ref().is_none_or(|(device, _)| *device != own) {
+        let store = state.secret_store().ok_or_else(|| {
+            CommandError::local(
+                "CREDENTIAL_STORE_UNAVAILABLE",
+                "remote identity storage unavailable",
+            )
+        })?;
+        let identity =
+            RemoteIdentity::load_or_create(store, state.client.origin().as_str(), &own, || {
+                assemble_remote::crypto::generate_identity()
+                    .map_err(|_| assemble_store::secret::SecretError::Rejected)
+            })
+            .map_err(|_| {
+                CommandError::local(
+                    "CREDENTIAL_STORE_UNAVAILABLE",
+                    "remote identity could not be loaded",
+                )
+            })?;
+        *slot = Some((own, identity));
+    }
+    let (_, identity) = slot.as_ref().ok_or_else(|| {
+        CommandError::local(
+            "CREDENTIAL_STORE_UNAVAILABLE",
+            "remote identity unavailable",
+        )
+    })?;
+    state.client.set_remote_identity(identity.private_key());
+    action(identity)
+}
+
+pub fn prepare_identity<R: tauri::Runtime>(state: &AppState<R>) -> Result<(), CommandError> {
+    with_identity(state, |_| Ok(()))
+}
+
+/// 先检查旧身份，再把首次人工批准后的身份钉住；不把新指纹默认为可信。
+pub fn verify_controller_peer<R: tauri::Runtime>(
+    state: &AppState<R>,
+    session: &RemoteSession,
+) -> Result<(), CommandError> {
+    let Some(peer) = state.client.remote_peer_identity(&session.id) else {
+        return Ok(());
+    };
+    let mut verified = state
+        .remote_runtime
+        .verified
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    with_identity(state, |identity| {
+        let status =
+            if let Some((_, status)) = verified.as_ref().filter(|(id, _)| *id == session.id) {
+                *status
+            } else {
+                identity.status(&session.host_id, peer).map_err(|_| {
+                    CommandError::local(
+                        "CREDENTIAL_STORE_UNAVAILABLE",
+                        "remote approval could not be read",
+                    )
+                })?
+            };
+        if status == PeerStatus::Changed {
+            return Err(CommandError::local(
+                "REMOTE_IDENTITY_CHANGED",
+                "remote device identity changed",
+            ));
+        }
+        if session.phase == RemotePhase::Active && status == PeerStatus::Unknown {
+            identity.pin(&session.host_id, peer).map_err(|_| {
+                CommandError::local(
+                    "CREDENTIAL_STORE_UNAVAILABLE",
+                    "remote identity could not be saved",
+                )
+            })?;
+        }
+        *verified = Some((
+            session.id.clone(),
+            if session.phase == RemotePhase::Active {
+                PeerStatus::Pinned
+            } else {
+                status
+            },
+        ));
+        Ok(())
+    })
+}
+
+fn approved<R: tauri::Runtime>(state: &AppState<R>, session: &RemoteSession) -> bool {
+    if state.device_id().as_deref() != Some(&session.host_id) {
+        return false;
+    }
+    let Some(peer) = state.client.remote_peer_identity(&session.id) else {
+        return false;
+    };
+    with_identity(state, |identity| {
+        identity
+            .status(&session.controller_id, peer)
+            .map(|status| status == PeerStatus::Approved)
+            .map_err(|_| {
+                CommandError::local(
+                    "CREDENTIAL_STORE_UNAVAILABLE",
+                    "remote approval could not be read",
+                )
+            })
+    })
+    .unwrap_or(false)
+}
+
+fn remember_host_peer<R: tauri::Runtime>(
+    state: &AppState<R>,
+    session: &RemoteSession,
+) -> Result<(), CommandError> {
+    with_identity(state, |identity| {
+        if identity.device_id() != session.host_id {
+            return Err(CommandError::local("CANCELLED", "account session changed"));
+        }
+        let peer = state
+            .client
+            .remote_peer_identity(&session.id)
+            .ok_or_else(|| {
+                CommandError::local("REMOTE_SECURITY_PENDING", "remote handshake incomplete")
+            })?;
+        identity.approve(&session.controller_id, peer).map_err(|_| {
+            CommandError::local(
+                "CREDENTIAL_STORE_UNAVAILABLE",
+                "remote approval could not be saved",
+            )
+        })
+    })
+}
+
 pub async fn approve(app: &AppHandle, id: String) -> Result<RemoteSession, CommandError> {
+    approve_session(app, id, true).await
+}
+
+async fn approve_session(
+    app: &AppHandle,
+    id: String,
+    remember: bool,
+) -> Result<RemoteSession, CommandError> {
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
-        let _ = (app, id);
+        let _ = (app, id, remember);
         Err(CommandError::local(
             "REMOTE_UNSUPPORTED",
             "remote hosting requires Windows or macOS",
@@ -110,6 +273,7 @@ pub async fn approve(app: &AppHandle, id: String) -> Result<RemoteSession, Comma
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     {
         let state = app.state::<AppState>();
+        prepare_identity(&state)?;
         let _transition = state.remote_runtime.transition.lock().await;
         let cancel = state.session_cancel().child_token();
         let sessions = state
@@ -126,6 +290,17 @@ pub async fn approve(app: &AppHandle, id: String) -> Result<RemoteSession, Comma
             return Err(CommandError::local(
                 "REMOTE_ENDED",
                 "no pending local request",
+            ));
+        }
+        if !remember
+            && !sessions
+                .sessions
+                .iter()
+                .any(|session| session.id == id && approved(&state, session))
+        {
+            return Err(CommandError::local(
+                "REMOTE_IDENTITY_CHANGED",
+                "saved approval does not match remote identity",
             ));
         }
         let (ready, answer) = tokio::sync::oneshot::channel();
@@ -146,7 +321,7 @@ pub async fn approve(app: &AppHandle, id: String) -> Result<RemoteSession, Comma
             let stop = cancel.clone();
             let worker_app = app.clone();
             let task = tokio::spawn(async move {
-                host_worker(worker_app, client, worker_id, stop, ready).await;
+                host_worker(worker_app, client, worker_id, stop, ready, remember).await;
             });
             *slot = Some(Worker { id, cancel, task });
         }
@@ -162,6 +337,7 @@ async fn host_worker(
     id: String,
     cancel: CancellationToken,
     ready: tokio::sync::oneshot::Sender<Result<RemoteSession, CommandError>>,
+    remember: bool,
 ) {
     use assemble_client::remote_host::HostError;
     use assemble_remote::worker::{HostWorker, WorkerError};
@@ -181,7 +357,7 @@ async fn host_worker(
                 return;
             }
         };
-    // 原生线程准备好以后仍需明确批准，网络驱动首先确认 active 才提交采集任务。
+    // 人工批准或已保存的身份匹配后才到达这里；active 之前不提交采集任务。
     let session = match client.remote_accept(&id, &options(&cancel)).await {
         Ok(session) => session,
         Err(error) => {
@@ -192,6 +368,21 @@ async fn host_worker(
             return;
         }
     };
+    if remember {
+        let saved = if cancel.is_cancelled() {
+            Err(CommandError::local("CANCELLED", "account session changed"))
+        } else {
+            remember_host_peer(&app.state::<AppState>(), &session)
+        };
+        if let Err(error) = saved {
+            let _ = worker.shutdown().await;
+            let _ = client
+                .remote_end(&id, &options(&CancellationToken::new()))
+                .await;
+            let _ = ready.send(Err(error));
+            return;
+        }
+    }
     if ready.send(Ok(session)).is_err() {
         cancel.cancel();
     }
@@ -216,7 +407,7 @@ pub fn start(app: &AppHandle) {
         loop {
             let cancel = state.session_cancel();
             let own = state.device_id();
-            if own.is_some() {
+            if own.is_some() && prepare_identity(&state).is_ok() {
                 if let Ok(mut view) = state.client.remote_sessions(&options(&cancel)).await
                     && !cancel.is_cancelled()
                     && state.device_id() == own
@@ -225,11 +416,32 @@ pub fn start(app: &AppHandle) {
                         if session.host_id == own.as_deref().unwrap_or_default()
                             && session.phase == RemotePhase::Pending
                         {
-                            let _ = state
+                            let prepared = state
                                 .client
                                 .remote_prepare_host(session, &options(&cancel))
                                 .await;
                             session.verification = state.client.remote_verification(&session.id);
+                            let auto = prepared.is_ok() && approved(&state, session) && {
+                                let mut attempt = state
+                                    .remote_runtime
+                                    .auto_attempt
+                                    .lock()
+                                    .unwrap_or_else(PoisonError::into_inner);
+                                if attempt.as_deref() == Some(&session.id) {
+                                    false
+                                } else {
+                                    *attempt = Some(session.id.clone());
+                                    true
+                                }
+                            };
+                            if auto {
+                                match approve_session(&app, session.id.clone(), false).await {
+                                    Ok(active) => *session = active,
+                                    Err(_) => state.set_notice(Some(crate::state::Notice::error(
+                                        "远程连接未能自动恢复，请在远程控制中重试。",
+                                    ))),
+                                }
+                            }
                         }
                     }
                     let incoming = view.sessions.iter().any(|s| {
@@ -269,6 +481,10 @@ pub fn close_window(app: &AppHandle) {
         }
     });
 }
+
+#[cfg(test)]
+#[path = "remote/approval_tests.rs"]
+mod approval_tests;
 
 #[cfg(test)]
 mod tests {

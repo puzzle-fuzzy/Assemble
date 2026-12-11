@@ -36,6 +36,8 @@
 !apps/media-web/**
 !apps/releases-web/
 !apps/releases-web/**
+!apps/quick-transfer-web/
+!apps/quick-transfer-web/**
 **/node_modules
 **/dist
 **/data

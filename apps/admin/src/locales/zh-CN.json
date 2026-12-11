@@ -48,10 +48,9 @@
   },
   "access": {
     "signedOutTitle": "登录管理控制台",
-    "signedOutDescription": "请使用已获授权的超级管理员账户登录，继续访问网页管理控制台。",
+    "signedOutDescription": "仅限已获授权的超级管理员。",
     "signIn": "前往登录",
     "forbiddenTitle": "没有管理权限",
-    "forbiddenDescription": "当前账户不是超级管理员。如需切换账户，请在账户页退出后，使用已获授权的账户重新登录。",
     "openAccount": "前往账户页"
   },
   "error": {
@@ -76,15 +75,10 @@
   },
   "empty": {
     "noMatchesTitle": "没有匹配的结果",
-    "noMatchesDescription": "换一个关键词，或清空搜索后再试。",
     "usersTitle": "还没有注册用户",
-    "usersDescription": "新用户注册后会出现在这里。",
     "devicesTitle": "还没有设备",
-    "devicesDescription": "用户登录桌面端或助手入口后，已登记设备会出现在这里。",
     "loginsTitle": "还没有登录记录",
-    "loginsDescription": "之后发生的成功登录会记录在这里。",
     "userDevicesTitle": "这个账户还没有设备",
-    "userDevicesDescription": "登录桌面端或助手入口后会登记设备。",
     "userLoginsTitle": "这个账户还没有登录记录",
     "userLoginsDescription": "历史中没有采集的登录不会补写。"
   },
@@ -156,7 +150,6 @@
     "searchLabel": "搜索云盘文件",
     "searchPlaceholder": "文件名、用户姓名或邮箱",
     "emptyTitle": "还没有云盘文件",
-    "emptyDescription": "所有账户存入云盘的文件会出现在这里。",
     "details": "文件详情",
     "download": "下载"
   },

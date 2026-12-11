@@ -424,7 +424,26 @@
       "browserTaskId": null,
       "folderName": "",
       "toolsAvailable": false,
-      "tasks": [],
+      "tasks": [
+        {
+          "id": "bilibili-completed",
+          "kind": "bilibili",
+          "title": "公开测试视频 P2",
+          "fileName": "公开测试视频 P2.mp4",
+          "sourceHost": "bilibili.com",
+          "phase": "completed",
+          "receivedBytes": 1024,
+          "totalBytes": 1024,
+          "completedSegments": 1,
+          "totalSegments": 1,
+          "bytesPerSecond": 0,
+          "mediaSeconds": 20.0,
+          "durationSeconds": 20.0,
+          "errorCode": null,
+          "retryable": false,
+          "createdAt": "2026-12-11T01:00:00.000Z"
+        }
+      ],
       "assistantAllowed": true,
       "directBtAvailable": false
     },

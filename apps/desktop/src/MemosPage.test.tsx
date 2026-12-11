@@ -15,6 +15,7 @@ import {
   button,
   cleanup,
   click,
+  errorToastText,
   field,
   fill,
   render,
@@ -130,20 +131,17 @@ async function submit() {
   );
   await settle();
 }
-test("桌面备忘录从菜单进入，未登录不读取个人数据", async () => {
+test("未登录不进入备忘录，也不读取个人数据", async () => {
   const { source, state } = fake();
-  const view = await render(
-    <App bridge={new FakeBridge(snapshot())} memoBridge={source} />,
-  );
+  const auth = new FakeBridge(snapshot());
+  const view = await render(<App bridge={auth} memoBridge={source} />);
   await settle();
-  await click(button(view.host, "备忘录"));
-  await settle();
-  expect(text(view.host)).toContain("登录后使用备忘录");
+  expect(button(view.host, "备忘录")).toBeUndefined();
+  expect(text(document.body)).toContain("需要登录");
   expect(state.calls).toHaveLength(0);
-  await click(button(view.host, "前往账户中心"));
-  expect(
-    view.host.querySelector('[data-slot="breadcrumb-page"]')?.textContent,
-  ).toBe("账户中心");
+  await click(button(document.body, "使用浏览器登录"));
+  expect(auth.calls).toEqual(["signIn"]);
+  expect(state.calls).toHaveLength(0);
 });
 test("新建纯文本保留粘贴内容和失败草稿，列表直接复制完整原文并打开详情", async () => {
   const { source, state } = fake();
@@ -175,7 +173,7 @@ test("新建纯文本保留粘贴内容和失败草稿，列表直接复制完�
   await fill(document.body, "文本内容", content.text);
   state.failCreate = true;
   await submit();
-  expect(document.body.textContent).toContain("操作未完成，请重试");
+  expect(errorToastText()).toContain("操作未完成，请重试");
   expect((field(document.body, "文本内容") as HTMLTextAreaElement).value).toBe(
     content.text,
   );
@@ -253,8 +251,8 @@ test("搜索重置分页，双语不重读或修改正文，复制失败可见�
   expect(view.host.textContent).toContain("Preview");
   state.failCopy = true;
   await click(button(view.host, "Copy: 第0条"));
-  expect(view.host.textContent).toContain("Copy failed");
-  expect(view.host.textContent).not.toContain("private clipboard error");
+  expect(errorToastText()).toContain("Copy failed");
+  expect(errorToastText()).not.toContain("private clipboard error");
   state.failCopy = false;
   await click(button(view.host, "Copy: 第0条"));
   expect(state.calls.at(-1)?.action).toBe("copy");
@@ -275,7 +273,7 @@ test("编辑冲突保留输入，删除必须确认，读取失败可重试", as
     { ...original, version: 2, text: "别处修改" },
   ]);
   await submit();
-  expect(document.body.textContent).toContain("已在其他设备修改");
+  expect(errorToastText()).toContain("已在其他设备修改");
   expect((field(document.body, "文本内容") as HTMLTextAreaElement).value).toBe(
     "本机修改",
   );

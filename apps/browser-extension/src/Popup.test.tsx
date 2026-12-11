@@ -109,5 +109,5 @@ test("只在点击后开启本页划词，不申请网络权限或直接保存",
   await click(button(view.host, "开启本页划词工具"));
   expect(requests).toEqual([{ type: "scan" }, { type: "enableMemoClipper" }]);
   expect(permissionCalls).toBe(0);
-  expect(text(view.host)).toContain("回到网页选中文字");
+  expect(text(view.host)).toContain("本页划词工具已开启");
 });

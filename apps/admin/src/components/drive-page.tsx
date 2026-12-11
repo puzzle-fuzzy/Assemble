@@ -347,11 +347,6 @@ export function DrivePage({
                     ? t("empty.noMatchesTitle")
                     : t("drive.emptyTitle")
                 }
-                description={
-                  query.query
-                    ? t("empty.noMatchesDescription")
-                    : t("drive.emptyDescription")
-                }
               />
             )
           }

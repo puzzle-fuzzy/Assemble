@@ -76,6 +76,7 @@ mock.module("@tauri-apps/api/event", () => ({
 
 const {
   SNAPSHOT_EVENT,
+  MAIN_WINDOW_MAXIMIZED_EVENT,
   BridgeError,
   bridge,
   localSitesBridge,
@@ -214,6 +215,47 @@ describe("桥接", () => {
       localSitesBridge.subscribeFocus?.(() => {}),
     ).rejects.toMatchObject({ code: "INVALID_STATE" });
     expect(listeners.has("assemble://local-sites-focus")).toBe(false);
+    respondWith = STATE;
+  });
+
+  test("Windows 窗口控制使用具名命令，缩放状态核验类型并支持取消监听", async () => {
+    calls.length = 0;
+    rejectWith = null;
+    respondWith = true;
+    expect(await bridge.mainWindowIsMaximized()).toBe(true);
+    respondWith = false;
+    expect(await bridge.mainWindowIsMaximized()).toBe(false);
+    respondWith = "false";
+    await expect(bridge.mainWindowIsMaximized()).rejects.toMatchObject({
+      code: "INVALID_STATE",
+    });
+    respondWith = undefined;
+    await bridge.mainWindowMinimize();
+    await bridge.mainWindowToggleMaximize();
+    await bridge.mainWindowClose();
+    expect(calls.map((call) => call.command)).toEqual([
+      "main_window_is_maximized",
+      "main_window_is_maximized",
+      "main_window_is_maximized",
+      "main_window_minimize",
+      "main_window_toggle_maximize",
+      "main_window_close",
+    ]);
+    const values: boolean[] = [];
+    const stop = await bridge.subscribeMainWindowMaximized((value) =>
+      values.push(value),
+    );
+    listeners.get(MAIN_WINDOW_MAXIMIZED_EVENT)?.({ payload: true });
+    listeners.get(MAIN_WINDOW_MAXIMIZED_EVENT)?.({ payload: "false" });
+    listeners.get(MAIN_WINDOW_MAXIMIZED_EVENT)?.({ payload: false });
+    expect(values).toEqual([true, false]);
+    stop();
+    expect(listeners.has(MAIN_WINDOW_MAXIMIZED_EVENT)).toBe(false);
+    rejectWith = { code: "FORBIDDEN" };
+    await expect(bridge.mainWindowClose()).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    rejectWith = null;
     respondWith = STATE;
   });
 
@@ -436,6 +478,38 @@ describe("桥接", () => {
     await expect(bridge.driveTree.list(query)).rejects.toMatchObject({
       code: "INVALID_STATE",
     });
+  });
+  test("预览能力检查只接受布尔响应，取消后不再接收旧结果", async () => {
+    const abort = new AbortController();
+    for (const available of [true, false]) {
+      respondWith = available;
+      expect(await bridge.drivePreviewAvailable("file-1", abort.signal)).toBe(
+        available,
+      );
+      expect(calls.at(-1)).toEqual({
+        command: "drive_preview_available",
+        args: { fileId: "file-1" },
+      });
+    }
+    for (const invalid of [null, "true", 1, { available: true }]) {
+      respondWith = invalid;
+      await expect(
+        bridge.drivePreviewAvailable("file-1", abort.signal),
+      ).rejects.toMatchObject({ code: "INVALID_RESPONSE" });
+    }
+    let resolve!: (value: boolean) => void;
+    respondWith = new Promise<boolean>((done) => {
+      resolve = done;
+    });
+    const pending = bridge.drivePreviewAvailable("file-1", abort.signal);
+    abort.abort();
+    resolve(true);
+    await expect(pending).rejects.toMatchObject({ code: "CANCELLED" });
+    const count = calls.length;
+    await expect(
+      bridge.drivePreviewAvailable("file-1", abort.signal),
+    ).rejects.toMatchObject({ code: "CANCELLED" });
+    expect(calls).toHaveLength(count);
   });
   test("预览只接受本次具名入口，关闭与早到取消都释放原请求", async () => {
     const preview = {
@@ -712,6 +786,26 @@ describe("桥接", () => {
       args: { input },
     });
   });
+  test("B 站解析通过原下载命令并保留新增来源类型", async () => {
+    const input = {
+      kind: "bilibili" as const,
+      url: "https://www.bilibili.com/video/BV1xx411c7mD?p=2",
+      pageUrl: null,
+    };
+    respondWith = {
+      id: "bili-preview",
+      kind: "bilibili",
+      title: "公开样本 P2",
+      sourceHost: "bilibili.com",
+      durationSeconds: 20,
+      variants: [{ id: "v0", width: null, height: 720, bandwidth: null }],
+    };
+    expect((await bridge.downloadPrepare(input)).kind).toBe("bilibili");
+    expect(calls.at(-1)).toEqual({
+      command: "download_prepare",
+      args: { input },
+    });
+  });
   test("每条命令使用与 Rust 侧一致的名字与参数", async () => {
     await bridge.snapshot();
     await bridge.signIn();
@@ -741,6 +835,9 @@ describe("桥接", () => {
     await bridge.closeSendPanel(true);
     await bridge.openMain();
     await bridge.openPublicMedia();
+    await bridge.openAboutLink("service");
+    await bridge.openAboutLink("repository");
+    await bridge.openAboutLink("developer");
     await bridge.cancelTransfer("transfer-1");
     await bridge.retryTransfer("transfer-1");
     await bridge.setSendMenu(true);
@@ -815,6 +912,9 @@ describe("桥接", () => {
       { command: "close_send_panel", args: { ifIdle: true } },
       { command: "open_main", args: {} },
       { command: "open_public_media", args: {} },
+      { command: "open_about_link", args: { target: "service" } },
+      { command: "open_about_link", args: { target: "repository" } },
+      { command: "open_about_link", args: { target: "developer" } },
       { command: "cancel_transfer", args: { transferId: "transfer-1" } },
       { command: "retry_transfer", args: { transferId: "transfer-1" } },
       { command: "set_send_menu", args: { enabled: true } },

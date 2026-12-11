@@ -7,7 +7,6 @@ import { Button } from "@assemble/ui/button";
 import {
   Empty,
   EmptyContent,
-  EmptyDescription,
   EmptyHeader,
   EmptyTitle,
 } from "@assemble/ui/empty";
@@ -37,9 +36,6 @@ export function MediaPage({
         <Empty className="min-h-64">
           <EmptyHeader>
             <EmptyTitle>{uiText("signInForPrivateLibrary")}</EmptyTitle>
-            <EmptyDescription>
-              {uiText("privateLibraryDescription")}
-            </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
             <Button variant="outline" onClick={onSignIn}>

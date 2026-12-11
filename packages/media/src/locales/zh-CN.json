@@ -39,12 +39,10 @@
     "close": "关闭",
     "empty": "还没有条目",
     "noMatches": "没有匹配的结果",
-    "noMatchesHint": "调整筛选条件，或清空关键词后再试。",
-    "emptyHint": "添加条目或从资料源导入，建立自己的片库。",
     "unavailable": "暂时无法读取数据，请稍后重试。",
     "saved": "已保存",
     "removeConfirm": "删除「{{title}}」？",
-    "removeHint": "条目及其观看记录会从当前片库删除；其他人的片库不会改变。"
+    "removeHint": "此作品及共同维护的观看记录将被删除。"
   },
   "list": {
     "query": "搜索片库",
@@ -125,7 +123,6 @@
   },
   "import": {
     "title": "搜索资料并导入",
-    "hint": "资料来自所选来源，导入进度以服务器实际任务为准。",
     "provider": "资料源",
     "tmdb": "TMDB",
     "douban": "豆瓣",
@@ -182,7 +179,6 @@
   },
   "collections": {
     "title": "影视合集",
-    "hint": "合集只收录共享片库条目，成员按这里的顺序展示。",
     "create": "新建合集",
     "empty": "还没有合集",
     "name": "合集名称",
@@ -203,7 +199,6 @@
   "statistics": {
     "countHeader": "作品数量",
     "title": "全站片库统计",
-    "hint": "包含共享片库和所有用户片库，仅管理员可见。",
     "total": "全部作品",
     "movies": "电影",
     "tv": "剧集",

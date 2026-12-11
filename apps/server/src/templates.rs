@@ -273,7 +273,7 @@ pub fn login_page(error: Option<&str>, next: &str, csrf: &str, github_enabled: b
         (
             "登录管理控制台 · Assemble",
             "登录管理控制台",
-            "请使用已获授权的超级管理员账户。登录后会直接进入网页管理控制台。",
+            "仅限已获授权的超级管理员。",
         )
     } else {
         ("登录 · Assemble", "登录", "")
@@ -358,9 +358,7 @@ pub fn pairing_start_page(path: &str, csrf: &str, notice: Option<&str>) -> Strin
     let notice = notice.map_or_default(status);
     message_with_actions(
         "添加手机",
-        &format!(
-            "{notice}<p>打开手机上的 Assemble，点\"扫码登录\"，对着接下来显示的二维码扫一下；再回到这里核对一个六位数字。</p><p class=\"text-sm text-muted-foreground\">手机会成为这个账户里的一台设备，能看日程与提醒；第一期不能收文件。</p>"
-        ),
+        &format!("{notice}<p>使用手机 Assemble 扫描二维码，再核对两端确认码。</p>"),
         &format!(
             "<form method=\"post\" action=\"{}\" aria-label=\"生成配对二维码\" class=\"flex flex-wrap justify-center gap-2\"><input type=\"hidden\" name=\"csrf\" value=\"{}\">{}</form>{}",
             escape(path),

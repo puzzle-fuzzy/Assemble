@@ -125,7 +125,6 @@ interface CollectionProps<T> extends AccessProps {
   searchLabel: string;
   placeholder: string;
   emptyTitle: string;
-  emptyDescription: string;
   queryState: ReturnType<typeof useListQuery>;
   renderItems: (
     items: T[],
@@ -140,7 +139,6 @@ function Collection<T>({
   searchLabel,
   placeholder,
   emptyTitle,
-  emptyDescription,
   queryState,
   renderItems,
   onAccessFailure,
@@ -163,9 +161,6 @@ function Collection<T>({
     ) : (
       <NoResults
         title={queryState.query ? t("empty.noMatchesTitle") : emptyTitle}
-        description={
-          queryState.query ? t("empty.noMatchesDescription") : emptyDescription
-        }
       />
     );
   return renderItems(
@@ -209,7 +204,6 @@ export function UsersPage({
         searchLabel={t("search.usersLabel")}
         placeholder={t("search.usersPlaceholder")}
         emptyTitle={t("empty.usersTitle")}
-        emptyDescription={t("empty.usersDescription")}
         queryState={queryState}
         onAccessFailure={onAccessFailure}
         renderItems={(items, options, updateList) => (
@@ -252,7 +246,6 @@ export function DevicesPage({ onAccessFailure }: AccessProps) {
       searchLabel={t("search.devicesLabel")}
       placeholder={t("search.devicesPlaceholder")}
       emptyTitle={t("empty.devicesTitle")}
-      emptyDescription={t("empty.devicesDescription")}
       queryState={queryState}
       onAccessFailure={onAccessFailure}
       renderItems={(items, options) => (
@@ -271,7 +264,6 @@ export function LoginsPage({ onAccessFailure }: AccessProps) {
       searchLabel={t("search.loginsLabel")}
       placeholder={t("search.loginsPlaceholder")}
       emptyTitle={t("empty.loginsTitle")}
-      emptyDescription={t("empty.loginsDescription")}
       queryState={queryState}
       onAccessFailure={onAccessFailure}
       renderItems={(items, options) => (
@@ -409,10 +401,7 @@ function UserDetail({
             {resource.value.devices.length ? (
               <DevicesTable devices={resource.value.devices} />
             ) : (
-              <NoResults
-                title={t("empty.userDevicesTitle")}
-                description={t("empty.userDevicesDescription")}
-              />
+              <NoResults title={t("empty.userDevicesTitle")} />
             )}
           </div>
           <div className="flex min-w-0 flex-col gap-2">

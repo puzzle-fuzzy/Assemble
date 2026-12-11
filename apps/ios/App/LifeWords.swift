@@ -3,7 +3,6 @@ import Foundation
 
 extension Words {
     static let life = "随手记"
-    static let lifeHint = "先记下来，留给晚间整理。"
     static let lifeTextPlaceholder = "今天做了什么、准备做什么，或有什么想法？"
     static let lifeSave = "记下来"
     static let lifeRecords = "我的记录"
@@ -16,9 +15,9 @@ extension Words {
     static let lifeSynced = "已同步"
     static let lifeAwaitingUpload = "已存本机，待上传"
     static let lifeRetry = "重试同步"
-    static let lifeEmpty = "还没有记录。随手写下第一条吧。"
+    static let lifeEmpty = "还没有记录。"
     static let lifeReviews = "每日回顾"
-    static let lifeNoReviews = "还没有回顾。Mac 上的 Codex 整理后会同步到这里。"
+    static let lifeNoReviews = "还没有回顾。"
     static let lifeTasks = "待办"
     static let lifeNoTasks = "还没有待办。"
     static let lifeImmediate = "即时提醒"

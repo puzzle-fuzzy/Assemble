@@ -27,10 +27,8 @@ struct ScheduleDetailView: View {
 
     var body: some View {
         List {
-            Section {
-                Text(schedule.title)
-                    .font(.title2.weight(.semibold))
-                if let location = schedule.location {
+            if let location = schedule.location {
+                Section {
                     VStack(alignment: .leading, spacing: 2) {
                         Label(location.label, systemImage: "mappin.and.ellipse")
                         Text(location.address)
@@ -134,8 +132,6 @@ struct ReminderDetailView: View {
         let item = reminder
         List {
             Section {
-                Text(item.title)
-                    .font(.title2.weight(.semibold))
                 LabeledContent("到点") {
                     Text(Words.on(item.dueAt))
                 }

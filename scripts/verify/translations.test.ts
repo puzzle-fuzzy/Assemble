@@ -104,6 +104,7 @@ const DICTIONARIES = [
   ],
   ["影视", "packages/media/src/locales/", "zh-CN.json", "en.json"],
   ["下载页", "apps/releases-web/src/locales/", "zh-CN.json", "en.json"],
+  ["网页快传", "apps/quick-transfer-web/src/locales/", "zh-CN.json", "en.json"],
   [
     "浏览器插件",
     "apps/browser-extension/src/locales/",

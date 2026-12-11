@@ -1,4 +1,4 @@
-//! 标准 Noise XX 握手。中转不能派生业务密钥；身份核对依赖用户比较双方本地摘要代码。
+//! 标准 Noise XX 握手。首次比较摘要代码，后续可核对已经批准的静态设备身份。
 use assemble_protocol::remote::secure::{Binding, Channel, MAX_PLAIN_BYTES, Sealed};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -14,6 +14,7 @@ pub struct Cipher {
     binding: Binding,
     nonce: u64,
     code: String,
+    peer: [u8; 32],
 }
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -23,18 +24,33 @@ struct Message<T> {
     sequence: u32,
     value: T,
 }
-fn handshake(host: &str, initiator: bool) -> Result<snow::HandshakeState, CryptoError> {
+pub fn generate_identity() -> Result<Zeroizing<[u8; 32]>, CryptoError> {
+    let params = "Noise_XX_25519_ChaChaPoly_SHA256"
+        .parse()
+        .map_err(|_| CryptoError)?;
+    let keys = snow::Builder::new(params)
+        .generate_keypair()
+        .map_err(|_| CryptoError)?;
+    let private = Zeroizing::new(keys.private);
+    Ok(Zeroizing::new(
+        private.as_slice().try_into().map_err(|_| CryptoError)?,
+    ))
+}
+
+fn handshake(
+    host: &str,
+    initiator: bool,
+    private: &[u8; 32],
+) -> Result<snow::HandshakeState, CryptoError> {
     let params = "Noise_XX_25519_ChaChaPoly_SHA256"
         .parse()
         .map_err(|_| CryptoError)?;
     let builder = snow::Builder::new(params);
-    let keys = builder.generate_keypair().map_err(|_| CryptoError)?;
-    let private = Zeroizing::new(keys.private);
     let prologue = serde_json::to_vec(&("AssembleRemote/2", host)).map_err(|_| CryptoError)?;
     let builder = builder
         .prologue(&prologue)
         .map_err(|_| CryptoError)?
-        .local_private_key(&private)
+        .local_private_key(private)
         .map_err(|_| CryptoError)?;
     if initiator {
         builder.build_initiator()
@@ -69,6 +85,11 @@ fn read(
     Ok(())
 }
 fn transport(state: snow::HandshakeState, binding: Binding) -> Result<Cipher, CryptoError> {
+    let peer = state
+        .get_remote_static()
+        .ok_or(CryptoError)?
+        .try_into()
+        .map_err(|_| CryptoError)?;
     let hash = state.get_handshake_hash();
     let hex = assemble_protocol::primitives::to_hex(hash.get(..12).ok_or(CryptoError)?);
     let code = hex
@@ -85,11 +106,15 @@ fn transport(state: snow::HandshakeState, binding: Binding) -> Result<Cipher, Cr
         binding,
         nonce: 0,
         code,
+        peer,
     })
 }
 impl Initiator {
     pub fn start(host: &str) -> Result<(Self, Vec<u8>), CryptoError> {
-        let mut state = handshake(host, true)?;
+        Self::with_identity(host, &*generate_identity()?)
+    }
+    pub fn with_identity(host: &str, private: &[u8; 32]) -> Result<(Self, Vec<u8>), CryptoError> {
+        let mut state = handshake(host, true, private)?;
         let offer = write(&mut state, &[])?;
         Ok((Self(state), offer))
     }
@@ -106,7 +131,14 @@ impl Initiator {
 }
 impl Responder {
     pub fn start(binding: &Binding, offer: &[u8]) -> Result<(Self, Vec<u8>), CryptoError> {
-        let mut state = handshake(&binding.host_id, false)?;
+        Self::with_identity(binding, offer, &*generate_identity()?)
+    }
+    pub fn with_identity(
+        binding: &Binding,
+        offer: &[u8],
+        private: &[u8; 32],
+    ) -> Result<(Self, Vec<u8>), CryptoError> {
+        let mut state = handshake(&binding.host_id, false, private)?;
         read(&mut state, offer, &[])?;
         let payload = serde_json::to_vec(binding).map_err(|_| CryptoError)?;
         let response = write(&mut state, &payload)?;
@@ -122,6 +154,9 @@ impl Responder {
     }
 }
 impl Cipher {
+    pub fn peer_identity(&self) -> [u8; 32] {
+        self.peer
+    }
     pub fn code(&self) -> &str {
         &self.code
     }
@@ -216,6 +251,39 @@ mod tests {
         let (controller, finish) = initiator.finish(binding.clone(), &response).unwrap();
         let host = responder.finish(binding, &finish).unwrap();
         (controller, host)
+    }
+    #[test]
+    fn device_identity_is_stable_but_each_session_uses_fresh_keys_and_changed_peers_differ() {
+        let controller = generate_identity().unwrap();
+        let host = generate_identity().unwrap();
+        let connect = |controller: &[u8; 32], host: &[u8; 32]| {
+            let binding = Binding {
+                session_id: "session".into(),
+                controller_id: "controller".into(),
+                host_id: "host".into(),
+            };
+            let (initiator, offer) = Initiator::with_identity("host", controller).unwrap();
+            let (responder, response) = Responder::with_identity(&binding, &offer, host).unwrap();
+            let (controller, finish) = initiator.finish(binding.clone(), &response).unwrap();
+            let host = responder.finish(binding, &finish).unwrap();
+            assert_eq!(controller.code(), host.code());
+            (controller, host, offer)
+        };
+        let (first_controller, first_host, first_offer) = connect(&controller, &host);
+        let (second_controller, second_host, second_offer) = connect(&controller, &host);
+        assert_eq!(
+            first_controller.peer_identity(),
+            second_controller.peer_identity()
+        );
+        assert_eq!(first_host.peer_identity(), second_host.peer_identity());
+        assert_ne!(first_offer, second_offer);
+        assert_ne!(first_controller.code(), second_controller.code());
+        let (changed_controller, changed_host, _) = connect(&generate_identity().unwrap(), &host);
+        assert_eq!(
+            first_controller.peer_identity(),
+            changed_controller.peer_identity()
+        );
+        assert_ne!(first_host.peer_identity(), changed_host.peer_identity());
     }
     #[test]
     fn authenticated_chunks_bind_session_direction_type_and_sequence() {

@@ -413,7 +413,10 @@ test("closing the dialog returns to the same page and preserves the same-session
   await act(async () =>
     desktop.push({ ...desktop.current, session: { phase: "signedOut" } }),
   );
-  await until(() => dialog() === null);
+  await until(
+    () => document.body.querySelector('[role="dialog"] textarea') === null,
+  );
+  expect(button(document.body, "使用浏览器登录")).toBeDefined();
   shared.value = { text: "new scope", version: 1 };
   await act(async () =>
     desktop.push({
@@ -421,8 +424,9 @@ test("closing the dialog returns to the same page and preserves the same-session
       session: signedIn({ ...ACCOUNT, id: "another-account" }),
     }),
   );
+  await settle();
   expect(dialog()).toBeNull();
-  await click(trigger);
+  await click(button(host, "共享文本"));
   await until(() => dialog()?.querySelector("textarea")?.value === "new scope");
 });
 
@@ -458,20 +462,17 @@ test("the narrow menu opens the shared textbox as a dialog and Escape restores m
   await until(() => dialog() === null && document.activeElement === trigger);
 });
 
-test("signed-out shared text offers the account page without reading or writing", async () => {
+test("signed-out desktop requires sign-in without reading or writing shared text", async () => {
   const shared = new Store();
   const { host } = await render(
     <App bridge={new FakeBridge(snapshot())} sharedTextBridge={shared} />,
   );
-  await click(button(host, "共享文本"));
+  expect(button(host, "共享文本")).toBeUndefined();
   const dialog = document.body.querySelector<HTMLElement>('[role="dialog"]');
   if (!dialog) throw new Error("缺少共享文本对话框");
-  expect(dialog.textContent).toContain("登录后可在同一账户的设备间同步文本。");
+  expect(button(dialog, "使用浏览器登录")).toBeDefined();
   expect(dialog.querySelector("textarea")).toBeNull();
   expect(shared.gets).toBe(0);
-  await click(button(dialog, "账户中心"));
-  await until(() => document.body.querySelector('[role="dialog"]') === null);
-  expect(host.querySelector("#view-account")?.hasAttribute("hidden")).toBe(
-    false,
-  );
+  expect(shared.puts).toHaveLength(0);
+  expect(host.querySelector("#view-account")).toBeNull();
 });

@@ -1,0 +1,24 @@
+{
+  "sender": {
+    "roomId": "AAAAAAAAAAAAAAAAAAAAAA",
+    "role": "sender",
+    "paired": false,
+    "expiresInSeconds": 600
+  },
+  "receiver": {
+    "roomId": "AAAAAAAAAAAAAAAAAAAAAA",
+    "role": "receiver",
+    "paired": true,
+    "expiresInSeconds": 86400
+  },
+  "poll": {
+    "paired": true,
+    "peerPresent": true,
+    "expiresInSeconds": 86390,
+    "frames": [{ "sequence": 1, "kind": "signal", "payload": "AQID" }]
+  },
+  "network": { "stunUrls": ["stun:stun.cloudflare.com:3478"] },
+  "chunkBytes": 16384,
+  "maxFrameBytes": 65536,
+  "maxBatchFrames": 8
+}

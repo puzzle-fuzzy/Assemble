@@ -1,10 +1,12 @@
 {
   "title": "网络文件下载",
   "new": "新建下载",
-  "description": "下载 M3U8、抖音公开视频或磁力链到本机。",
+  "description": "下载 M3U8、抖音、B 站公开视频或磁力链接到本机。",
   "source": "来源类型",
   "hls": "M3U8",
-  "douyin": "抖音视频",
+  "douyin": "抖音",
+  "bilibili": "B 站",
+  "bilibiliAddress": "B 站视频链接或分享文字",
   "address": "视频地址或分享文字",
   "hlsAddress": "M3U8 下载链接",
   "addressHint": "粘贴完整地址；抖音可以粘贴整段分享文字。",
@@ -41,7 +43,7 @@
   "error": {
     "SETTINGS_SAVE_FAILED": "设置未保存，请检查本机存储空间和权限后重试。",
     "DOWNLOAD_ASSISTANT_DISABLED": "已关闭助手下载，请在账户菜单的设置中开启。",
-    "DOWNLOAD_INVALID_SOURCE": "请填写有效的下载链接、磁力链或抖音分享文字。",
+    "DOWNLOAD_INVALID_SOURCE": "请填写有效的下载链接、磁力链接或视频分享文字。",
     "IMPORT_DOWNLOAD_LINK_NEEDED": "无法从这个文件获取视频。请粘贴下载该 M3U8 文件的链接后重新选择文件；也可用浏览器插件下载。",
     "DOWNLOAD_SOURCE_UNAVAILABLE": "来源不可用或已过期，请重新获取地址。",
     "DOWNLOAD_NETWORK": "网络连接失败，请稍后重试。",
@@ -64,9 +66,9 @@
     "DOWNLOAD_ACCOUNT_MISMATCH": "请登录创建此任务的账户后继续。",
     "DOWNLOAD_SERVER_QUOTA": "服务器实际磁盘空间不足，请减少本次文件选择或清理服务器空间。"
   },
-  "magnet": "磁力链",
+  "magnet": "磁力链接",
   "magnetAddress": "磁力链接",
-  "magnetHint": "由 Assemble 服务器解析和下载，文件通过 HTTPS 保存到本机。BT 上传限速 256 KiB/秒，下载完成即停止。暂停或退出会停止服务器任务；连接中断后超时自动暂停，重启后手动继续。",
+  "magnetHint": "服务器下载，上传限速 256 KiB/秒，完成后停止。暂停、退出或断线会暂停任务；重启后手动继续。",
   "files": "选择文件",
   "selectedFiles": "已选择 {{count}} 个文件，共 {{size}}",
   "selectAll": "全选",
@@ -77,5 +79,9 @@
   "paused": "已暂停，可继续下载",
   "openFolder": "打开下载文件夹",
   "hostedMagnet": "服务器下载",
-  "receiving": "正在保存到本机"
+  "receiving": "正在保存到本机",
+  "history": "历史记录",
+  "historyEmpty": "暂无下载记录",
+  "activeDownloads": "当前任务",
+  "defaultFolder": "网络下载"
 }

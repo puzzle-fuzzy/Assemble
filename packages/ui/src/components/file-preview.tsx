@@ -62,8 +62,8 @@ export function FilePreviewContent({
   return (
     <div className="flex min-h-32 min-w-0 flex-col gap-4">
       {failed ? (
-        <div role="alert" className="flex flex-col items-start gap-3">
-          <p>{t("filePreview.failed")}</p>
+        <div className="flex flex-col items-start gap-3">
+          <ErrorToast message={t("filePreview.failed")} />
           <Button
             variant="outline"
             onClick={() => setRevision((value) => value + 1)}
@@ -129,3 +129,5 @@ export function FilePreviewContent({
     </div>
   );
 }
+
+import { ErrorToast } from "./sonner";

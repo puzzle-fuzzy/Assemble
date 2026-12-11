@@ -14,6 +14,7 @@ import {
 import type { DriveEntry } from "@assemble/ui/lib/drive-tree";
 import { act } from "react";
 import { toast } from "sonner";
+import { errorToastText } from "@/test-support/dom";
 import samples from "../contract/snapshots.json";
 import { DriveWorkspace } from "./DriveWorkspace";
 import {
@@ -126,11 +127,11 @@ test("移入必须先读影响摘要再确认，失败保留弹窗和稳定请�
   await click(button(dialog(), "移入回收站"));
   expect(calls).toHaveLength(1);
   expect(saved).toBe(0);
-  expect(text(dialog())).toContain("重新核对");
-  expect(text(dialog())).not.toContain("private SQL");
+  expect(errorToastText()).toContain("重新核对");
+  expect(errorToastText()).not.toContain("private SQL");
   await act(async () => setLanguage("en"));
   await settle();
-  expect(text(dialog())).toContain("destination changed");
+  expect(errorToastText()).toContain("destination changed");
   expect(text(dialog())).toContain("2 files · 1 folder · 75");
   expect(text(dialog())).toContain(entry.name);
   await click(button(dialog(), "Move to trash"));

@@ -19,7 +19,7 @@ export const mediaSiteResources = {
     privateHelp: "默认私有，在桌面端维护并选择公开。",
     readOnly: "在这里浏览，在管理端或桌面端维护片库。",
     sessionError: "暂时无法确认登录状态",
-    sessionHelp: "共享片库仍可浏览。请重试后再访问私人片库或磁力链接。",
+    sessionHelp: "共享片库仍可浏览；磁力链接需登录后访问。",
     error: "暂时无法载入",
     errorHelp: "请检查网络后重试。",
     denied: "需要登录或验证邮箱",
@@ -113,7 +113,7 @@ export const mediaSiteResources = {
     readOnly: "Browse here; maintain the library in the admin or desktop app.",
     sessionError: "Unable to confirm your sign-in status",
     sessionHelp:
-      "You can still browse shared films. Retry before opening your private library or magnet links.",
+      "You can still browse the shared library. Sign in to access magnet links.",
     error: "Unable to load content",
     errorHelp: "Check your connection and try again.",
     denied: "Sign-in or email verification required",

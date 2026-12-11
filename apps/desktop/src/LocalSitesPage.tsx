@@ -1,4 +1,3 @@
-import { Alert, AlertDescription } from "@assemble/ui/alert";
 import { Button } from "@assemble/ui/button";
 import { DataTable, type DataTableColumn } from "@assemble/ui/data-table";
 import {
@@ -7,6 +6,7 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@assemble/ui/empty";
+import { ErrorToast } from "@assemble/ui/sonner";
 import {
   Copy,
   ExternalLink,
@@ -21,6 +21,7 @@ import {
   localSitesText as t,
   useLocalSitesTranslation,
 } from "@/lib/local-sites-i18n";
+import type { SendMenuState } from "@/lib/types";
 
 interface Reader {
   alive: boolean;
@@ -29,7 +30,13 @@ interface Reader {
   refresh: () => Promise<void>;
 }
 
-export function LocalSitesPage({ source }: { source: LocalSitesBridge }) {
+export function LocalSitesPage({
+  source,
+  sendMenu = "unsupported",
+}: {
+  source: LocalSitesBridge;
+  sendMenu?: SendMenuState;
+}) {
   useLocalSitesTranslation();
   const [items, setItems] = useState<LocalSite[] | null>(null);
   const [reading, setReading] = useState(false);
@@ -245,16 +252,18 @@ export function LocalSitesPage({ source }: { source: LocalSitesBridge }) {
 
   return (
     <section className="flex min-w-0 flex-col gap-4" aria-label={t("title")}>
-      <p className="text-sm text-muted-foreground">{t("description")}</p>
-      {readFailed || watchFailed || failure ? (
-        <Alert variant="destructive">
-          <AlertDescription>
-            {failure
-              ? localSitesError(failure)
-              : t(readFailed ? "readFailed" : "watchFailed")}
-          </AlertDescription>
-        </Alert>
+      {items && items.length > 0 ? (
+        <p className="text-sm text-muted-foreground">{t("description")}</p>
       ) : null}
+      <ErrorToast
+        message={
+          failure
+            ? localSitesError(failure)
+            : readFailed || watchFailed
+              ? t(readFailed ? "readFailed" : "watchFailed")
+              : null
+        }
+      />
       {copied ? (
         <p role="status" className="text-sm text-muted-foreground">
           {t("copied")}
@@ -299,7 +308,15 @@ export function LocalSitesPage({ source }: { source: LocalSitesBridge }) {
                   : t("empty")}
               </EmptyTitle>
               {items === null ? null : (
-                <EmptyDescription>{t("emptyDescription")}</EmptyDescription>
+                <EmptyDescription>
+                  {t(
+                    sendMenu === "enabled"
+                      ? "emptyDescriptionWithMenu"
+                      : sendMenu === "disabled"
+                        ? "emptyDescriptionMenuDisabled"
+                        : "emptyDescription",
+                  )}
+                </EmptyDescription>
               )}
             </EmptyHeader>
           </Empty>

@@ -1,6 +1,6 @@
 {
   "title": "LAN static services",
-  "description": "Shared folders are available on the local network. Services stop when Assemble quits.",
+  "description": "All static services stop when Assemble quits.",
   "running_one": "{{count}} service running",
   "running_other": "{{count}} services running",
   "choose": "Choose a folder and start",
@@ -20,7 +20,9 @@
   "stopping": "Stopping…",
   "stopNamed": "Stop {{name}} (port {{port}})",
   "empty": "No static services running",
-  "emptyDescription": "Right-click a folder or choose one here to start a service.",
+  "emptyDescription": "Folder context menus are unavailable in this app mode.",
+  "emptyDescriptionWithMenu": "Find the folder context menu under “Show more options”.",
+  "emptyDescriptionMenuDisabled": "Folder context menus are off. Enable them in Settings from the account menu.",
   "readFailed": "Could not load services. Refresh to try again.",
   "watchFailed": "Automatic updates are unavailable. Refresh the list manually.",
   "errors": {

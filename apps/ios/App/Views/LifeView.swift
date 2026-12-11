@@ -41,8 +41,6 @@ struct LifeView: View {
                 }
                 .disabled(saving || !life.available || !LifeOutbox.validText(text))
                 .accessibilityIdentifier("life.capture.save")
-            } footer: {
-                Text(Words.lifeHint)
             }
 
             if !life.pending.isEmpty {

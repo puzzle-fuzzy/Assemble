@@ -12,9 +12,10 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@assemble/ui/dropdown-menu";
-import { Field, FieldError, FieldLabel } from "@assemble/ui/field";
+import { Field, FieldLabel } from "@assemble/ui/field";
 import { usePageCorrection } from "@assemble/ui/hooks/use-url-state";
 import { Input } from "@assemble/ui/input";
+import { ErrorToast } from "@assemble/ui/sonner";
 import {
   Tooltip,
   TooltipContent,
@@ -282,11 +283,7 @@ function DhtContent({ session, onAccessFailure }: DhtPageProps) {
       {status.resource.phase === "error" && (
         <RequestError failure={status.resource.failure} retry={status.retry} />
       )}
-      {failure && (
-        <Alert variant="destructive">
-          <AlertDescription>{t(errorKey(failure))}</AlertDescription>
-        </Alert>
-      )}
+      <ErrorToast message={failure ? t(errorKey(failure)) : null} />
       <p
         role="status"
         className={notice ? "text-sm" : "sr-only"}
@@ -641,7 +638,7 @@ function DhtQueryDialog({
         {!canQuery && (
           <p className="text-sm text-muted-foreground">{t("queryStopped")}</p>
         )}
-        {failure && <FieldError>{t(errorKey(failure))}</FieldError>}
+        <ErrorToast message={failure ? t(errorKey(failure)) : null} />
         {lookup === "error" && (
           <Button
             type="button"
@@ -689,11 +686,9 @@ function RuntimeStatus({ status }: { status: DhtStatus }) {
       {status.enabled && status.running !== (status.mode !== "stopped") && (
         <p role="status">{t("starting")}</p>
       )}
-      {status.lastError && (
-        <Alert variant="destructive">
-          <AlertDescription>{t(errorKey(status.lastError))}</AlertDescription>
-        </Alert>
-      )}
+      <ErrorToast
+        message={status.lastError ? t(errorKey(status.lastError)) : null}
+      />
       <p>
         {t("totals", {
           total: status.total,

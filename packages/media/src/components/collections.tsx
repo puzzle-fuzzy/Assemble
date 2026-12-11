@@ -20,7 +20,6 @@ import { DataTable, type DataTableColumn } from "@assemble/ui/data-table";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -257,7 +256,6 @@ function CollectionsContent({
           <Card>
             <CardHeader>
               <CardTitle>{t("collections.title")}</CardTitle>
-              <CardDescription>{t("collections.hint")}</CardDescription>
             </CardHeader>
             <CardContent className="flex flex-wrap gap-2">
               {toolbarActions}
@@ -477,15 +475,15 @@ function CollectionsContent({
         }}
       >
         <DialogContent
+          aria-describedby={undefined}
           className={
             presentation === "management"
               ? "media-management-dialog max-h-[90svh] overflow-y-auto sm:max-w-6xl"
               : "max-h-[90svh] overflow-y-auto sm:max-w-3xl"
           }
         >
-          <DialogHeader>
+          <DialogHeader className="sr-only">
             <DialogTitle>{selected?.title}</DialogTitle>
-            <DialogDescription>{t("scope.shared")}</DialogDescription>
           </DialogHeader>
           {selected && (
             <MediaDetails
@@ -573,12 +571,14 @@ function CollectionEditor({
         if (!open && !task.pending) onClose();
       }}
     >
-      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-3xl">
+      <DialogContent
+        className="max-h-[90svh] overflow-y-auto sm:max-w-3xl"
+        aria-describedby={undefined}
+      >
         <DialogHeader>
           <DialogTitle>
             {t(base ? "collections.edit" : "collections.create")}
           </DialogTitle>
-          <DialogDescription>{t("collections.hint")}</DialogDescription>
         </DialogHeader>
         <form
           className="flex flex-col gap-4"

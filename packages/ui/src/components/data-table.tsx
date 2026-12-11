@@ -22,7 +22,6 @@ import {
   Columns3Icon,
   GripVerticalIcon,
   MoreVerticalIcon,
-  MousePointer2Icon,
 } from "lucide-react";
 import {
   type ReactNode,
@@ -468,16 +467,7 @@ export function DataTable<T extends { id: string }>({
                     )}
                   >
                     {header.column.id === "drag" ? (
-                      <span
-                        className="flex items-center justify-center"
-                        title={t("table.reorder")}
-                      >
-                        <MousePointer2Icon
-                          className="size-4"
-                          aria-hidden="true"
-                        />
-                        <span className="sr-only">{t("table.reorder")}</span>
-                      </span>
+                      <span className="sr-only">{t("table.reorder")}</span>
                     ) : header.column.id === "select" ? (
                       <div className="flex items-center justify-center">
                         <Checkbox

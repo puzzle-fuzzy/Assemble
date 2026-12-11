@@ -59,19 +59,17 @@ function fakeMedia() {
   };
   return { calls, source };
 }
-test("桌面维护共享片库，未登录不发片库请求，可打开全站网页", async () => {
+test("未登录不进入片库、不发请求，登录弹窗支持语言切换", async () => {
   const auth = new FakeBridge(snapshot());
   const media = fakeMedia();
   const view = await render(<App bridge={auth} mediaBridge={media.source} />);
   await settle();
-  await click(button(view.host, "影视"));
-  await settle();
-  expect(text(view.host)).toContain("登录后维护共享片库");
-  expect(text(view.host)).not.toContain("共享片名");
-  expect(view.host.querySelector('[role="tablist"]')).toBeNull();
+  expect(button(view.host, "影视")).toBeUndefined();
+  expect(text(document.body)).toContain("需要登录");
+  expect(text(document.body)).not.toContain("共享片名");
   expect(media.calls).toHaveLength(0);
   await act(async () => setLanguage("en"));
-  expect(text(view.host)).toContain("Sign in to manage the shared library");
+  expect(text(document.body)).toContain("Sign in required");
 });
 test("退出账户立即卸载维护界面和仍在等待的旧请求", async () => {
   const auth = new FakeBridge(snapshot({ phase: "signedIn" }));
@@ -116,7 +114,7 @@ test("退出账户立即卸载维护界面和仍在等待的旧请求", async ()
   );
   await settle();
   expect(text(view.host)).not.toContain("迟到旧内容");
-  expect(text(view.host)).toContain("登录后维护共享片库");
+  expect(text(document.body)).toContain("需要登录");
   expect(media.calls.some((path) => path.includes("/private/"))).toBe(false);
 });
 
@@ -211,9 +209,10 @@ test("影视详情通过顶部面包屑返回原查询和页码，没有重复�
   await act(async () => auth.push(snapshot()));
   await settle();
   expect(
-    view.host.querySelector('header [data-slot="breadcrumb-page"]')
-      ?.textContent,
-  ).toBe("Movies & TV");
+    view.host.querySelector('header [data-slot="breadcrumb-page"]'),
+  ).toBeNull();
+  expect(text(document.body)).toContain("Sign in required");
   expect(view.host.querySelector('header a[href="#media"]')).toBeNull();
-  expect(region.textContent).not.toContain("共享片名");
+  expect(document.body.textContent).not.toContain("共享片名");
+  expect(view.host.querySelector("#view-media")).toBeNull();
 });

@@ -12,7 +12,7 @@
   "douyin": "抖音",
   "preferences": "显示设置",
   "enableClipper": "开启本页划词工具",
-  "clipperEnabled": "回到网页选中文字，然后点「保存到备忘录」。",
+  "clipperEnabled": "本页划词工具已开启",
   "error": {
     "BROWSER_MEMO_PAGE_UNAVAILABLE": "此页面无法使用划词工具。",
     "PAGE_UNAVAILABLE": "此页面无法检测视频。",

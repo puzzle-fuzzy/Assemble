@@ -35,7 +35,7 @@ async fn admin_login_and_logout_stay_in_the_browser_without_registering_a_device
         .unwrap();
     let form = send(f.browser.get("/web/login?next=%2Fadmin%2F")).await;
     assert!(form.html.contains("<h1>登录管理控制台</h1>"));
-    assert!(form.html.contains("登录后会直接进入网页管理控制台"));
+    assert_eq!(hidden(&form.html, "next").as_deref(), Some("/admin/"));
     assert!(form.html.contains("/web/forgot?next=%2Fadmin%2F"));
     assert!(!form.html.contains("/desktop/authorize"));
     let csrf = hidden(&form.html, "csrf").unwrap();

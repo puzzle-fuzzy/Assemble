@@ -3,7 +3,6 @@ import type {
   MediaClient,
   MediaCollectionsClient,
 } from "@assemble/media";
-import { Badge } from "@assemble/ui/badge";
 import {
   Card,
   CardContent,
@@ -138,7 +137,6 @@ export function CatalogReader({
               title={resource.value.title}
             />
             <header className="flex min-w-0 flex-col items-start gap-3">
-              <Badge variant="outline">{t("catalog")}</Badge>
               <h1 className="site-heading">{resource.value.title}</h1>
               {resource.value.originalTitle &&
                 resource.value.originalTitle !== resource.value.title && (

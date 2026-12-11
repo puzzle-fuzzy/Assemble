@@ -1,4 +1,3 @@
-import { Alert, AlertTitle } from "@assemble/ui/alert";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -11,6 +10,7 @@ import {
   AlertDialogTrigger,
 } from "@assemble/ui/alert-dialog";
 import { Button } from "@assemble/ui/button";
+import { ErrorToast } from "@assemble/ui/sonner";
 import { useEffect, useRef, useState } from "react";
 import {
   type AccessFailure,
@@ -103,15 +103,15 @@ export function AccountSuspension({
             {t(`account.${action}Description`)}
           </AlertDialogDescription>
         </AlertDialogHeader>
-        {failure && (
-          <Alert variant="destructive">
-            <AlertTitle>
-              {t(`account.error.${failure}`, {
-                defaultValue: t("account.error.unavailable"),
-              })}
-            </AlertTitle>
-          </Alert>
-        )}
+        <ErrorToast
+          message={
+            failure
+              ? t(`account.error.${failure}`, {
+                  defaultValue: t("account.error.unavailable"),
+                })
+              : null
+          }
+        />
         <AlertDialogFooter>
           <AlertDialogCancel disabled={pending}>
             {t("account.cancel")}

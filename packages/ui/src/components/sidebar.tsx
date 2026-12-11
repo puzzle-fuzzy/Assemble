@@ -1,13 +1,13 @@
 import { Button } from "@assemble/ui/components/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@assemble/ui/components/dialog";
 import { Input } from "@assemble/ui/components/input";
 import { Separator } from "@assemble/ui/components/separator";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@assemble/ui/components/sheet";
 import { Skeleton } from "@assemble/ui/components/skeleton";
 import {
   Tooltip,
@@ -178,27 +178,28 @@ function Sidebar({
 
   if (isMobile) {
     return (
-      <Sheet open={openMobile} onOpenChange={setOpenMobile} {...props}>
-        <SheetContent
+      <Dialog open={openMobile} onOpenChange={setOpenMobile}>
+        <DialogContent
           dir={dir}
           data-sidebar="sidebar"
           data-slot="sidebar"
           data-mobile="true"
-          className="w-(--sidebar-width) bg-sidebar p-0 text-sidebar-foreground [&>button]:hidden"
+          className="flex max-h-[85dvh] w-(--sidebar-width) flex-col overflow-y-auto bg-sidebar p-0 pt-10 text-sidebar-foreground"
           style={
             {
               "--sidebar-width": SIDEBAR_WIDTH_MOBILE,
             } as React.CSSProperties
           }
-          side={side}
         >
-          <SheetHeader className="sr-only">
-            <SheetTitle>{t("sidebar")}</SheetTitle>
-            <SheetDescription>{t("sidebarDescription")}</SheetDescription>
-          </SheetHeader>
-          <div className="flex h-full w-full flex-col">{children}</div>
-        </SheetContent>
-      </Sheet>
+          <DialogHeader className="sr-only">
+            <DialogTitle>{t("sidebar")}</DialogTitle>
+            <DialogDescription>{t("sidebarDescription")}</DialogDescription>
+          </DialogHeader>
+          <div className="flex min-h-0 w-full flex-col" {...props}>
+            {children}
+          </div>
+        </DialogContent>
+      </Dialog>
     );
   }
 

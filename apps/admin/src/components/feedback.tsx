@@ -1,4 +1,3 @@
-import { Alert, AlertDescription, AlertTitle } from "@assemble/ui/alert";
 import { Button } from "@assemble/ui/button";
 import {
   Empty,
@@ -9,7 +8,8 @@ import {
   EmptyTitle,
 } from "@assemble/ui/empty";
 import { LoadingState } from "@assemble/ui/loading-state";
-import { AlertCircleIcon, LogInIcon, ShieldXIcon } from "lucide-react";
+import { ErrorToast } from "@assemble/ui/sonner";
+import { LogInIcon, ShieldXIcon } from "lucide-react";
 import type { AccessFailure, RequestFailure } from "../lib/api";
 import { useAdminTranslation } from "../lib/i18n";
 
@@ -27,28 +27,23 @@ export function RequestError({
 }) {
   const { t } = useAdminTranslation();
   return (
-    <Alert variant="destructive">
-      <AlertCircleIcon aria-hidden="true" />
-      <AlertTitle>
-        {t(
+    <>
+      <ErrorToast
+        message={t(
           failure === "notFound"
             ? "error.notFoundTitle"
             : "error.unavailableTitle",
         )}
-      </AlertTitle>
-      <AlertDescription>
-        <p>
-          {t(
-            failure === "notFound"
-              ? "error.notFoundDescription"
-              : "error.unavailableDescription",
-          )}
-        </p>
-        <Button variant="outline" size="default" onClick={retry}>
-          {t("common.retry")}
-        </Button>
-      </AlertDescription>
-    </Alert>
+        description={t(
+          failure === "notFound"
+            ? "error.notFoundDescription"
+            : "error.unavailableDescription",
+        )}
+      />
+      <Button variant="outline" size="default" onClick={retry}>
+        {t("common.retry")}
+      </Button>
+    </>
   );
 }
 
@@ -57,13 +52,15 @@ export function NoResults({
   description,
 }: {
   title: string;
-  description: string;
+  description?: string;
 }) {
   return (
     <Empty>
       <EmptyHeader>
         <EmptyTitle>{title}</EmptyTitle>
-        <EmptyDescription>{description}</EmptyDescription>
+        {description ? (
+          <EmptyDescription>{description}</EmptyDescription>
+        ) : null}
       </EmptyHeader>
     </Empty>
   );
@@ -85,13 +82,11 @@ export function AccessRequired({ failure }: { failure: AccessFailure }) {
         <EmptyTitle>
           {t(signedOut ? "access.signedOutTitle" : "access.forbiddenTitle")}
         </EmptyTitle>
-        <EmptyDescription>
-          {t(
-            signedOut
-              ? "access.signedOutDescription"
-              : "access.forbiddenDescription",
-          )}
-        </EmptyDescription>
+        {signedOut ? (
+          <EmptyDescription>
+            {t("access.signedOutDescription")}
+          </EmptyDescription>
+        ) : null}
       </EmptyHeader>
       <EmptyContent>
         <Button asChild>

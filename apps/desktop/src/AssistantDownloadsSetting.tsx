@@ -1,4 +1,4 @@
-import { FieldError } from "@assemble/ui/field";
+import { ErrorToast } from "@assemble/ui/sonner";
 import { Switch } from "@assemble/ui/switch";
 import { useState } from "react";
 import { type Bridge, toBridgeError } from "@/lib/bridge";
@@ -41,7 +41,7 @@ export function AssistantDownloadsSetting({
           onCheckedChange={(checked) => void change(checked)}
         />
       </div>
-      {error ? <FieldError>{downloadError(error)}</FieldError> : null}
+      <ErrorToast message={error ? downloadError(error) : null} />
     </div>
   );
 }

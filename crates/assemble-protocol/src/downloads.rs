@@ -9,6 +9,7 @@ use crate::primitives::Timestamp;
 pub enum DownloadKind {
     Hls,
     Douyin,
+    Bilibili,
     Video,
     Magnet,
 }

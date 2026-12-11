@@ -24,7 +24,8 @@
     "**/PRODUCT.md": true,
     "**/.codegraph": true,
     "**/.cargo": true,
-    "**/.agents": true
+    "**/.agents": true,
+    "**/skills-lock.json": true
   },
   "editor.cursorSmoothCaretAnimation": "on",
   "workbench.tree.indent": 10,

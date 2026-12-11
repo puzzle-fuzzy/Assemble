@@ -12,6 +12,7 @@ import {
   button,
   cleanup,
   click,
+  errorToastText,
   render,
   search,
   settle,
@@ -270,7 +271,10 @@ test("a stopped DHT lookup failure can retry the same hash using only reads", as
   await waitForText(host, "sample.txt");
   const { dialog, input } = await openQuery(host);
   await enter(input, samples.detail.id);
-  await waitForText(dialog, zh.errors.unavailable);
+  await waitFor(
+    () => errorToastText().includes(zh.errors.unavailable),
+    "错误 toast",
+  );
   expect(dialog.textContent).not.toContain("尚未收录");
   expect(button(dialog, "查询元数据").disabled).toBe(true);
   expect(detailReads()).toHaveLength(1);
@@ -684,7 +688,10 @@ test("invalid queries show a fixed error and closing details aborts the request"
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
   await click(button(dialog, "查询元数据"));
-  await waitForText(dialog, "请输入有效的 Info-hash");
+  await waitFor(
+    () => errorToastText().includes("请输入有效的 Info-hash"),
+    "错误 toast",
+  );
   expect(dialog.textContent).not.toContain("untrusted secret");
   await click(button(dialog, "关闭"));
   handle = (path, init) =>

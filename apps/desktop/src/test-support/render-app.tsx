@@ -8,6 +8,8 @@ import { button, click, render, settle } from "@/test-support/dom";
 export async function renderApp(source: Bridge, section?: string) {
   const view = await render(<App bridge={source} />);
   await settle();
+  // 登录拦截期间没有业务导航，测试应直接操作弹窗。
+  if (!view.host.querySelector('[data-slot="sidebar"]')) return view;
   if (section === "账户" || section === "账户中心")
     await navigateAccount(view.host);
   else if (section === "设置") await navigateSettings(view.host);

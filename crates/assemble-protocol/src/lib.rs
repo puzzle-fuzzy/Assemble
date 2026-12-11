@@ -39,6 +39,7 @@ pub mod origin;
 pub mod pairing;
 pub mod preview;
 pub mod primitives;
+pub mod quick_transfer;
 pub mod releases;
 pub mod remote;
 pub mod schedule;

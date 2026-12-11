@@ -1668,6 +1668,10 @@ impl<R: tauri::Runtime> AppState<R> {
 
     // ---- 钥匙串 ----
 
+    pub(crate) fn secret_store(&self) -> Option<Arc<dyn SecretStore>> {
+        self.secrets.clone()
+    }
+
     /// 取出保存过的会话；没有保存过时为 `None`。
     pub fn stored_session(&self) -> Result<Option<Stored>, SessionStoreError> {
         let Some(secrets) = &self.secrets else {

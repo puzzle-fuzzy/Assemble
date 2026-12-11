@@ -3,11 +3,12 @@
 // 它是一个单独的窗口，只认标识：要发的文件、账户里的设备、每一条传输。
 // 文件在哪、怎么上传，都在 Rust 那边。挑文件、选设备、发出去，点三下就结束。
 
-import { Alert, AlertDescription } from "@assemble/ui/alert";
 import { DisplayPreferencesMenu } from "@assemble/ui/display-preferences";
 import { Item, ItemContent, ItemTitle } from "@assemble/ui/item";
+import { ErrorToast, Toaster } from "@assemble/ui/sonner";
 import { ArrowRight, Cloud, File, Monitor } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { DesktopSessionGate } from "@/components/desktop-session-gate";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
@@ -195,32 +196,31 @@ export function SendPanel({ bridge: source = bridge }: SendPanelProps) {
     }
   }
 
+  if (!signedIn)
+    return (
+      <DesktopSessionGate
+        source={source}
+        snapshot={snapshot}
+        loadError={loadError}
+        onClose={() => source.closeSendPanel()}
+      />
+    );
+
   return (
     <main className="flex min-h-screen w-full flex-col gap-4 bg-background px-5 py-5 text-foreground">
+      <Toaster closeButton containerAriaLabel={uiText("actionNotifications")} />
       <header className="flex items-center justify-between gap-3">
         <h1 className="text-base leading-none font-semibold">{panelTitle}</h1>
         <DisplayPreferencesMenu />
       </header>
-      {loadError ? (
-        <Alert variant="destructive">
-          <AlertDescription>{loadError}</AlertDescription>
-        </Alert>
-      ) : null}
+      <ErrorToast message={loadError} />
+      <ErrorToast
+        message={problem ? messageFor(toBridgeError({ code: problem })) : null}
+      />
       {!snapshot ? (
         <p className="text-sm text-muted-foreground">
           {uiText("openingEllipsis")}
         </p>
-      ) : null}
-
-      {snapshot && !signedIn ? (
-        <>
-          <p className="text-sm text-muted-foreground">
-            {uiText("signInFromTheMainAssembleWindowToSendFiles")}
-          </p>
-          <Button variant="outline" onClick={() => void source.openMain()}>
-            {uiText("openAssemble")}
-          </Button>
-        </>
       ) : null}
 
       {snapshot && signedIn && !draft && !sent ? (
@@ -317,13 +317,6 @@ export function SendPanel({ bridge: source = bridge }: SendPanelProps) {
               {uiText("phoneCannotReceiveYet")}
             </p>
           ) : null}
-          {problem ? (
-            <Alert variant="destructive">
-              <AlertDescription>
-                {messageFor(toBridgeError({ code: problem }))}
-              </AlertDescription>
-            </Alert>
-          ) : null}
         </>
       ) : null}
 
@@ -371,13 +364,6 @@ export function SendPanel({ bridge: source = bridge }: SendPanelProps) {
                 : uiText("thisWindowClosesWhenTheTransferFinishes")}
             </p>
           )}
-          {problem ? (
-            <Alert variant="destructive">
-              <AlertDescription>
-                {messageFor(toBridgeError({ code: problem }))}
-              </AlertDescription>
-            </Alert>
-          ) : null}
         </>
       ) : null}
     </main>

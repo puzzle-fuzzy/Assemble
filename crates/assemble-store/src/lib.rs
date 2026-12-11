@@ -13,5 +13,6 @@
 pub mod json;
 pub mod logfile;
 pub mod notifications;
+pub mod remote;
 pub mod scope;
 pub mod secret;

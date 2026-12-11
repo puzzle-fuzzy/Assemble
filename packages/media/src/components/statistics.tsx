@@ -1,11 +1,5 @@
 import { Button } from "@assemble/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@assemble/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@assemble/ui/card";
 import { DataTable } from "@assemble/ui/data-table";
 import { RefreshCwIcon } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -96,7 +90,6 @@ function StatisticsContent({
         <Card>
           <CardHeader>
             <CardTitle>{t("statistics.title")}</CardTitle>
-            <CardDescription>{t("statistics.hint")}</CardDescription>
           </CardHeader>
           <CardContent>
             <Button

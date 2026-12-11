@@ -3,6 +3,7 @@
 
 import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { toast } from "sonner";
 
 export interface Rendered {
   host: HTMLElement;
@@ -32,12 +33,24 @@ export async function render(ui: ReactElement): Promise<Rendered> {
 
 /** 卸载这次测试挂载的所有组件。测试结束后调用。 */
 export async function cleanup() {
-  for (const { root, host } of mounted.splice(0)) {
-    await act(async () => {
-      root.unmount();
-    });
+  const views = mounted.splice(0);
+  await act(async () => {
+    for (const { root } of views) root.unmount();
+    toast.dismiss();
+  });
+  for (const { host } of views) {
     host.remove();
   }
+}
+
+/** 独立业务组件不挂通知容器，通过 Sonner 的公开状态核对其错误通知。 */
+export function errorToastText() {
+  return toast
+    .getToasts()
+    .flatMap((item) =>
+      "type" in item && item.type === "error" ? [item.title] : [],
+    )
+    .join("\n");
 }
 
 /** 等待已排队的回调与零延时定时器跑完。 */

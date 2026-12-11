@@ -1,4 +1,5 @@
 import { DisplayPreferencesMenu } from "@assemble/ui/display-preferences";
+import { Toaster } from "@assemble/ui/sonner";
 import { useCallback, useEffect, useState } from "react";
 import { AdminShell } from "./components/admin-shell";
 import {
@@ -11,6 +12,15 @@ import { useAdminTranslation } from "./lib/i18n";
 import { useResource } from "./lib/use-resource";
 
 export function App() {
+  return (
+    <>
+      <Toaster closeButton />
+      <AdminContent />
+    </>
+  );
+}
+
+function AdminContent() {
   const { t } = useAdminTranslation();
   const [accessFailure, setAccessFailure] = useState<AccessFailure | null>(
     null,

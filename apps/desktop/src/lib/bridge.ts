@@ -81,6 +81,7 @@ export type { UnlistenFn } from "@tauri-apps/api/event";
 
 /** 状态变化时 Rust 发来的事件名。 */
 export const SNAPSHOT_EVENT = "assemble://snapshot";
+export const MAIN_WINDOW_MAXIMIZED_EVENT = "assemble://main-window-maximized";
 
 /** 命令没有完成。`code` 是稳定错误码，`message` 仅供诊断，不显示给用户。 */
 export class BridgeError extends Error {
@@ -93,8 +94,18 @@ export class BridgeError extends Error {
   }
 }
 
+export type AboutLink = "service" | "repository" | "developer";
+
 export interface Bridge {
+  openAboutLink(target: AboutLink): Promise<void>;
   mainWindowAlwaysOnTop(enabled?: boolean): Promise<boolean>;
+  mainWindowIsMaximized(): Promise<boolean>;
+  mainWindowMinimize(): Promise<void>;
+  mainWindowToggleMaximize(): Promise<void>;
+  mainWindowClose(): Promise<void>;
+  subscribeMainWindowMaximized(
+    listener: (maximized: boolean) => void,
+  ): Promise<UnlistenFn>;
   driveTrash: TrashSource;
   driveTree: DriveTreeSource;
   systemNotificationsRefresh(): Promise<Snapshot>;
@@ -152,6 +163,7 @@ export interface Bridge {
   driveUpload(): Promise<Snapshot>;
   /** 把云盘里的一个文件取回到接收位置。 */
   driveDownload(fileId: string): Promise<Snapshot>;
+  drivePreviewAvailable(fileId: string, signal: AbortSignal): Promise<boolean>;
   drivePreview(fileId: string, signal: AbortSignal): Promise<PreviewResource>;
   /** 给云盘文件改名；名字不是本机路径。 */
   driveRename(fileId: string, name: string): Promise<Snapshot>;
@@ -229,6 +241,23 @@ export interface Bridge {
 }
 
 export const bridge: Bridge = {
+  mainWindowIsMaximized: () =>
+    run(async () => {
+      const value = await invoke<unknown>("main_window_is_maximized");
+      if (typeof value === "boolean") return value;
+      throw new BridgeError(
+        "INVALID_STATE",
+        "the window maximize state is invalid",
+      );
+    }),
+  mainWindowMinimize: () => run(() => invoke<void>("main_window_minimize")),
+  mainWindowToggleMaximize: () =>
+    run(() => invoke<void>("main_window_toggle_maximize")),
+  mainWindowClose: () => run(() => invoke<void>("main_window_close")),
+  subscribeMainWindowMaximized: (listener) =>
+    listen<unknown>(MAIN_WINDOW_MAXIMIZED_EVENT, (event) => {
+      if (typeof event.payload === "boolean") listener(event.payload);
+    }),
   mainWindowAlwaysOnTop: (enabled) =>
     run(async () => {
       const value = await invoke<unknown>("main_window_always_on_top", {
@@ -359,6 +388,16 @@ export const bridge: Bridge = {
   driveUpload: () => checked(() => invoke<unknown>("drive_upload")),
   driveDownload: (fileId) =>
     checked(() => invoke<unknown>("drive_download", { fileId })),
+  drivePreviewAvailable: async (fileId, signal) => {
+    if (signal.aborted)
+      throw new BridgeError("CANCELLED", "preview check closed");
+    const value = await invoke<unknown>("drive_preview_available", { fileId });
+    if (signal.aborted)
+      throw new BridgeError("CANCELLED", "preview check closed");
+    if (typeof value !== "boolean")
+      throw new BridgeError("INVALID_RESPONSE", "invalid preview availability");
+    return value;
+  },
   drivePreview: async (fileId, signal) => {
     const requestId = crypto.randomUUID();
     const close = () => {
@@ -415,6 +454,7 @@ export const bridge: Bridge = {
     invoke<void>("close_send_panel", ifIdle === undefined ? {} : { ifIdle }),
   openMain: () => invoke<void>("open_main"),
   openPublicMedia: () => invoke<void>("open_public_media"),
+  openAboutLink: (target) => invoke<void>("open_about_link", { target }),
   openRecordLocation: (resource, id, label) =>
     invoke<void>("open_record_location", { resource, id, label }),
   cancelTransfer: (transferId) =>

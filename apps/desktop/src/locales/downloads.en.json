@@ -1,10 +1,12 @@
 {
   "title": "Network downloads",
   "new": "New download",
-  "description": "Download M3U8 streams, public Douyin videos or magnets to this computer.",
+  "description": "Download M3U8 streams, public Douyin or Bilibili videos, or magnet links to this computer.",
   "source": "Source type",
   "hls": "M3U8",
-  "douyin": "Douyin video",
+  "douyin": "Douyin",
+  "bilibili": "Bilibili",
+  "bilibiliAddress": "Bilibili video URL or shared text",
   "address": "Video URL or shared text",
   "hlsAddress": "M3U8 download link",
   "addressHint": "Paste the full URL, or the entire Douyin share message.",
@@ -41,7 +43,7 @@
   "error": {
     "SETTINGS_SAVE_FAILED": "Settings were not saved. Check local disk space and permissions, then try again.",
     "DOWNLOAD_ASSISTANT_DISABLED": "Assistant downloads are disabled. Enable them in Settings from the account menu.",
-    "DOWNLOAD_INVALID_SOURCE": "Enter a valid download link, magnet URI or Douyin share message.",
+    "DOWNLOAD_INVALID_SOURCE": "Enter a valid download link, magnet URI or video share message.",
     "IMPORT_DOWNLOAD_LINK_NEEDED": "Could not get the video from this file. Paste the link used to download the M3U8 file and select the file again, or use the browser extension.",
     "DOWNLOAD_SOURCE_UNAVAILABLE": "The source is unavailable or expired. Obtain a new URL.",
     "DOWNLOAD_NETWORK": "The network connection failed. Try again later.",
@@ -66,7 +68,7 @@
   },
   "magnet": "Magnet link",
   "magnetAddress": "Magnet URI",
-  "magnetHint": "Assemble resolves and downloads the torrent on the server, then saves files here over HTTPS. BT upload is capped at 256 KiB/s and stops at completion. Pause or quit stops the server task; lost connections pause after the timeout. Resume manually after restart.",
+  "magnetHint": "Downloads run on the server. Upload is capped at 256 KiB/s and stops at completion. Pausing, quitting or disconnecting pauses the task; resume manually after restart.",
   "files": "Select files",
   "selectedFiles": "{{count}} files selected · {{size}}",
   "selectAll": "Select all",
@@ -77,5 +79,9 @@
   "paused": "Paused · ready to resume",
   "openFolder": "Open download folder",
   "hostedMagnet": "Server download",
-  "receiving": "Saving to this computer"
+  "receiving": "Saving to this computer",
+  "history": "Download history",
+  "historyEmpty": "No download history yet",
+  "activeDownloads": "Active downloads",
+  "defaultFolder": "Network downloads"
 }

@@ -51,7 +51,10 @@ struct Context {
     created: Instant,
 }
 #[derive(Clone, Default)]
-pub(crate) struct Sessions(Arc<Mutex<HashMap<String, Context>>>);
+pub(crate) struct Sessions(
+    Arc<Mutex<HashMap<String, Context>>>,
+    Arc<Mutex<Option<zeroize::Zeroizing<[u8; 32]>>>>,
+);
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Heartbeat {
@@ -212,6 +215,7 @@ impl Sessions {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clear();
+        *self.1.lock().unwrap_or_else(PoisonError::into_inner) = None;
     }
     pub fn remove(&self, id: &str) {
         self.0
@@ -441,6 +445,19 @@ impl Sessions {
     }
 }
 impl Client {
+    /// 只由 Rust 壳从系统钥匙串加载；不改变每场会话的新鲜临时密钥。
+    pub fn set_remote_identity(&self, private: zeroize::Zeroizing<[u8; 32]>) {
+        *self
+            .remote_security
+            .1
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(private);
+    }
+    pub fn remote_peer_identity(&self, id: &str) -> Option<[u8; 32]> {
+        self.remote_security
+            .with(id, |context| Ok(context.cipher()?.peer_identity()))
+            .ok()
+    }
     pub fn remote_verification(&self, id: &str) -> Option<String> {
         self.remote_security
             .with(id, |context| Ok(context.cipher()?.code().to_owned()))
@@ -471,8 +488,17 @@ impl Client {
             }
             self.remote_security.remove(&id);
         }
-        let (initiator, offer) =
-            Initiator::start(host_id).map_err(|_| ClientError::InvalidRequest)?;
+        let (initiator, offer) = match self
+            .remote_security
+            .1
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+        {
+            Some(private) => Initiator::with_identity(host_id, private),
+            None => Initiator::start(host_id),
+        }
+        .map_err(|_| ClientError::InvalidRequest)?;
         let input = WireCreate {
             host_id: host_id.into(),
             version: SECURE_VERSION,
@@ -532,8 +558,17 @@ impl Client {
                 let offer = STANDARD
                     .decode(&handshake.offer)
                     .map_err(|_| ClientError::InvalidResponse)?;
-                let (responder, response) = Responder::start(&binding(session), &offer)
-                    .map_err(|_| ClientError::InvalidResponse)?;
+                let (responder, response) = match self
+                    .remote_security
+                    .1
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .as_ref()
+                {
+                    Some(private) => Responder::with_identity(&binding(session), &offer, private),
+                    None => Responder::start(&binding(session), &offer),
+                }
+                .map_err(|_| ClientError::InvalidResponse)?;
                 contexts.insert(
                     session.id.clone(),
                     Context::new(

@@ -33,6 +33,7 @@ use crate::web::LoginThrottle;
 /// 所有请求处理器共享的状态。
 #[derive(Debug)]
 pub struct AppState {
+    pub quick_transfer: assemble_quick_transfer::Rooms,
     /// 仅签署本进程内的日程查询游标；随机源不可用时拒绝查询，不降级成可篡改游标。
     pub agenda_cursor_key: crate::planner::agenda::CursorKey,
     pub remote: crate::remote::RemoteSessions,
@@ -62,6 +63,7 @@ pub struct AppState {
 impl AppState {
     pub fn new(pool: SqlitePool, config: Config) -> Self {
         Self {
+            quick_transfer: assemble_quick_transfer::Rooms::default(),
             agenda_cursor_key: crate::planner::agenda::CursorKey::default(),
             remote: crate::remote::RemoteSessions::default(),
             magnets: Arc::new(crate::magnets::Runtime::default()),
@@ -163,6 +165,9 @@ pub fn router(state: Shared) -> Router {
         .merge(crate::magnets::routes())
         .merge(crate::planner::locations::routes())
         .merge(crate::remote::routes())
+        .merge(crate::quick_transfer::routes(
+            &state.config.quick_web_assets_dir,
+        ))
         // 桌面端自动更新：清单和更新包，谁都能读
         .merge(crate::updates::routes())
         .merge(crate::admin_assets::routes(&state.config.admin_assets_dir))
@@ -374,6 +379,7 @@ pub async fn serve_until(
     let shutdown = async move {
         waiting.cancelled().await;
         tracing::info!("shutting down");
+        closing.quick_transfer.clear();
         closing.sites.stop_uploads();
         // 事件流是永不主动结束的长连接。不先收掉它们，优雅退出会一直等下去。
         closing.hub.close();
@@ -399,6 +405,7 @@ pub async fn serve_until(
     };
     // HTTP 出错或宽限到期时，优雅退出 future 也可能被取消，仍显式回收采集任务。
     cleanup.sites.stop_uploads();
+    cleanup.quick_transfer.clear();
     cleanup.magnets.shutdown().await;
     cleanup.dht.shutdown().await;
     result

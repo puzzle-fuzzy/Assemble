@@ -35,6 +35,7 @@ import {
   InputGroupInput,
 } from "./input-group";
 import { LoadingState } from "./loading-state";
+import { ErrorToast } from "./sonner";
 
 type Operation =
   | { mode: "move"; entry: DriveEntry }
@@ -216,7 +217,7 @@ export function TrashConfirm({
         ) : null}
         {error ? (
           <div className="flex flex-col items-start gap-2">
-            <p role="alert">{t(error)}</p>
+            <ErrorToast message={t(error)} />
             {operation.mode !== "purge" ? (
               <Button
                 variant="outline"
@@ -569,7 +570,6 @@ export function DriveTrashBrowser({
             <LoadingState label={t("loading")} />
           ) : error ? (
             <div className="flex flex-col items-center gap-2">
-              <p role="alert">{t(error)}</p>
               <Button
                 variant="outline"
                 onClick={() => setRevision((v) => v + 1)}
@@ -582,7 +582,7 @@ export function DriveTrashBrowser({
           )
         }
       />
-      {error && data ? <p role="alert">{t(error)}</p> : null}
+      <ErrorToast message={error ? t(error) : null} />
       {operation ? (
         <TrashConfirm
           source={source}

@@ -13,6 +13,7 @@ use serde::Deserialize;
 pub enum Kind {
     Hls,
     Douyin,
+    Bilibili,
     Video,
     Magnet,
 }
@@ -82,6 +83,7 @@ impl Preview {
             kind: match self.kind {
                 Kind::Hls => DownloadKind::Hls,
                 Kind::Douyin => DownloadKind::Douyin,
+                Kind::Bilibili => DownloadKind::Bilibili,
                 Kind::Video => DownloadKind::Video,
                 Kind::Magnet => DownloadKind::Magnet,
             },

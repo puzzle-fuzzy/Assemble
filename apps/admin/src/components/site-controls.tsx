@@ -1,6 +1,6 @@
-import { Alert, AlertDescription } from "@assemble/ui/alert";
 import { Button } from "@assemble/ui/button";
 import { Empty, EmptyHeader, EmptyTitle } from "@assemble/ui/empty";
+import { ErrorToast } from "@assemble/ui/sonner";
 import { ExternalLinkIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -71,11 +71,9 @@ export function useSiteMutation(
 export function SiteFailure({ failure }: { failure: string }) {
   const { t } = useSitesTranslation();
   return (
-    <Alert variant="destructive">
-      <AlertDescription>
-        {t(`error.${failure}`, { defaultValue: t("error.unavailable") })}
-      </AlertDescription>
-    </Alert>
+    <ErrorToast
+      message={t(`error.${failure}`, { defaultValue: t("error.unavailable") })}
+    />
   );
 }
 
@@ -83,14 +81,12 @@ export function SiteLoadFailure({ retry }: { retry: () => void }) {
   const { t } = useSitesTranslation();
   const { t: admin } = useAdminTranslation();
   return (
-    <Alert variant="destructive">
-      <AlertDescription className="flex flex-wrap items-center gap-2">
-        {t("loadFailed")}
-        <Button variant="outline" onClick={retry}>
-          {admin("common.retry")}
-        </Button>
-      </AlertDescription>
-    </Alert>
+    <>
+      <ErrorToast message={t("loadFailed")} />
+      <Button variant="outline" onClick={retry}>
+        {admin("common.retry")}
+      </Button>
+    </>
   );
 }
 

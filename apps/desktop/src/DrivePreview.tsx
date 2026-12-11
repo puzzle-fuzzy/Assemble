@@ -8,7 +8,7 @@ import {
 } from "@assemble/ui/dialog";
 import { FilePreviewContent } from "@assemble/ui/file-preview";
 import { useUiTranslation } from "@assemble/ui/lib/i18n";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { type Bridge, toBridgeError } from "./lib/bridge";
 import { uiText } from "./lib/i18n";
@@ -26,10 +26,36 @@ export function DrivePreviewAction({
 }) {
   const { t } = useUiTranslation();
   const [open, setOpen] = useState(false);
+  const [availability, setAvailability] = useState<{
+    source: Bridge;
+    fileId: string;
+    available: boolean;
+  } | null>(null);
+  useEffect(() => {
+    const abort = new AbortController();
+    void source.drivePreviewAvailable(file.id, abort.signal).then(
+      (available) => {
+        if (!abort.signal.aborted)
+          setAvailability({ source, fileId: file.id, available });
+      },
+      () => {
+        // 未确认可预览时不提供入口；取回文件仍走原有操作。
+        if (!abort.signal.aborted)
+          setAvailability({ source, fileId: file.id, available: false });
+      },
+    );
+    return () => abort.abort();
+  }, [source, file.id]);
   const load = useCallback(
     (signal: AbortSignal) => source.drivePreview(file.id, signal),
     [source, file.id],
   );
+  if (
+    availability?.source !== source ||
+    availability.fileId !== file.id ||
+    !availability.available
+  )
+    return null;
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>

@@ -14,6 +14,7 @@ import {
   useDriveTreeTranslation,
 } from "@assemble/ui/lib/drive-tree-i18n";
 import { LoadingState } from "@assemble/ui/loading-state";
+import { ErrorToast } from "@assemble/ui/sonner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@assemble/ui/tabs";
 import {
   type ReactNode,
@@ -90,8 +91,8 @@ export function DriveWorkspace({
   if (mode === "checking") return <LoadingState label={t("loading")} />;
   if (mode === "failed")
     return (
-      <div role="alert" className="flex flex-col items-start gap-2">
-        <p>{t("loadFailed")}</p>
+      <div className="flex flex-col items-start gap-2">
+        <ErrorToast message={t("loadFailed")} />
         <Button
           variant="outline"
           onClick={() => setRevision((value) => value + 1)}
@@ -255,8 +256,8 @@ function DriveFilesAndTrash({
                 {trashText("unavailable")}
               </p>
             ) : capability === "failed" ? (
-              <div role="alert" className="flex items-center gap-2">
-                <p>{trashText("failed")}</p>
+              <div className="flex items-center gap-2">
+                <ErrorToast message={trashText("failed")} />
                 <Button
                   variant="outline"
                   onClick={() => setProbe((v) => v + 1)}

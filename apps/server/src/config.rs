@@ -35,6 +35,8 @@ pub const SUPER_ADMIN_EMAIL: &str = "ASSEMBLE_SUPER_ADMIN_EMAIL";
 pub const ADMIN_ASSETS_DIR: &str = "ASSEMBLE_ADMIN_ASSETS_DIR";
 pub const MEDIA_WEB_ASSETS_DIR: &str = "ASSEMBLE_MEDIA_WEB_ASSETS_DIR";
 pub const RELEASES_WEB_ASSETS_DIR: &str = "ASSEMBLE_RELEASES_WEB_ASSETS_DIR";
+pub const QUICK_WEB_ASSETS_DIR: &str = "ASSEMBLE_QUICK_WEB_ASSETS_DIR";
+pub const QUICK_STUN_URLS: &str = "ASSEMBLE_QUICK_STUN_URLS";
 const SITES_ORIGIN: &str = "ASSEMBLE_SITES_ORIGIN";
 const SITES_ADDR: &str = "ASSEMBLE_SITES_ADDR";
 const SITES_OPERATOR: &str = "ASSEMBLE_SITES_OPERATOR_DEVICE";
@@ -72,6 +74,8 @@ pub struct Config {
     pub dht: crate::dht::config::Config,
     pub media_web_assets_dir: PathBuf,
     pub releases_web_assets_dir: PathBuf,
+    pub quick_web_assets_dir: PathBuf,
+    pub quick_stun_urls: Vec<String>,
     /// 只有说明了"哪个请求头可信"，服务端才按它区分请求的来源；见 [`crate::source`]。
     pub client_ip_header: Option<axum::http::HeaderName>,
 }
@@ -220,6 +224,13 @@ impl Config {
             releases_web_assets_dir: get(RELEASES_WEB_ASSETS_DIR)
                 .filter(|value| !value.trim().is_empty())
                 .map_or_else(|| PathBuf::from("apps/releases-web/dist"), PathBuf::from),
+            quick_web_assets_dir: get(QUICK_WEB_ASSETS_DIR)
+                .filter(|value| !value.trim().is_empty())
+                .map_or_else(
+                    || PathBuf::from("apps/quick-transfer-web/dist"),
+                    PathBuf::from,
+                ),
+            quick_stun_urls: quick_stun_urls(get(QUICK_STUN_URLS))?,
             client_ip_header: optional(CLIENT_IP_HEADER, get(CLIENT_IP_HEADER), |value| {
                 <axum::http::HeaderName as std::str::FromStr>::from_str(value)
                     .map_err(|_| "要是一个请求头的名字，例如 X-Real-IP".to_owned())
@@ -250,6 +261,8 @@ impl Config {
             admin_assets_dir: PathBuf::from("apps/admin/dist"),
             media_web_assets_dir: PathBuf::from("apps/media-web/dist"),
             releases_web_assets_dir: PathBuf::from("apps/releases-web/dist"),
+            quick_web_assets_dir: PathBuf::from("apps/quick-transfer-web/dist"),
+            quick_stun_urls: vec!["stun:stun.cloudflare.com:3478".to_owned()],
             client_ip_header: None,
         }
     }
@@ -260,6 +273,32 @@ impl Config {
         self.public_origin = origin;
         self
     }
+}
+
+fn quick_stun_urls(value: Option<String>) -> Result<Vec<String>, ConfigError> {
+    let Some(value) = value else {
+        return Ok(vec!["stun:stun.cloudflare.com:3478".to_owned()]);
+    };
+    if value.trim() == "off" {
+        return Ok(Vec::new());
+    }
+    let urls: Vec<_> = value.split(',').map(str::trim).map(str::to_owned).collect();
+    if urls.is_empty()
+        || urls.len() > 4
+        || urls.iter().any(|url| {
+            !(url.starts_with("stun:") || url.starts_with("stuns:"))
+                || url.len() > 256
+                || url.contains(['@', '/', '?', '#'])
+                || url.bytes().any(|byte| !byte.is_ascii_graphic())
+                || url.split_once(':').is_none_or(|(_, host)| host.is_empty())
+        })
+    {
+        return Err(ConfigError::Invalid {
+            variable: QUICK_STUN_URLS,
+            reason: "仅接受至多四个不含凭据的 STUN 地址，或 off".to_owned(),
+        });
+    }
+    Ok(urls)
 }
 
 fn site_config(
@@ -353,6 +392,40 @@ fn hours(value: &str) -> Result<Duration, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quick_stun_configuration_never_accepts_turn_credentials() {
+        assert_eq!(
+            quick_stun_urls(None).unwrap(),
+            ["stun:stun.cloudflare.com:3478"]
+        );
+        assert!(quick_stun_urls(Some("off".to_owned())).unwrap().is_empty());
+        assert_eq!(
+            quick_stun_urls(Some(
+                "stun:one.example:3478, stuns:two.example:5349".to_owned()
+            ))
+            .unwrap()
+            .len(),
+            2
+        );
+        for invalid in [
+            "",
+            "stun:",
+            "turn:server.example",
+            "stun:user:private@server.example",
+            "https://server.example",
+            "stun:server.example?credential=private",
+            "stun:server.example/path",
+            "stun:server example",
+        ] {
+            let error = quick_stun_urls(Some(invalid.to_owned()))
+                .unwrap_err()
+                .to_string();
+            assert!(error.starts_with("ASSEMBLE_QUICK_STUN_URLS is invalid"));
+            assert!(!error.contains("private"));
+        }
+        assert!(quick_stun_urls(Some(["stun:example"; 5].join(","))).is_err());
+    }
 
     #[test]
     fn secret_files_are_read_only_by_rust_and_diagnostics_never_echo_them() {

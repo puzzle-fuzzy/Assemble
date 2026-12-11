@@ -254,6 +254,32 @@ export function transfer(overrides: Partial<TransferView> = {}): TransferView {
 
 /** 记录调用、可注入失败的替身桥接。 */
 export class FakeBridge implements Bridge {
+  private maximized = false;
+  private maximizeListeners = new Set<(maximized: boolean) => void>();
+
+  mainWindowIsMaximized() {
+    return Promise.resolve(this.maximized);
+  }
+  mainWindowMinimize() {
+    return this.answer("mainWindowMinimize", undefined);
+  }
+  async mainWindowToggleMaximize() {
+    await this.answer("mainWindowToggleMaximize", undefined);
+    this.pushMainWindowMaximized(!this.maximized);
+  }
+  mainWindowClose() {
+    return this.answer("mainWindowClose", undefined);
+  }
+  subscribeMainWindowMaximized(listener: (maximized: boolean) => void) {
+    this.maximizeListeners.add(listener);
+    return Promise.resolve(() => {
+      this.maximizeListeners.delete(listener);
+    });
+  }
+  pushMainWindowMaximized(value: boolean) {
+    this.maximized = value;
+    for (const listener of this.maximizeListeners) listener(value);
+  }
   private revision: bigint;
   private pinned = false;
 
@@ -488,6 +514,9 @@ export class FakeBridge implements Bridge {
   driveDownload(fileId: string) {
     return this.answer(`driveDownload:${fileId}`, this.current);
   }
+  drivePreviewAvailable(_fileId: string, _signal: AbortSignal) {
+    return Promise.resolve(true);
+  }
   drivePreview(
     fileId: string,
     _signal: AbortSignal,
@@ -524,6 +553,9 @@ export class FakeBridge implements Bridge {
 
   openPublicMedia() {
     return this.answer("openPublicMedia", undefined);
+  }
+  openAboutLink(target: import("@/lib/bridge").AboutLink) {
+    return this.answer(`openAboutLink:${target}`, undefined);
   }
   openRecordLocation(resource: string, id: string, label: string) {
     return this.answer(

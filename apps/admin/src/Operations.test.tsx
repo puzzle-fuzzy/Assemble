@@ -9,6 +9,7 @@ import {
   button,
   cleanup,
   click,
+  errorToastText,
   navigate,
   render,
   settle,
@@ -159,12 +160,12 @@ test("CSRF 拒绝保留确认框和账户，错误诊断不进入界面，切换
   await details();
   await click(button(document.body, "停用账户"));
   await click(button(alertDialog(), "停用账户"));
-  expect(alertDialog().textContent).toContain("页面校验已失效");
+  expect(errorToastText()).toContain("页面校验已失效");
   expect(document.body.textContent).not.toContain("private Rust diagnostic");
   const count = calls.length;
   await act(async () => setLanguage("en"));
   expect(calls).toHaveLength(count);
-  expect(alertDialog().textContent).toContain("Page verification has expired");
+  expect(errorToastText()).toContain("Page verification has expired");
   expect(alertDialog().textContent).toContain("成员<测试>");
   expect(button(alertDialog(), "Cancel")).toBeDefined();
 });

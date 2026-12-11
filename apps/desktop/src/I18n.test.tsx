@@ -96,6 +96,7 @@ describe("桌面语言切换", () => {
     await click(button(view.host, "上传"));
     expect(text(view.host)).toContain("有文件读不出来");
     await act(async () => setLanguage("en"));
+    await settle();
     expect(text(view.host)).toContain("A file cannot be read.");
     expect(text(view.host)).not.toContain("private diagnostic");
     source.failWith = null;
@@ -154,7 +155,7 @@ describe("桌面语言切换", () => {
     );
   });
 
-  test("已显示的登录超时 toast 原位换语言，不重复或提前回执", async () => {
+  test("登录弹窗内的超时提示原位换语言，不重复或提前回执", async () => {
     const source = new FakeBridge(
       snapshot({
         notice: { kind: "error", message: "等待浏览器登录超时，请重试。" },
@@ -167,9 +168,9 @@ describe("桌面语言切换", () => {
     expect(document.body.textContent).toContain(
       "Browser sign-in timed out. Please try again.",
     );
-    expect(document.body.querySelectorAll("[data-sonner-toast]")).toHaveLength(
-      1,
-    );
+    expect(
+      document.body.querySelectorAll('[data-sonner-toast][data-type="error"]'),
+    ).toHaveLength(1);
     expect(source.calls).not.toContain("dismissNotice");
   });
 
@@ -195,6 +196,7 @@ describe("桌面语言切换", () => {
     await click(destination);
     expect(text(view.host)).toContain("那台设备刚刚下线了");
     await act(async () => setLanguage("en"));
+    await settle();
     expect(document.title).toBe("Send files · Assemble");
     expect(button(view.host, "Upload to cloud drive")).toBeDefined();
     expect(text(destination)).toContain("Send to 工作电脑");

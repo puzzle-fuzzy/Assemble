@@ -383,9 +383,9 @@ test("过期版本需要重新读取，外部链接隔离，错误不显示服�
   sites = [{ ...initialSite, revision: 5 }];
   await click(button(versionRow("version-one"), "发布"));
   await click(button(dialog("alertdialog"), "发布"));
-  await waitForText(
-    dialog("alertdialog"),
-    "站点已被更新，请重新读取后再操作。",
+  await waitFor(
+    () => errorToastText().includes("站点已被更新，请重新读取后再操作。"),
+    "站点错误 toast",
   );
   expect(dialog("alertdialog").textContent).not.toContain(
     "private filesystem diagnosis",
@@ -452,3 +452,5 @@ test("检查结果允许旧版本缺省，拒绝负数或非法字段", () => {
     }),
   ).toThrow("ADMIN_REQUEST_FAILED");
 });
+
+import { errorToastText } from "./test-support/dom";

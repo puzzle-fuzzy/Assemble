@@ -1,5 +1,6 @@
 import { Calendar } from "@assemble/ui/calendar";
 import { LoadingState } from "@assemble/ui/loading-state";
+import { ErrorToast } from "@assemble/ui/sonner";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -214,8 +215,8 @@ export function PlannerAgendaBrowser({
   const resultState = loading ? (
     <LoadingState className="h-32" label={uiText("loadingScheduleEllipsis")} />
   ) : failed ? (
-    <div role="alert" className="flex flex-col gap-2">
-      <p>{uiText("plannerLoadFailed")}</p>
+    <div className="flex flex-col gap-2">
+      <ErrorToast message={uiText("plannerLoadFailed")} />
       <Button
         variant="outline"
         onClick={() => setAttempt((value) => value + 1)}
@@ -376,7 +377,7 @@ export function PlannerAgendaBrowser({
           {contactsLoading ? (
             <LoadingState label={uiText("loadingScheduleEllipsis")} />
           ) : contactsFailed ? (
-            <p role="alert">{uiText("plannerContactLoadFailed")}</p>
+            <ErrorToast message={uiText("plannerContactLoadFailed")} />
           ) : contacts.length ? (
             <div className="flex flex-wrap gap-2">
               {contacts

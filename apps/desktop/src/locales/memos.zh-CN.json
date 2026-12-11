@@ -22,13 +22,10 @@
   "preview": "内容摘要",
   "updatedAt": "更新时间",
   "createdAt": "创建时间",
-  "textHint": "仅支持纯文本，保留换行和空格，最多 100,000 个字符。",
   "titlePlaceholder": "为这段文本取一个标题",
   "textPlaceholder": "输入或粘贴需要保存的文本",
   "empty": "还没有备忘录",
-  "emptyHint": "新建一条，保存经常需要复制的文本。",
   "noMatches": "没有匹配的备忘录",
-  "noMatchesHint": "换一个关键词试试。",
   "loading": "正在加载备忘录",
   "error": "暂时无法读取备忘录",
   "failed": "操作未完成，请重试。",
@@ -36,7 +33,7 @@
   "notFound": "这条备忘录已不存在，请刷新列表。",
   "invalid": "请填写标题和文本；标题最多 200 个字符，正文最多 100,000 个字符。",
   "signIn": "登录后使用备忘录",
-  "privateHint": "备忘录按账号独立保存，切回原账号后可继续查看。",
+  "privateHint": "仅当前账户可见。",
   "openAccount": "前往账户中心",
   "close": "关闭"
 }

@@ -41,6 +41,7 @@ pub mod memos;
 pub mod pairing;
 pub mod planner;
 pub mod presence;
+pub mod quick_transfer;
 pub mod register;
 pub mod releases;
 pub mod remote;

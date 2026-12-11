@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { setLanguage } from "@assemble/display";
 import type { PreviewResource } from "@assemble/ui/lib/file-preview";
-import { act } from "react";
+import { act, useState } from "react";
 import { DrivePreviewAction } from "./DrivePreview";
 import { button, cleanup, click, render, settle } from "./test-support/dom";
 import { FakeBridge, snapshot } from "./test-support/fakes";
@@ -16,6 +16,78 @@ const file = {
   size: 12,
   createdAt: "2026-11-27T01:00:00Z",
 };
+
+function SwitchingPreviewRow({ source }: { source: FakeBridge }) {
+  const [id, setId] = useState(file.id);
+  return (
+    <>
+      <button type="button" onClick={() => setId("file-2")}>
+        切换文件
+      </button>
+      <DrivePreviewAction
+        source={source}
+        file={{ ...file, id }}
+        disabled={false}
+      />
+    </>
+  );
+}
+
+test("检测完成前、不支持或检测失败时不显示预览，不按文件扩展名推断", async () => {
+  const source = new FakeBridge(snapshot({ phase: "signedIn" }));
+  let resolve!: (available: boolean) => void;
+  source.drivePreviewAvailable = () =>
+    new Promise((done) => {
+      resolve = done;
+    });
+  const view = await render(
+    <DrivePreviewAction source={source} file={file} disabled={false} />,
+  );
+  expect(button(view.host, "预览")).toBeUndefined();
+  await act(async () => resolve(false));
+  expect(button(view.host, "预览")).toBeUndefined();
+  expect(source.calls.some((call) => call.startsWith("drivePreview:"))).toBe(
+    false,
+  );
+
+  source.drivePreviewAvailable = async () => true;
+  const supported = await render(
+    <DrivePreviewAction
+      source={source}
+      file={{ ...file, name: "实际为文本.exe" }}
+      disabled={false}
+    />,
+  );
+  expect(button(supported.host, "预览")).toBeDefined();
+
+  source.drivePreviewAvailable = async () => {
+    throw new Error("private diagnostic");
+  };
+  const failed = await render(
+    <DrivePreviewAction source={source} file={file} disabled={false} />,
+  );
+  expect(button(failed.host, "预览")).toBeUndefined();
+  expect(failed.host.textContent).not.toContain("private diagnostic");
+});
+
+test("切换文件和卸载后忽略旧检测，不让上一行的能力打开新文件", async () => {
+  const source = new FakeBridge(snapshot({ phase: "signedIn" }));
+  const checks: {
+    signal: AbortSignal;
+    resolve: (value: boolean) => void;
+  }[] = [];
+  source.drivePreviewAvailable = (_id, signal) =>
+    new Promise((resolve) => checks.push({ signal, resolve }));
+  const view = await render(<SwitchingPreviewRow source={source} />);
+  await click(button(view.host, "切换文件"));
+  expect(checks[0]?.signal.aborted).toBe(true);
+  await act(async () => checks[0]?.resolve(true));
+  expect(button(view.host, "预览")).toBeUndefined();
+  await view.unmount();
+  expect(checks[1]?.signal.aborted).toBe(true);
+  await act(async () => checks[1]?.resolve(true));
+  expect(button(view.host, "预览")).toBeUndefined();
+});
 
 test("预览保留用户文字，双语切换只翻译系统文案，关闭取消读取并返回触发按钮", async () => {
   const source = new FakeBridge(snapshot({ phase: "signedIn" }));
@@ -97,11 +169,11 @@ test("关闭后才到达的结果会释放，错误不回显 Rust 诊断", async
   };
   await click(button(view.host, "预览"));
   const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
-  expect(dialog.textContent).toContain("暂时无法预览");
-  expect(dialog.textContent).not.toContain("credential");
+  expect(errorToastText()).toContain("暂时无法预览");
+  expect(errorToastText()).not.toContain("credential");
   expect(button(dialog, "取回")).toBeDefined();
   await act(async () => setLanguage("en"));
-  expect(dialog.textContent).toContain("This file could not be previewed");
+  expect(errorToastText()).toContain("This file could not be previewed");
   source.drivePreview = async () => ({
     preview: {
       kind: "unsupported",
@@ -116,3 +188,5 @@ test("关闭后才到达的结果会释放，错误不回显 Rust 诊断", async
   expect(dialog.textContent).toContain("Preview is unavailable for this file");
   expect(button(dialog, "Download")).toBeDefined();
 });
+
+import { errorToastText } from "@/test-support/dom";

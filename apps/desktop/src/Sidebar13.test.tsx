@@ -20,7 +20,11 @@ import {
   snapshot,
   transfer,
 } from "@/test-support/fakes";
-import { navigateSettings, renderApp } from "@/test-support/render-app";
+import {
+  navigateAccount,
+  navigateSettings,
+  renderApp,
+} from "@/test-support/render-app";
 
 function resize(width: number, height: number) {
   (
@@ -74,7 +78,9 @@ describe("sidebar-13 整页导航", () => {
   });
 
   test("设置从左下角账户菜单进入，切换后焦点到达页面标题", async () => {
-    const view = await renderApp(new FakeBridge(snapshot()));
+    const view = await renderApp(
+      new FakeBridge(snapshot({ phase: "signedIn" })),
+    );
     await navigateSettings(view.host);
     const heading = view.host.querySelector(
       'header [data-slot="breadcrumb-page"]',
@@ -84,18 +90,18 @@ describe("sidebar-13 整页导航", () => {
     expect(button(view.host, "软件更新")).toBeDefined();
   });
 
-  test("账户中心是菜单中的独立页面，包含登录和设备操作", async () => {
+  test("先在弹窗登录，再通过账户菜单进入设备页面", async () => {
     const source = new FakeBridge(snapshot());
     const view = await renderApp(source);
     expect(button(view.host, "使用浏览器登录")).toBeUndefined();
-    await click(button(view.host, "打开账户中心"));
+    await click(button(document.body, "使用浏览器登录"));
+    expect(source.calls).toEqual(["signIn"]);
+    await act(async () => source.push(snapshot({ phase: "signedIn" })));
+    await navigateAccount(view.host);
     expect(
       view.host.querySelector('header [data-slot="breadcrumb-page"]')
         ?.textContent,
     ).toBe("账户中心");
-    await click(button(view.host, "使用浏览器登录"));
-    expect(source.calls).toEqual(["signIn"]);
-    await act(async () => source.push(snapshot({ phase: "signedIn" })));
     expect(text(card(view.host, "账户"))).toContain("这台设备：MacBook-Pro");
     expect(card(view.host, "设备")).toBeDefined();
     expect(

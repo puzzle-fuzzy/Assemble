@@ -4,15 +4,21 @@ import { fileURLToPath } from "node:url";
 const command = [
   "cargo",
   "clippy",
-  ...["protocol", "transfer", "store", "device", "schedule", "remote"].flatMap(
-    (name) => ["-p", `assemble-${name}`],
-  ),
+  ...[
+    "protocol",
+    "transfer",
+    "store",
+    "device",
+    "schedule",
+    "remote",
+    "quick-transfer",
+  ].flatMap((name) => ["-p", `assemble-${name}`]),
 ];
 if (process.platform === "win32") {
   command.push("--features", "assemble-remote/native");
 } else {
   console.log(
-    "Windows 目标：检查六个基础库的规则；含 C/C++ 的远控原生适配由 Windows CI 检查。",
+    "Windows 目标：检查七个基础库的规则；含 C/C++ 的远控原生适配由 Windows CI 检查。",
   );
 }
 command.push(

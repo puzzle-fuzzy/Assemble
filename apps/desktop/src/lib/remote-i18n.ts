@@ -23,6 +23,8 @@ export function remoteError(error: unknown): string {
       "DEVICE_OFFLINE",
       "REMOTE_ENDED",
       "REMOTE_UNSUPPORTED",
+      "REMOTE_IDENTITY_CHANGED",
+      "CREDENTIAL_STORE_UNAVAILABLE",
     ].includes(code)
       ? code
       : "failed",

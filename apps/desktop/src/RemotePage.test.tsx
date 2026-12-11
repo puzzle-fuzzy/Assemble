@@ -69,6 +69,23 @@ async function activePage(f: ReturnType<typeof activeSource>) {
   if (!surface) throw new Error("missing screen");
   return { ...view, surface };
 }
+
+async function chooseDropdown(host: HTMLElement, label: string, value: string) {
+  const trigger = host.querySelector<HTMLElement>(
+    `[role="combobox"][aria-label="${label}"]`,
+  );
+  if (!trigger) throw new Error(`missing dropdown: ${label}`);
+  await act(async () => {
+    trigger.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }),
+    );
+  });
+  const option = [
+    ...document.querySelectorAll<HTMLElement>('[role="option"]'),
+  ].find((item) => item.textContent?.trim() === value);
+  if (!option) throw new Error(`missing option: ${value}`);
+  await act(async () => option.click());
+}
 afterEach(async () => {
   await cleanup();
   await setLanguage("zh-CN");
@@ -102,9 +119,11 @@ test.each([
       />,
     );
     await settle();
-    expect(view.host.querySelector(`[role="${role}"]`)?.textContent).toContain(
-      message,
-    );
+    expect(
+      role === "alert"
+        ? errorToastText()
+        : view.host.querySelector('[role="status"]')?.textContent,
+    ).toContain(message);
   },
 );
 test("未知原因与活动会话里的结束原因不能通过桥接", () => {
@@ -179,7 +198,7 @@ test("Ctrl+V 等待松键排空后才交换剪贴板，交换期间不注入其�
 test("1:1 浏览只改变本地视图，Esc 返回控制后才发送键盘", async () => {
   const f = activeSource();
   const view = await activePage(f);
-  await click(button(view.host, "1:1"));
+  await chooseDropdown(view.host, "画面缩放", "1:1");
   await click(button(view.host, "浏览画面"));
   await act(async () => {
     view.surface.focus();
@@ -211,6 +230,37 @@ test("1:1 浏览只改变本地视图，Esc 返回控制后才发送键盘", asy
     { type: "key", key: "a", pressed: true },
   ]);
   expect(keys[0]?.displayId).toBe(1);
+});
+
+test("画质下拉只发送所选策略，并等待远端确认后更新当前值", async () => {
+  const f = activeSource();
+  let confirmed = false;
+  const poll = f.source.poll;
+  f.source.poll = async (...args) => {
+    const result = await poll(...args);
+    if (result.frame && confirmed) result.frame.requestedQuality = "sharp";
+    return result;
+  };
+  const view = await activePage(f);
+  expect(view.host.querySelectorAll('[role="combobox"]').length).toBe(2);
+  await chooseDropdown(view.host, "画质", "清晰");
+  await settle();
+  const quality = view.host.querySelector<HTMLButtonElement>(
+    '[role="combobox"][aria-label="画质"]',
+  );
+  expect(quality?.disabled).toBe(true);
+  expect(
+    f.inputs
+      .flat()
+      .filter((event) => event.input.type === "quality")
+      .map((event) => event.input),
+  ).toEqual([{ type: "quality", quality: "sharp" }]);
+  await act(async () => {
+    confirmed = true;
+    await new Promise((resolve) => setTimeout(resolve, 60));
+  });
+  expect(quality?.textContent).toBe("清晰");
+  expect(quality?.disabled).toBe(false);
 });
 
 test("左右修饰键共享按下状态，普通按键保留重复，失焦释放全部", async () => {
@@ -281,9 +331,9 @@ test("被控端只在点击允许后批准，持续提供结束操作", async ()
     />,
   );
   expect(f.calls).toEqual([]);
-  await click(button(view.host, "允许"));
+  await click(button(view.host, "允许并记住"));
   expect(f.calls).toEqual([]);
-  expect(button(view.host, "允许")?.disabled).toBe(true);
+  expect(button(view.host, "允许并记住")?.disabled).toBe(true);
   const ready = await render(
     <RemoteBanner
       source={f.source}
@@ -296,7 +346,7 @@ test("被控端只在点击允许后批准，持续提供结束操作", async ()
       onOpen={() => {}}
     />,
   );
-  await click(button(ready.host, "允许"));
+  await click(button(ready.host, "允许并记住"));
   expect(f.calls).toEqual(["approve"]);
   await click(button(view.host, "拒绝"));
   expect(f.calls).toEqual(["approve", "end"]);
@@ -329,3 +379,5 @@ test("StrictMode 和语言切换不结束会话，等待批准时失焦不会发
   await settle();
   expect(f.calls).toEqual(["end"]);
 });
+
+import { errorToastText } from "@/test-support/dom";
