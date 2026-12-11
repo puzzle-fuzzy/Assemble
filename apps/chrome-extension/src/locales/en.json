@@ -1,7 +1,7 @@
 {
   "refresh": "Refresh",
-  "capture": "Capture network",
-  "capturing": "Stop capture",
+  "capture": "Detect playing videos",
+  "capturing": "Stop detecting",
   "download": "Download",
   "submitted": "Added",
   "adding": "Adding",
@@ -11,12 +11,10 @@
   "video": "Video",
   "douyin": "Douyin",
   "preferences": "Display settings",
-  "enableClipper": "Enable selection tool for this page",
-  "clipperEnabled": "Selection tool enabled for this page",
   "error": {
     "BROWSER_MEMO_PAGE_UNAVAILABLE": "The selection tool is unavailable on this page.",
     "PAGE_UNAVAILABLE": "Videos cannot be detected on this page.",
-    "PERMISSION_DENIED": "Network capture was not enabled.",
+    "PERMISSION_DENIED": "Video detection was not enabled.",
     "SOURCE_EXPIRED": "The source expired. Refresh to scan again.",
     "BROWSER_NOT_CONNECTED": "Not connected to Assemble. Check the browser connector.",
     "BROWSER_KEYCHAIN_UNAVAILABLE": "Could not read the local connection. Open Assemble and retry.",

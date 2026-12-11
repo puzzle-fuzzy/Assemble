@@ -78,11 +78,11 @@ test("网络权限由明确点击触发，中英文错误不回显诊断", async
   );
   await settle();
   expect(permissionCalls).toBe(0);
-  await click(button(view.host, "网络捕获"));
+  await click(button(view.host, "检测播放中的视频"));
   expect(permissionCalls).toBe(1);
-  expect(text(view.host)).toContain("未开启网络捕获");
+  expect(text(view.host)).toContain("未开启视频检测");
   await act(async () => setLanguage("en"));
-  expect(text(view.host)).toContain("Network capture was not enabled");
+  expect(text(view.host)).toContain("Video detection was not enabled");
   expect(errorText("private raw diagnostic")).toBe(
     "The operation did not complete. Try again.",
   );
@@ -90,7 +90,7 @@ test("网络权限由明确点击触发，中英文错误不回显诊断", async
   expect(Object.keys(en.error).sort()).toEqual(Object.keys(zh.error).sort());
 });
 
-test("只在点击后开启本页划词，不申请网络权限或直接保存", async () => {
+test("弹窗不再要求手动开启划词，打开时只扫描视频且不申请权限或保存", async () => {
   const requests: PopupRequest[] = [];
   let permissionCalls = 0;
   const view = await render(
@@ -106,8 +106,7 @@ test("只在点击后开启本页划词，不申请网络权限或直接保存",
     />,
   );
   expect(requests).toEqual([{ type: "scan" }]);
-  await click(button(view.host, "开启本页划词工具"));
-  expect(requests).toEqual([{ type: "scan" }, { type: "enableMemoClipper" }]);
   expect(permissionCalls).toBe(0);
-  expect(text(view.host)).toContain("本页划词工具已开启");
+  expect(text(view.host)).not.toContain("开启本页划词工具");
+  expect(text(view.host)).not.toContain("本页划词工具已开启");
 });

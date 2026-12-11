@@ -2,8 +2,11 @@ import { createHash } from "node:crypto";
 import { copyFile, cp, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import dynamicIconImports from "lucide-react/dynamicIconImports";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
+// 构建时提取 Lucide 图形，网页划词脚本不携带 React 运行时。
+const { __iconData: memoIcon } = await dynamicIconImports["notebook-pen"]();
 const child = Bun.spawn(["bunx", "vite", "build"], {
   cwd: root,
   stdout: "inherit",
@@ -17,6 +20,7 @@ for (const entry of ["background", "detector", "clipper"]) {
     target: "browser",
     format: entry === "background" ? "esm" : "iife",
     minify: true,
+    define: { ASSEMBLE_MEMO_ICON: JSON.stringify(memoIcon) },
   });
   if (!result.success) throw new Error(`extension ${entry} build failed`);
 }

@@ -5,25 +5,32 @@ import zh from "../_locales/zh_CN/messages.json";
 import manifest from "../manifest.json";
 import { NATIVE_HOST } from "./protocol";
 
-test("安装清单仅保留主动检测、选区菜单、可选网络权限和本机宿主", () => {
+test("安装清单自动加载顶层网页划词，仅按需授权视频网络检测", () => {
   expect(manifest.manifest_version).toBe(3);
   expect([...manifest.permissions].sort()).toEqual(
     [
       "activeTab",
       "scripting",
       "storage",
-      "webRequest",
       "nativeMessaging",
       "contextMenus",
     ].sort(),
   );
-  expect([...manifest.optional_host_permissions].sort()).toEqual([
+  expect(manifest.optional_permissions).toEqual(["webRequest"]);
+  expect([...manifest.host_permissions].sort()).toEqual([
     "http://*/*",
     "https://*/*",
   ]);
+  expect(manifest.content_scripts).toEqual([
+    {
+      matches: ["http://*/*", "https://*/*"],
+      js: ["clipper.js"],
+      run_at: "document_idle",
+      all_frames: false,
+    },
+  ]);
   for (const forbidden of [
-    "host_permissions",
-    "content_scripts",
+    "optional_host_permissions",
     "externally_connectable",
     "web_accessible_resources",
   ])

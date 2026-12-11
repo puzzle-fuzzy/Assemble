@@ -1,6 +1,6 @@
 import { MEMO_MENU_ID, memoFeedback, saveMemo, WEB_PAGES } from "./memo";
 import { showMemoNotice } from "./memo-notice";
-import { type PopupReply, publicUrl } from "./protocol";
+import { publicUrl } from "./protocol";
 
 export function installMemoMenu() {
   chrome.contextMenus.remove(MEMO_MENU_ID, () => {
@@ -77,23 +77,24 @@ export async function saveFromMenu(
   }
 }
 
-export async function enableMemoClipper(tabId: number): Promise<PopupReply> {
+export async function installMemoClippersInOpenTabs() {
   try {
-    const [document] = await chrome.scripting.executeScript({
-      target: { tabId },
-      files: ["clipper.js"],
-    });
-    if (document?.documentId) {
-      const [result] = await chrome.scripting.executeScript({
-        target: { tabId, documentIds: [document.documentId] },
-        func: () =>
-          (globalThis as { __assembleMemoClipper?: boolean })
-            .__assembleMemoClipper === true,
-      });
-      if (result?.result === true) return { ok: true };
-    }
+    const tabs = await chrome.tabs.query({ url: WEB_PAGES });
+    // 静态脚本负责之后的导航；安装、更新和浏览器启动时补齐已打开的网页。
+    // 脚本自身防重，关闭或受限的标签不影响其他标签。
+    await Promise.allSettled(
+      tabs.flatMap((tab) =>
+        typeof tab.id === "number"
+          ? [
+              chrome.scripting.executeScript({
+                target: { tabId: tab.id },
+                files: ["clipper.js"],
+              }),
+            ]
+          : [],
+      ),
+    );
   } catch {
-    // 受限页面或注入期间发生导航时没有可用的工具。
+    // Chrome 的网站访问被限制时，待有权限的后续网页加载静态脚本。
   }
-  return { ok: false, code: "BROWSER_MEMO_PAGE_UNAVAILABLE" };
 }

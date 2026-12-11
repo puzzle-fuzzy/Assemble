@@ -30,8 +30,8 @@
 !apps/mcp/**
 !apps/admin/
 !apps/admin/**
-!apps/browser-extension/
-!apps/browser-extension/package.json
+!apps/chrome-extension/
+!apps/chrome-extension/package.json
 !apps/media-web/
 !apps/media-web/**
 !apps/releases-web/

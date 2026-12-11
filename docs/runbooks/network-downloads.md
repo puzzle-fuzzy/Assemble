@@ -89,21 +89,21 @@ cargo test -p assemble-download real_media_pipeline -- --ignored
 
 2026-11-26 在 macOS 上用本机的 FFmpeg 与 ffprobe 9.0.1 真跑过一次，通过（1.4 秒）。同一天补的几条规矩各有单元测试：磁盘余量怎么算、写满是它自己的一个错、崩溃留下的暂存目录被清掉而别的都不动、PATH 里找不到时去常见位置找。**装好的应用里还没有人在 macOS 上点过这一页**，扩展也还没有装进日常的 Chrome。
 
-在 macOS 上把开发版插件装进日常 Chrome（2026-11-26 核对过安装脚本，**还没有人真做过**；Windows 的真实链路验过，见[插件说明](../../apps/browser-extension/README.md)）：
+在 macOS 上把开发版插件装进日常 Chrome（2026-11-26 核对过安装脚本，**还没有人真做过**；Windows 的真实链路验过，见[插件说明](../../apps/chrome-extension/README.md)）：
 
 ```sh
 bun install --frozen-lockfile
-bun run browser:build                                                   # 插件本体，产出到 apps/browser-extension/dist
+bun run browser:build                                                   # 插件本体，产出到 apps/chrome-extension/dist
 cargo build --release -p assemble-desktop --bin assemble-browser-host   # 本机桥接的宿主程序
 bun run browser:install --desktop /Applications/Assemble.app/Contents/MacOS/assemble-desktop --dry-run
 bun run browser:install --desktop /Applications/Assemble.app/Contents/MacOS/assemble-desktop
 ```
 
-最后两条会写两处用户级的东西：Chrome 的 `NativeMessagingHosts` 目录里一份清单，以及 `~/Library/Application Support/Assemble/BrowserConnector/` 下宿主程序的一份副本和非敏感配置。然后在 Chrome 打开 `chrome://extensions`，开"开发者模式"，"加载已解压的扩展程序"选 `apps/browser-extension/dist`。桌面上那份 Assemble 必须是带下载入口的新版本；旧版本只有插件是用不了的。装好之后拔掉再插一次插件（关掉再打开），点一个视频页上的 Assemble 图标试下载。
+最后两条会写两处用户级的东西：Chrome 的 `NativeMessagingHosts` 目录里一份清单，以及 `~/Library/Application Support/Assemble/BrowserConnector/` 下宿主程序的一份副本和非敏感配置。然后在 Chrome 打开 `chrome://extensions`，开"开发者模式"，"加载已解压的扩展程序"选 `apps/chrome-extension/dist`。桌面上那份 Assemble 必须是带下载入口的新版本；旧版本只有插件是用不了的。装好之后拔掉再插一次插件（关掉再打开），点一个视频页上的 Assemble 图标试下载。
 
 仅针对公开、可分享来源的手工验证可运行 `cargo run -p assemble-download --example inspect -- <公开地址>`；追加 `--download` 会实际下载到临时目录、校验音视频流后清理。不要把带私密签名的地址放进命令行或终端历史。
 
-Chrome 插件已实现主动检测网页视频/M3U8，并可将所选来源加入同一个桌面下载队列。它经受限制的原生宿主交接，临时连接凭据仅在系统凭据库与 Rust 内部；插件不接触 Assemble 登录凭据。MP4/MOV/M4V/WebM 直链先核对真实容器，再无转码封装为 MP4；浏览器提交主清单时使用最高带宽版本。加载、原生组件登记、支持范围与真实 Chrome 验证见[插件说明](../../apps/browser-extension/README.md)。当前是开发版，尚未安装到日常 Chrome 或上架商店，MCP 本机下载入口已实现，使用方式与验证边界见下节。
+Chrome 插件已实现主动检测网页视频/M3U8，并可将所选来源加入同一个桌面下载队列。它经受限制的原生宿主交接，临时连接凭据仅在系统凭据库与 Rust 内部；插件不接触 Assemble 登录凭据。MP4/MOV/M4V/WebM 直链先核对真实容器，再无转码封装为 MP4；浏览器提交主清单时使用最高带宽版本。加载、原生组件登记、支持范围与真实 Chrome 验证见[插件说明](../../apps/chrome-extension/README.md)。当前是开发版，尚未安装到日常 Chrome 或上架商店，MCP 本机下载入口已实现，使用方式与验证边界见下节。
 
 ## 助手发起本机下载（2026-11-27）
 

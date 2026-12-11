@@ -114,6 +114,7 @@ export class Controller {
         return { ok: false, code: "PAGE_UNAVAILABLE" };
       if (request.type === "capture") {
         const allowed = await this.api.permissions.contains({
+          permissions: ["webRequest"],
           origins: ["http://*/*", "https://*/*"],
         });
         if (request.enabled && !allowed)

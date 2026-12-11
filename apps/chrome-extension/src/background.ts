@@ -1,11 +1,12 @@
 import { Controller, tabKey } from "./controller";
 import { isMemoSelection, saveMemo } from "./memo";
 import {
-  enableMemoClipper,
+  installMemoClippersInOpenTabs,
   installMemoMenu,
   memoSelectionFrame,
   saveFromMenu,
 } from "./memo-background";
+import { observeNetworkPermissions } from "./network-permissions";
 import { type PopupRequest, sourceKind, type TabSources } from "./protocol";
 
 const controller = new Controller(chrome);
@@ -29,9 +30,7 @@ function valid(value: unknown): value is PopupRequest {
   if (typeof value !== "object" || !value) return false;
   const message = value as Record<string, unknown>;
   return (
-    ["scan", "list", "status", "enableMemoClipper"].includes(
-      String(message.type),
-    ) ||
+    ["scan", "list", "status"].includes(String(message.type)) ||
     (message.type === "capture" && typeof message.enabled === "boolean") ||
     (message.type === "download" &&
       typeof message.id === "string" &&
@@ -52,69 +51,69 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, respond) => {
     return false;
   void (async () => {
     try {
-      if (message.type === "enableMemoClipper") {
-        respond(await enableMemoClipper((await controller.current()).id));
+      if (
+        message.type === "capture" &&
+        message.enabled &&
+        !(await refreshNetworkCapture())
+      ) {
+        respond({ ok: false, code: "PERMISSION_DENIED" });
       } else {
         respond(await serial(() => controller.handle(message)));
       }
     } catch {
       respond({
         ok: false,
-        code:
-          message.type === "enableMemoClipper"
-            ? "BROWSER_MEMO_PAGE_UNAVAILABLE"
-            : "BROWSER_NOT_CONNECTED",
+        code: "BROWSER_NOT_CONNECTED",
       });
     }
   })();
   return true;
 });
-chrome.runtime.onInstalled.addListener(installMemoMenu);
+chrome.runtime.onInstalled.addListener(() => {
+  installMemoMenu();
+  void installMemoClippersInOpenTabs();
+});
+chrome.runtime.onStartup.addListener(() => {
+  void installMemoClippersInOpenTabs();
+});
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   void saveFromMenu(info, tab).catch(() => {});
 });
-chrome.webRequest.onHeadersReceived.addListener(
-  (details) => {
-    if (
-      details.tabId < 0 ||
-      details.statusCode < 200 ||
-      details.statusCode >= 300
-    )
-      return;
-    const mime =
-      details.responseHeaders?.find(
-        (h) => h.name.toLowerCase() === "content-type",
-      )?.value ?? "";
-    const length = Number(
-      details.responseHeaders?.find(
-        (h) => h.name.toLowerCase() === "content-length",
-      )?.value,
-    );
-    if (!sourceKind(details.url, mime) || queuedResources >= 128) return;
-    queuedResources++;
-    void (async () => {
-      try {
-        await serial(() =>
-          controller.record({
-            tabId: details.tabId,
-            url: details.url,
-            mime,
-            bytes: Number.isSafeInteger(length) ? length : undefined,
-          }),
-        );
-      } catch {
-        /* 标签关闭或存储已清除时丢弃资源，不记录地址与浏览器诊断。 */
-      } finally {
-        queuedResources--;
-      }
-    })();
-  },
-  {
-    urls: ["http://*/*", "https://*/*"],
-    types: ["media", "xmlhttprequest", "other"],
-  },
-  ["responseHeaders"],
-);
+const refreshNetworkCapture = observeNetworkPermissions(chrome, (details) => {
+  if (
+    details.tabId < 0 ||
+    details.statusCode < 200 ||
+    details.statusCode >= 300
+  )
+    return;
+  const mime =
+    details.responseHeaders?.find(
+      (h) => h.name.toLowerCase() === "content-type",
+    )?.value ?? "";
+  const length = Number(
+    details.responseHeaders?.find(
+      (h) => h.name.toLowerCase() === "content-length",
+    )?.value,
+  );
+  if (!sourceKind(details.url, mime) || queuedResources >= 128) return;
+  queuedResources++;
+  void (async () => {
+    try {
+      await serial(() =>
+        controller.record({
+          tabId: details.tabId,
+          url: details.url,
+          mime,
+          bytes: Number.isSafeInteger(length) ? length : undefined,
+        }),
+      );
+    } catch {
+      /* 标签关闭或存储已清除时丢弃资源，不记录地址与浏览器诊断。 */
+    } finally {
+      queuedResources--;
+    }
+  })();
+});
 chrome.tabs.onRemoved.addListener((id) => {
   void serial(() => chrome.storage.session.remove(tabKey(id)));
 });

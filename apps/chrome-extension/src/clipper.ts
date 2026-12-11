@@ -1,5 +1,38 @@
+import type { LucideIconData } from "lucide-react";
 import { type MemoSelection, memoFeedback, selectionError } from "./memo";
 import type { PopupReply } from "./protocol";
+
+declare const ASSEMBLE_MEMO_ICON: LucideIconData;
+
+function memoIcon() {
+  const namespace = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(namespace, "svg");
+  for (const [name, value] of Object.entries({
+    viewBox: "0 0 24 24",
+    width: "18",
+    height: "18",
+    fill: "none",
+    stroke: "currentColor",
+    "stroke-width": "1.75",
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round",
+    "aria-hidden": "true",
+    focusable: "false",
+  }))
+    svg.setAttribute(name, value);
+  for (const [tag, attributes] of ASSEMBLE_MEMO_ICON.node) {
+    const node = document.createElementNS(namespace, tag);
+    for (const [name, value] of Object.entries(attributes)) {
+      if (
+        name !== "key" &&
+        (typeof value === "string" || typeof value === "number")
+      )
+        node.setAttribute(name, String(value));
+    }
+    svg.append(node);
+  }
+  return svg;
+}
 
 const editorSelector =
   'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]';
@@ -123,6 +156,10 @@ interface ActiveSelection {
 }
 
 function startClipper() {
+  // 扩展重载会留下旧 DOM，但旧脚本上下文已失效；替换后不会出现两个浮层。
+  document.querySelectorAll("assemble-memo-clipper").forEach((element) => {
+    element.remove();
+  });
   const host = document.createElement("assemble-memo-clipper");
   host.hidden = true;
   const shadow = host.attachShadow({ mode: "closed" });
@@ -131,13 +168,18 @@ function startClipper() {
     :host { all: initial; position: fixed; z-index: 2147483647;
       font: 14px/1.4 system-ui, sans-serif; color: #fff; }
     :host([hidden]), [hidden] { display: none !important; }
-    div { display: flex; align-items: center; gap: 6px; padding: 4px;
-      border-radius: 8px; border: 1px solid #666; background: #222;
-      box-shadow: 0 4px 18px #0004; }
-    span:not(:empty) { padding: 4px; overflow-wrap: anywhere; }
-    button { appearance: none; border: 0; border-radius: 5px; padding: 6px 9px;
-      background: #393939; color: inherit; font: inherit; cursor: pointer; }
-    button:hover { background: #4d4d4d; }
+    div { display: flex; align-items: center; gap: 4px; padding: 3px;
+      border-radius: 9px; border: 1px solid #3f3f46; background: #18181b;
+      box-shadow: 0 2px 8px #0003; }
+    span:not(:empty) { padding: 4px 8px; overflow-wrap: anywhere; }
+    button { appearance: none; display: inline-flex; align-items: center;
+      justify-content: center; border: 0; border-radius: 6px; padding: 7px;
+      min-inline-size: 32px; min-block-size: 32px;
+      background: transparent; color: inherit; font: inherit; cursor: pointer; }
+    svg { display: block; flex: none; }
+    @media (hover: hover) { button:hover { background: #303036; } }
+    @media (pointer: coarse) { button { min-inline-size: 44px; min-block-size: 44px; } }
+    button:active { background: #3f3f46; }
     button:focus-visible { outline: 2px solid #90b3ff; outline-offset: 1px; }
     button:disabled { opacity: .65; cursor: default; }
   `);
@@ -145,15 +187,12 @@ function startClipper() {
   const toolbar = document.createElement("div");
   const save = document.createElement("button");
   save.type = "button";
+  save.append(memoIcon());
   const status = document.createElement("span");
   status.setAttribute("role", "status");
-  const dismiss = document.createElement("button");
-  dismiss.type = "button";
-  dismiss.textContent = "×";
-  dismiss.setAttribute("aria-label", chrome.i18n.getMessage("memoDismiss"));
   const saveLabel = chrome.i18n.getMessage("memoSave");
   const busyLabel = chrome.i18n.getMessage("memoSaving");
-  toolbar.append(save, status, dismiss);
+  toolbar.append(save, status);
   shadow.append(toolbar);
   document.documentElement.append(host);
 
@@ -161,11 +200,16 @@ function startClipper() {
   let suppressed: Range | null = null;
   let scheduled = false;
   function render(current: ActiveSelection) {
-    save.textContent = current.pending ? busyLabel : saveLabel;
+    save.setAttribute("aria-label", saveLabel);
+    save.title = current.pending ? busyLabel : saveLabel;
+    save.setAttribute("aria-busy", String(current.pending));
     save.disabled = current.pending;
     save.hidden = current.result?.ok === true;
-    dismiss.disabled = current.pending;
-    status.textContent = current.result ? memoFeedback(current.result) : "";
+    status.textContent = current.pending
+      ? busyLabel
+      : current.result
+        ? memoFeedback(current.result)
+        : "";
     place(host, current.range);
   }
   function update() {
@@ -242,9 +286,6 @@ function startClipper() {
   });
   toolbar.addEventListener("pointerdown", (event) => {
     if (event.isTrusted && event.button === 0) event.preventDefault();
-  });
-  dismiss.addEventListener("click", (event) => {
-    if (event.isTrusted) hide();
   });
   document.addEventListener("keydown", (event) => {
     if (event.isTrusted && event.key === "Escape") hide();

@@ -41,7 +41,7 @@ Assemble 是一个全新的、自带服务端的项目，用来完全替换 jarv
 
 日程与提醒新增独立时间窗、固定截止时刻的未处理查询和一致分页；并发修改会使旧页明确失效，查询不触发通知。[Q2 实施记录](docs/reports/2026-11-30-planner-agenda.md)说明范围与集成验证，接口用法见[查询手册](docs/runbooks/planner-query.md)。
 
-网络文件下载支持本机 M3U8、抖音单视频、B 站公开视频、磁力链接及 Chrome 开发插件入口。下载表单直接展示，四项来源使用胶囊单选，历史记录按需在居中弹窗中查看。视频需要本机 FFmpeg/ffprobe；磁力需要登录，由服务器解析和下载，再经 HTTPS 校验保存到本机，支持文件选择、暂停续传与重启后手动继续。每任务服务器上传限 256 KiB/秒、完成即停，客户端无需设置直连。使用和验证范围见[网络下载说明](docs/runbooks/network-downloads.md)、[决策 0019](docs/decisions/0019-hosted-magnet-downloads.md)与[插件说明](apps/browser-extension/README.md)。
+网络文件下载支持本机 M3U8、抖音单视频、B 站公开视频、磁力链接及 Chrome 开发插件入口。下载表单直接展示，四项来源使用胶囊单选，历史记录按需在居中弹窗中查看。视频需要本机 FFmpeg/ffprobe；磁力需要登录，由服务器解析和下载，再经 HTTPS 校验保存到本机，支持文件选择、暂停续传与重启后手动继续。每任务服务器上传限 256 KiB/秒、完成即停，客户端无需设置直连。使用和验证范围见[网络下载说明](docs/runbooks/network-downloads.md)、[决策 0019](docs/decisions/0019-hosted-magnet-downloads.md)与[插件说明](apps/chrome-extension/README.md)。
 
 云盘分片续传见[上传手册](docs/runbooks/drive-uploads.md)，重开应用后的恢复与云盘下载续传见[恢复手册](docs/runbooks/drive-recovery.md)。设备中转续传仍按 N4.3 独立推进。
 
@@ -179,7 +179,7 @@ apps/admin/             同源网页管理端：概览、用户、设备、登�
 apps/ios/               iOS 应用（SwiftUI）：日程与提醒、随手记、本地通知、扫码登录；核心包 AssembleCore 不依赖界面
 apps/media-web/         同源 /movies/ 影视展示站：海报墙与详情，只读
 apps/releases-web/      同源 /download/ 产品下载页：各平台的实际发布状态与安装包
-apps/browser-extension/ Chrome 开发插件：检测当前页的视频，经本机桥接交给桌面端下载
+apps/chrome-extension/ Chrome 开发插件：检测当前页的视频，经本机桥接交给桌面端下载
 packages/media/         影视共享类型、校验、浏览器适配、业务组件与中英字典
 packages/ui/            各界面共用的 shadcn 基础组件、主题与字体
 packages/display/       各界面共用的国际化、外观偏好与启动脚本

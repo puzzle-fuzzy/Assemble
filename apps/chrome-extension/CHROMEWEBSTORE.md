@@ -14,11 +14,11 @@
 
 在网页选中文字，用右键菜单或当前页的划词按钮保存摘录。文本经本机组件写入桌面当前登录账户的私有备忘录。
 
-打开视频页面，点击工具栏上的 Assemble 图标，选择列表中的视频下载。未发现来源时，可主动开启网络捕获，再播放视频。已加入的任务在桌面显示进度，支持取消和失败重试。
+打开视频页面，点击工具栏上的 Assemble 图标，选择列表中的视频下载。未发现来源时，可开启“检测播放中的视频”，再播放视频。已加入的任务在桌面显示进度，支持取消和失败重试。
 
 支持点播 M3U8、公开抖音单视频和可直接访问的视频文件。需要同版本 Assemble 桌面程序、浏览器连接组件以及本机 FFmpeg 和 ffprobe。受保护、私人 Cookie、直播和 DRM 来源不支持。
 
-视频来源在本机处理，备忘录保存在用户账户内。扩展没有广告或遥测。仅在用户操作后检测当前页面，网络捕获需要另行授权。简体中文与 English，浅色、深色或跟随系统。
+视频来源在本机处理，备忘录保存在用户账户内。扩展没有广告或遥测。自动在已授权网页提供划词保存按钮，点击保存才传送摘录；视频网络检测需要另行授权。简体中文与 English，浅色、深色或跟随系统。
 
 分类：Productivity。用途是把用户选中的网页内容交给 Assemble。主要语言为简体中文，同时提供 English。
 
@@ -35,17 +35,17 @@
 
 ## 权限说明
 
-| 权限                        | 类型          | 面向审核的用途说明                                                                                                                                                                                                  |
-| --------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `activeTab`                 | required      | A toolbar click grants temporary access to the current page so the user can find its video sources.                                                                                                                 |
-| `scripting`                 | required      | Detects media and adds the selection toolbar on the current page when invoked by the user.                                                                                                                          |
-| `contextMenus`              | required      | Provides a Save to Assemble Memos command for selected text on HTTP(S) pages.                                                                                                                                       |
-| `storage`                   | required      | Keeps bounded detected sources in browser-session memory so closing the popup or restarting the extension worker does not lose the list.                                                                            |
-| `webRequest`                | required      | Detects media request URLs and response type/length only for tabs where the user explicitly enables network capture. Does not read cookies or response bodies.                                                      |
-| `nativeMessaging`           | required      | Sends a source or text selected by the user to the locally installed Assemble connector.                                                                                                                            |
-| `http://*/*`, `https://*/*` | optional host | The user may enable capture on arbitrary video websites, including third-party video CDNs. Permission is requested only when the user clicks Capture network; code saves requests only for explicitly enabled tabs. |
+| 权限                        | 类型          | 面向审核的用途说明                                                                                                                                                                                                |
+| --------------------------- | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `activeTab`                 | required      | A toolbar click grants temporary access to the current page so the user can find its video sources.                                                                                                               |
+| `scripting`                 | required      | Scans the current page for videos and installs the automatic selection button in already open permitted pages on install, update or browser startup.                                                              |
+| `contextMenus`              | required      | Provides a Save to Assemble Memos command for selected text on HTTP(S) pages.                                                                                                                                     |
+| `storage`                   | required      | Keeps bounded detected sources in browser-session memory so closing the popup or restarting the extension worker does not lose the list.                                                                          |
+| `webRequest`                | optional API  | Requested only when the user clicks Detect playing videos. Detects media request URLs and response type/length only for explicitly enabled tabs; does not read cookies or response bodies.                        |
+| `nativeMessaging`           | required      | Sends a source or text selected by the user to the locally installed Assemble connector.                                                                                                                          |
+| `http://*/*`, `https://*/*` | required host | Automatically displays a selection-save button on permitted top-level web pages. Selected text stays in-page until Save is clicked. Also supports user-enabled media detection, including third-party video CDNs. |
 
-没有 `tabs`、`cookies`、`downloads`、静态全站注入、网页对扩展的外部消息入口或远程执行代码。原生宿主允许列表只匹配扩展的精确 ID。官方 `activeTab` 临时授权覆盖工具栏操作后的当前标签 URL 读取；真实 Chrome 已验证该流程。
+没有 `tabs`、`cookies`、`downloads`、网页对扩展的外部消息入口或远程执行代码。静态内容脚本仅为已授权的 HTTP(S) 顶层网页提供划词按钮，不进入 iframe。原生宿主允许列表只匹配扩展的精确 ID。`activeTab` 保留工具栏操作后的当前页扫描授权。
 
 ## 隐私与数据用途
 
@@ -69,8 +69,9 @@
 
 ## 版本与审核记录
 
-| 版本  | 日期       | 内容                                                               | 状态          |
-| ----- | ---------- | ------------------------------------------------------------------ | ------------- |
-| 0.1.0 | 2026-11-25 | 主动页面检测、可选网络捕获、所选来源交给本机队列、中英文和外观选择 | Draft；未提交 |
+| 版本  | 日期       | 内容                                                                                   | 状态             |
+| ----- | ---------- | -------------------------------------------------------------------------------------- | ---------------- |
+| 0.1.0 | 2026-11-25 | 主动页面检测、可选网络捕获、所选来源交给本机队列、中英文和外观选择                     | Draft；未提交    |
+| 0.1.0 | 2026-12-11 | 目录统一为 chrome-extension；自动划词只留保存按钮；网络 API 按需申请并保留后台唤醒检测 | 开发修复；未提交 |
 
 没有审核拒绝记录。已知来源与格式限制见 [README](README.md)。

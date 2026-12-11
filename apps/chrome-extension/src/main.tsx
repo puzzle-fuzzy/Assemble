@@ -8,7 +8,9 @@ if (root)
     <Popup
       send={(request) => chrome.runtime.sendMessage(request)}
       requestCapture={() =>
-        chrome.permissions.request({ origins: ["http://*/*", "https://*/*"] })
+        chrome.permissions.request({
+          permissions: ["webRequest"],
+        })
       }
     />,
   );

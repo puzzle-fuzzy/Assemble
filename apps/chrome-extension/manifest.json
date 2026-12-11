@@ -10,11 +10,19 @@
     "activeTab",
     "scripting",
     "storage",
-    "webRequest",
     "nativeMessaging",
     "contextMenus"
   ],
-  "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "optional_permissions": ["webRequest"],
+  "host_permissions": ["http://*/*", "https://*/*"],
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["clipper.js"],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ],
   "action": {
     "default_popup": "popup.html",
     "default_title": "__MSG_extensionName__",

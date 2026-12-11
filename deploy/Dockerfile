@@ -10,7 +10,7 @@ WORKDIR /src
 COPY package.json bun.lock bunfig.toml ./
 COPY apps/desktop/package.json apps/desktop/package.json
 COPY apps/admin/package.json apps/admin/package.json
-COPY apps/browser-extension/package.json apps/browser-extension/package.json
+COPY apps/chrome-extension/package.json apps/chrome-extension/package.json
 COPY apps/media-web/package.json apps/media-web/package.json
 COPY apps/releases-web/package.json apps/releases-web/package.json
 COPY apps/quick-transfer-web/package.json apps/quick-transfer-web/package.json

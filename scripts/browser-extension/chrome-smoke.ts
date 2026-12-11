@@ -19,10 +19,17 @@ const browser =
   "C:/Program Files/Google/Chrome/Application/chrome.exe";
 const extension = join(area, "extension");
 await mkdir(area, { recursive: true });
-await cp(join(root, "apps/browser-extension/dist"), extension, {
+await cp(join(root, "apps/chrome-extension/dist"), extension, {
   recursive: true,
 });
 const manifest = await Bun.file(join(extension, "manifest.json")).json();
+const capturePermissions = Bun.argv.includes("--capture-permissions");
+if (capturePermissions) {
+  // 只在独立配置的测试副本模拟已授权网络 API；交付清单仍为可选 API。
+  manifest.permissions.push(...manifest.optional_permissions);
+  delete manifest.optional_permissions;
+  await Bun.write(join(extension, "manifest.json"), JSON.stringify(manifest));
+}
 const id = createHash("sha256")
   .update(Buffer.from(manifest.key, "base64"))
   .digest("hex")
@@ -43,7 +50,7 @@ const site = Bun.serve({
   port: 0,
   fetch: () =>
     new Response(
-      '<!doctype html><title>公开视频 &lt;fixture&gt;</title><video preload="none" src="https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4"></video><a href="/fixture.m3u8?signature=fixture-secret">M3U8</a>',
+      '<!doctype html><title>公开视频 &lt;fixture&gt;</title><p id="selection">用于验证自动划词的普通网页文字</p><input value="编辑框不应触发划词"><video preload="none" src="https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4"></video><a href="/fixture.m3u8?signature=fixture-secret">M3U8</a>',
       { headers: { "content-type": "text/html; charset=utf-8" } },
     ),
 });
@@ -222,10 +229,76 @@ try {
       request.reject(new Error(`${request.method}: ${message.error.message}`));
     else request.resolve(message.result);
   });
+  const existingPage = await call<{ targetId: string }>("Target.createTarget", {
+    url: `http://127.0.0.1:${site.port}/?existing`,
+  });
+  const existingSession = await call<{ sessionId: string }>(
+    "Target.attachToTarget",
+    {
+      targetId: existingPage.targetId,
+      flatten: true,
+    },
+  );
+  await until(async () =>
+    (await expression<boolean>(
+      existingSession.sessionId,
+      "document.readyState==='complete'",
+    ))
+      ? true
+      : undefined,
+  );
+  await expression(
+    existingSession.sessionId,
+    "(()=>{const stale=document.createElement('assemble-memo-clipper');stale.id='stale-clipper';document.documentElement.append(stale);})()",
+  );
   const loaded = await call<{ id: string }>("Extensions.loadUnpacked", {
     path: extension,
   });
   assert.equal(loaded.id, id);
+  await until(async () =>
+    (await expression<boolean>(
+      existingSession.sessionId,
+      "document.querySelectorAll('assemble-memo-clipper').length===1 && !document.getElementById('stale-clipper')",
+    ))
+      ? true
+      : undefined,
+  );
+  assert.equal(
+    await expression<boolean>(
+      existingSession.sessionId,
+      "!!document.getElementById('stale-clipper')",
+    ),
+    false,
+    "an extension reload must replace the stale selection tool",
+  );
+  const manager = await call<{ targetId: string }>("Target.createTarget", {
+    url: "chrome://extensions/",
+  });
+  const managerAttached = await call<{ sessionId: string }>(
+    "Target.attachToTarget",
+    {
+      targetId: manager.targetId,
+      flatten: true,
+    },
+  );
+  await until(async () =>
+    (await expression<boolean>(
+      managerAttached.sessionId,
+      "typeof chrome.developerPrivate?.getExtensionInfo === 'function'",
+    ))
+      ? true
+      : undefined,
+  );
+  const extensionErrors = () =>
+    expression<{ message: string }[]>(
+      managerAttached.sessionId,
+      `(async()=>{const info=await chrome.developerPrivate.getExtensionInfo('${id}');return [...(info.runtimeErrors??[]),...(info.manifestErrors??[])].map(error=>({message:error.message}));})()`,
+    );
+  assert.deepEqual(
+    await extensionErrors(),
+    [],
+    "extension must load without Chrome errors",
+  );
   const tab = await call<{ targetId: string }>("Target.createTarget", {
     url: `http://127.0.0.1:${site.port}/`,
     forTab: true,
@@ -253,6 +326,103 @@ try {
       ? true
       : undefined,
   );
+  await until(async () =>
+    (await expression<boolean>(
+      pageSession.sessionId,
+      "!!document.querySelector('assemble-memo-clipper')",
+    ))
+      ? true
+      : undefined,
+  );
+  await expression(
+    pageSession.sessionId,
+    "(()=>{const range=document.createRange();range.selectNodeContents(document.querySelector('#selection'));const selection=getSelection();selection.removeAllRanges();selection.addRange(range);})()",
+  );
+  await until(async () =>
+    (await expression<boolean>(
+      pageSession.sessionId,
+      "document.querySelector('assemble-memo-clipper')?.hidden===false",
+    ))
+      ? true
+      : undefined,
+  );
+  await call("DOM.enable", {}, pageSession.sessionId);
+  const documentTree = await call<{
+    root: {
+      nodeName: string;
+      nodeValue: string;
+      attributes?: string[];
+      children?: unknown[];
+      shadowRoots?: unknown[];
+    };
+  }>("DOM.getDocument", { depth: -1, pierce: true }, pageSession.sessionId);
+  type Node = typeof documentTree.root;
+  function nodes(node: Node): Node[] {
+    return [
+      node,
+      ...[...(node.children ?? []), ...(node.shadowRoots ?? [])].flatMap(
+        (child) => nodes(child as Node),
+      ),
+    ];
+  }
+  const clipper = nodes(documentTree.root).find(
+    (node) => node.nodeName === "ASSEMBLE-MEMO-CLIPPER",
+  );
+  assert(clipper, "selection tool must be installed automatically");
+  assert.equal(
+    nodes(clipper).filter((node) => node.nodeName === "BUTTON").length,
+    1,
+    "selection tool must expose only the save action, without a close button",
+  );
+  const saveButton = nodes(clipper).find((node) => node.nodeName === "BUTTON");
+  assert(saveButton);
+  const saveAttributes = saveButton.attributes;
+  assert(saveAttributes);
+  assert(saveAttributes.includes("aria-label"));
+  assert(saveAttributes.includes("title"));
+  assert(
+    nodes(saveButton).some((node) => node.nodeName.toLowerCase() === "svg"),
+    "the save button must have a Lucide icon and an accessible name",
+  );
+  const selectionShot = await call<{ data: string }>(
+    "Page.captureScreenshot",
+    { format: "png" },
+    pageSession.sessionId,
+  );
+  await Bun.write(
+    join(area, "selection.png"),
+    Buffer.from(selectionShot.data, "base64"),
+  );
+  await call(
+    "Input.dispatchKeyEvent",
+    { type: "keyDown", key: "Escape" },
+    pageSession.sessionId,
+  );
+  assert.equal(
+    await expression<boolean>(
+      pageSession.sessionId,
+      "document.querySelector('assemble-memo-clipper').hidden",
+    ),
+    true,
+  );
+  await expression(
+    pageSession.sessionId,
+    "(()=>{getSelection().removeAllRanges();const input=document.querySelector('input');input.focus();input.select();})()",
+  );
+  await expression(
+    pageSession.sessionId,
+    "new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))",
+  );
+  assert.equal(
+    await expression<boolean>(
+      pageSession.sessionId,
+      "document.querySelector('assemble-memo-clipper').hidden",
+    ),
+    true,
+  );
+  console.log(
+    "Automatic selection tool has one save button; Escape and editable-field exclusion verified",
+  );
   await call("Extensions.triggerAction", { id, targetId: tab.targetId });
   type Target = { targetId: string; url: string; type: string };
   const popup = await until(async () => {
@@ -277,6 +447,45 @@ try {
   assert(!body.includes("fixture-secret"));
   assert(body.includes("M3U8"));
   assert(body.includes("公开视频 <fixture>"));
+  if (capturePermissions) {
+    const capture = await expression<{ ok: boolean }>(
+      session,
+      "chrome.runtime.sendMessage({type:'capture',enabled:true})",
+    );
+    assert.equal(capture.ok, true);
+    console.log("Network capture authorized in the isolated test profile");
+    await call("ServiceWorker.enable", {}, pageSession.sessionId);
+    await call("ServiceWorker.stopAllWorkers", {}, pageSession.sessionId);
+    await until(async () => {
+      const targets = await call<{ targetInfos: Target[] }>(
+        "Target.getTargets",
+      );
+      return targets.targetInfos.some(
+        (target) =>
+          target.type === "service_worker" &&
+          target.url === `chrome-extension://${id}/background.js`,
+      )
+        ? undefined
+        : true;
+    });
+    console.log("Extension worker suspended");
+    // 不发消息唤醒后台：休眠后的第一条媒体请求必须自己唤醒 worker 并被保留。
+    await expression(
+      pageSession.sessionId,
+      "fetch('/worker-wake.m3u8').then(response=>response.text())",
+    );
+    await until(async () =>
+      (await expression<boolean>(
+        session,
+        "(async()=>Object.values(await chrome.storage.session.get(null)).some(state=>state?.sources?.some(source=>source.url.endsWith('/worker-wake.m3u8'))))()",
+      ))
+        ? true
+        : undefined,
+    );
+    console.log(
+      "Network capture retained the first request after worker suspension",
+    );
+  }
   const screenshot = await call<{ data: string }>(
     "Page.captureScreenshot",
     { format: "png" },
@@ -338,6 +547,11 @@ try {
   );
   console.log(
     `Chrome extension smoke passed (${native ? "real native host + MP4 download" : "discovery + connector error"})`,
+  );
+  assert.deepEqual(
+    await extensionErrors(),
+    [],
+    "extension must not record Chrome runtime errors",
   );
   console.log(`Screenshot: ${join(area, "popup.png")}`);
 } finally {

@@ -101,7 +101,7 @@ mod tests {
     #[test]
     fn native_messages_share_the_extension_contract_and_reject_credentials() {
         let samples: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../apps/browser-extension/contract/messages.json"
+            "../../../apps/chrome-extension/contract/messages.json"
         ))
         .unwrap();
         for sample in samples["requests"].as_array().unwrap() {

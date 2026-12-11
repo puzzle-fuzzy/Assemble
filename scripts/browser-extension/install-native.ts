@@ -39,7 +39,7 @@ const digest = createHash("sha256")
   .digest("hex")
   .slice(0, 16);
 const manifest = await Bun.file(
-  join(root, "apps/browser-extension/manifest.json"),
+  join(root, "apps/chrome-extension/manifest.json"),
 ).json();
 const id = createHash("sha256")
   .update(Buffer.from(manifest.key, "base64"))

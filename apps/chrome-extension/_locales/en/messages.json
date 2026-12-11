@@ -4,7 +4,6 @@
     "message": "Save selected web text to Assemble Memos and download videos and M3U8."
   },
   "memoSave": { "message": "Save to Memos" },
-  "memoDismiss": { "message": "Dismiss selection tool" },
   "memoSaving": { "message": "Saving" },
   "memoSaved": { "message": "Saved to Memos" },
   "memoTooLong": { "message": "The selection is too long. Select less text." },

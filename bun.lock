@@ -32,8 +32,8 @@
         "vite": "8.3.8",
       },
     },
-    "apps/browser-extension": {
-      "name": "@assemble/browser-extension",
+    "apps/chrome-extension": {
+      "name": "@assemble/chrome-extension",
       "version": "0.1.0",
       "dependencies": {
         "@assemble/display": "workspace:*",
@@ -223,7 +223,7 @@
   "packages": {
     "@assemble/admin": ["@assemble/admin@workspace:apps/admin"],
 
-    "@assemble/browser-extension": ["@assemble/browser-extension@workspace:apps/browser-extension"],
+    "@assemble/chrome-extension": ["@assemble/chrome-extension@workspace:apps/chrome-extension"],
 
     "@assemble/desktop": ["@assemble/desktop@workspace:apps/desktop"],
 
