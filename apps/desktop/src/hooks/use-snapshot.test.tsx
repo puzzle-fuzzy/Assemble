@@ -176,6 +176,24 @@ test("订阅失败仍可读取当前状态，但 RPC 成功不能抹去订阅故
   expect(view.host.querySelector('[role="alert"]')).not.toBeNull();
 });
 
+test("监听安装卡住时仍有界读取，迟到安装会补读并清掉订阅故障", async () => {
+  const source = new ControlledBridge(snapshot());
+  const view = await render(<SnapshotHarness source={source} />);
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 3_050)));
+  expect(source.reads).toHaveLength(1);
+  await act(async () =>
+    source.reads[0]?.resolve(snapshot({ snapshotRevision: "1" })),
+  );
+  expect(text(view.host)).toContain("signedOut");
+  expect(view.host.querySelector('[role="alert"]')).not.toBeNull();
+  await act(async () => source.install());
+  expect(source.reads).toHaveLength(2);
+  await act(async () =>
+    source.reads[1]?.resolve(snapshot({ snapshotRevision: "2" })),
+  );
+  expect(view.host.querySelector('[role="alert"]')).toBeNull();
+});
+
 function SwitchingHarness({
   source,
   register,

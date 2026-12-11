@@ -237,7 +237,10 @@ export interface Bridge {
   /** 换上已经下载好的新版并重新打开窗口。 */
   updateRestart(): Promise<void>;
   /** 订阅状态变化，返回取消订阅的函数。 */
-  subscribe(listener: (snapshot: Snapshot) => void): Promise<UnlistenFn>;
+  subscribe(
+    listener: (snapshot: Snapshot) => void,
+    onError?: (error: BridgeError) => void,
+  ): Promise<UnlistenFn>;
 }
 
 export const bridge: Bridge = {
@@ -521,9 +524,16 @@ export const bridge: Bridge = {
     checked(() => invoke<unknown>("set_planner_muted", { muted })),
   updateCheck: () => updateState(() => invoke<unknown>("update_check")),
   updateRestart: () => invoke<void>("update_restart"),
-  subscribe: (listener) =>
+  subscribe: (listener, onError) =>
     listen<unknown>(SNAPSHOT_EVENT, (event) => {
-      listener(requireSnapshot(event.payload));
+      let next: Snapshot;
+      try {
+        next = requireSnapshot(event.payload);
+      } catch (error) {
+        onError?.(toBridgeError(error));
+        return;
+      }
+      listener(next);
     }),
 };
 
@@ -623,7 +633,7 @@ async function ids(load: () => Promise<unknown>): Promise<string[]> {
 function requireSnapshot(value: unknown): Snapshot {
   if (isSnapshot(value)) return value;
   throw new BridgeError(
-    "INVALID_STATE",
+    "DESKTOP_STATE_INVALID",
     "the state sent by the desktop shell has an unknown shape",
   );
 }

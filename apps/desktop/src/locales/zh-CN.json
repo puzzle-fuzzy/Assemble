@@ -230,5 +230,7 @@
   "transferTasks": "传输任务",
   "transferTasksCount": "传输任务（{{count}}）",
   "backToMessages": "返回消息",
-  "noTransferTasks": "没有进行中的传输。"
+  "noTransferTasks": "没有进行中的传输。",
+  "retryDeviceStatus": "重试",
+  "windowControls": "窗口控制"
 }

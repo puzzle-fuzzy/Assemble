@@ -988,16 +988,23 @@ describe("桥接", () => {
     respondWith = { session: { phase: "signedIn" } };
     const failure = await bridge.snapshot().catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(BridgeError);
-    expect((failure as BridgeErrorType).code).toBe("INVALID_STATE");
+    expect((failure as BridgeErrorType).code).toBe("DESKTOP_STATE_INVALID");
 
     // 推送来的状态同样要核对，不会把半成品交给界面。
     const received: Snapshot[] = [];
-    await bridge.subscribe((snapshot) => {
-      received.push(snapshot);
-    });
+    const errors: BridgeErrorType[] = [];
+    await bridge.subscribe(
+      (snapshot) => {
+        received.push(snapshot);
+      },
+      (error) => errors.push(error),
+    );
     expect(() =>
       listeners.get(SNAPSHOT_EVENT)?.({ payload: { phase: "weird" } }),
-    ).toThrow(BridgeError);
+    ).not.toThrow();
+    expect(errors.map((error) => error.code)).toEqual([
+      "DESKTOP_STATE_INVALID",
+    ]);
     expect(received).toEqual([]);
   });
 
@@ -1015,11 +1022,11 @@ describe("桥接", () => {
     ]) {
       respondWith = { ...STATE, plannerSync };
       await expect(bridge.plannerRefresh()).rejects.toMatchObject({
-        code: "INVALID_STATE",
+        code: "DESKTOP_STATE_INVALID",
       });
       expect(() =>
         listeners.get(SNAPSHOT_EVENT)?.({ payload: respondWith }),
-      ).toThrow(BridgeError);
+      ).not.toThrow();
     }
     expect(received).toEqual([]);
     stop();
@@ -1037,7 +1044,7 @@ describe("桥接", () => {
       },
     };
     await expect(bridge.plannerRefresh()).rejects.toMatchObject({
-      code: "INVALID_STATE",
+      code: "DESKTOP_STATE_INVALID",
     });
   });
 
@@ -1061,11 +1068,11 @@ describe("桥接", () => {
     ]) {
       respondWith = { ...STATE, snapshotRevision };
       await expect(bridge.snapshot()).rejects.toMatchObject({
-        code: "INVALID_STATE",
+        code: "DESKTOP_STATE_INVALID",
       });
       expect(() =>
         listeners.get(SNAPSHOT_EVENT)?.({ payload: respondWith }),
-      ).toThrow(BridgeError);
+      ).not.toThrow();
     }
     expect(received).toEqual([]);
     // 桥接只核形状；排序水位由各个消费者独立维护，不能在这里全局丢弃同版本事件。

@@ -172,7 +172,7 @@ describe("桌面语言切换", () => {
       "Browser sign-in timed out. Please try again.",
     );
     expect(
-      document.body.querySelectorAll('[data-sonner-toast][data-type="error"]'),
+      document.body.querySelectorAll('[role="dialog"] [role="alert"]'),
     ).toHaveLength(1);
     expect(source.calls).not.toContain("dismissNotice");
   });

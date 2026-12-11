@@ -177,7 +177,10 @@
     "UPDATE_NOT_READY": "新版本还没有下载好，稍后再试。",
     "UPDATE_INSTALL_FAILED": "新版本没能装上，稍后会再试一次。",
     "GENERIC": "操作没有完成，请稍后重试。",
-    "SOURCE_MISMATCH": "请选择与原内容相同的文件。"
+    "SOURCE_MISMATCH": "请选择与原内容相同的文件。",
+    "DESKTOP_STATE_INVALID": "启动失败，请重试。",
+    "DESKTOP_STATE_TIMEOUT": "启动超时，请重试。",
+    "DESKTOP_STATE_CANCELLED": "已取消。"
   },
   "notice": {
     "fixed": {

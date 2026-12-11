@@ -25,6 +25,46 @@ function dialog() {
 }
 
 describe("登录拦截", () => {
+  test("Windows 加载页保留三个窗口按钮，取消读取后仍在窗口内，重试可以恢复登录", async () => {
+    const source = new FakeBridge(snapshot());
+    const pending = Promise.withResolvers<ReturnType<typeof snapshot>>();
+    let reads = 0;
+    source.snapshot = () =>
+      ++reads === 1 ? pending.promise : Promise.resolve(source.current);
+    const view = await render(<App bridge={source} windowsTitlebar />);
+    expect(button(dialog(), "最小化")).toBeDefined();
+    expect(button(dialog(), "最大化")).toBeDefined();
+    expect(button(dialog(), "关闭窗口")).toBeDefined();
+    await click(button(dialog(), "取消"));
+    expect(dialog().textContent).toContain("已取消。");
+    expect(source.calls).not.toContain("mainWindowClose");
+    await click(button(dialog(), "重试"));
+    expect(button(dialog(), "使用浏览器登录")?.disabled).toBe(false);
+    await act(async () =>
+      pending.resolve(snapshot({ phase: "signedIn", snapshotRevision: "999" })),
+    );
+    expect(view.host.querySelector("nav")).toBeNull();
+    expect(dialog().textContent).toContain("需要登录");
+  });
+
+  test("桌面状态不匹配只显示一句启动失败，停止转圈且不再弹出业务冲突提示", async () => {
+    const source = new FakeBridge(snapshot());
+    source.snapshot = async () => {
+      throw new BridgeError("DESKTOP_STATE_INVALID", "private state shape");
+    };
+    await render(<App bridge={source} windowsTitlebar />);
+    expect(dialog().querySelector('[role="alert"]')?.textContent).toBe(
+      "启动失败，请重试。",
+    );
+    expect(dialog().textContent).not.toContain("版本");
+    expect(dialog().textContent).not.toContain("状态未就绪");
+    expect(
+      dialog().querySelector('[aria-label="正在读取本机状态…"]'),
+    ).toBeNull();
+    expect(document.body.querySelector("[data-sonner-toast]")).toBeNull();
+    expect(button(dialog(), "重试")).toBeDefined();
+  });
+
   test("未登录时不能进入业务界面，Esc 无法绕过，登录成功后才放行", async () => {
     const source = new FakeBridge(snapshot());
     const view = await renderApp(source);
@@ -137,7 +177,7 @@ describe("登录拦截", () => {
     };
     await click(button(dialog(), "使用浏览器登录"));
     const timeoutToasts = [
-      ...document.body.querySelectorAll("[data-sonner-toast]"),
+      ...document.body.querySelectorAll('[role="alert"]'),
     ].filter((item) =>
       item.textContent?.includes("等待浏览器登录超时，请重试。"),
     );

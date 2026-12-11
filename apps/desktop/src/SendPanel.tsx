@@ -60,7 +60,7 @@ function emptyRound(
 
 export function SendPanel({ bridge: source = bridge }: SendPanelProps) {
   useDesktopTranslation();
-  const { snapshot, loadError } = useSnapshot(source);
+  const { snapshot, loadError, retry } = useSnapshot(source);
   // 逐个分支再判断一次"登录了没有"，类型才知道会话里有这台设备自己。
   const signedIn = snapshot?.session.phase === "signedIn";
   const thisDevice =
@@ -209,6 +209,7 @@ export function SendPanel({ bridge: source = bridge }: SendPanelProps) {
         source={source}
         snapshot={snapshot}
         loadError={loadError}
+        onRetry={retry}
         onClose={() => source.closeSendPanel()}
       />
     );

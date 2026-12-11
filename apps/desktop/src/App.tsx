@@ -170,7 +170,12 @@ export function App({
 }: AppProps) {
   useDesktopTranslation();
   const { resolvedTheme } = useDisplayPreferences();
-  const { snapshot, loadError } = useSnapshot(source);
+  const {
+    snapshot,
+    loadError,
+    retry: retrySnapshot,
+    cancel: cancelSnapshot,
+  } = useSnapshot(source);
   const contentObserver = useRef(new ContentRevisionObserver());
   const contentIdentity =
     snapshot?.session.phase === "signedIn"
@@ -431,7 +436,9 @@ export function App({
         source={source}
         snapshot={snapshot}
         loadError={loadError}
-        onClose={windowsTitlebar ? () => source.mainWindowClose() : undefined}
+        windowsTitlebar={windowsTitlebar}
+        onRetry={retrySnapshot}
+        onCancel={cancelSnapshot}
       />
     );
   }

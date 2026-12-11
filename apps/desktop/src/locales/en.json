@@ -230,5 +230,7 @@
   "transferTasks": "Transfer tasks",
   "transferTasksCount": "Transfer tasks ({{count}})",
   "backToMessages": "Back to messages",
-  "noTransferTasks": "No active transfers."
+  "noTransferTasks": "No active transfers.",
+  "retryDeviceStatus": "Try again",
+  "windowControls": "Window controls"
 }

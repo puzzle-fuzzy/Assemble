@@ -335,7 +335,7 @@ describe("账户", () => {
 });
 
 describe("提示", () => {
-  test("登录超时使用 toast，状态重复推送时不叠加", async () => {
+  test("登录超时在登录页内显示，状态重复推送时不叠加", async () => {
     const source = new FakeBridge(
       snapshot({
         notice: { kind: "error", message: "等待浏览器登录超时，请重试。" },
@@ -344,18 +344,18 @@ describe("提示", () => {
     await renderApp(source);
     expect(text(document.body)).toContain("等待浏览器登录超时，请重试。");
     expect(
-      document.body.querySelectorAll('[data-sonner-toast][data-type="error"]'),
+      document.body.querySelectorAll('[role="dialog"] [role="alert"]'),
     ).toHaveLength(1);
     expect(
       document.body.querySelector('[role="dialog"] [role="alert"]'),
-    ).toBeNull();
+    ).not.toBeNull();
     await act(async () => source.push({ ...source.current }));
     expect(
-      document.body.querySelectorAll('[data-sonner-toast][data-type="error"]'),
+      document.body.querySelectorAll('[role="dialog"] [role="alert"]'),
     ).toHaveLength(1);
   });
 
-  test("关闭 toast 会通知 Rust，后续超时仍能重新弹出", async () => {
+  test("关闭登录提示会通知 Rust，后续超时仍能原位显示", async () => {
     const timeout = {
       kind: "error",
       message: "等待浏览器登录超时，请重试。",
@@ -364,16 +364,16 @@ describe("提示", () => {
     await renderApp(source);
     await click(
       document.body.querySelector<HTMLElement>(
-        "[data-sonner-toast] [data-close-button]",
+        '[role="dialog"] [data-close-button]',
       ) ?? undefined,
     );
     expect(source.calls).toEqual(["dismissNotice"]);
     await act(async () => source.push(snapshot({ notice: null })));
     await act(async () => source.push(snapshot({ notice: timeout })));
     await settle();
-    // 已关闭的节点会保留到退出动画结束，只核验仍然活动的新通知。
+    // 新通知只显示一份，不把已经关闭的提示恢复。
     const active = document.body.querySelectorAll<HTMLElement>(
-      '[data-sonner-toast][data-type="error"]:not([data-removed="true"])',
+      '[role="dialog"] [role="alert"]',
     );
     expect(active).toHaveLength(1);
     expect(text(active[0])).toContain(timeout.message);
