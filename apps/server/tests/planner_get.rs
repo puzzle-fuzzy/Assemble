@@ -30,7 +30,7 @@ fn schedule_content(start: Timestamp) -> ScheduleContent {
             label: "车站".into(),
             address: "测试路一号".into(),
         }),
-        start_at: start,
+        start_at: start.into(),
         end_at: Some(time(start.as_millis() + 3_600_000)),
         repeat: Repeat::None,
         repeat_until: None,
@@ -345,7 +345,7 @@ async fn the_record_after_the_five_hundred_row_cutoff_can_still_be_read_by_id() 
     let reminder: Reminder = read(&fixture, &pc, &format!("/v1/reminders/{reminder_id}")).await;
     assert_eq!(
         (schedule.id, schedule.version, schedule.content.start_at),
-        (schedule_id, 3, time(soon + LISTING_LIMIT + 1))
+        (schedule_id, 3, time(soon + LISTING_LIMIT + 1).into())
     );
     assert_eq!(
         (reminder.id, reminder.version, reminder.content.due_at),

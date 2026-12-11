@@ -38,7 +38,7 @@ fn train() -> ScheduleContent {
     ScheduleContent {
         title: " 火车 ".into(),
         location: None,
-        start_at: soon(1, 0),
+        start_at: soon(1, 0).into(),
         end_at: None,
         repeat: Repeat::None,
         repeat_until: None,
@@ -200,7 +200,7 @@ async fn a_schedule_lives_through_create_edit_finish_and_reopen() {
         version: 1,
         content: ScheduleContent {
             title: "火车（改点）".into(),
-            start_at: soon(1, 3_600_000),
+            start_at: soon(1, 3_600_000).into(),
             notes: Some(" 带身份证 ".into()),
             ..train()
         },
@@ -212,7 +212,7 @@ async fn a_schedule_lives_through_create_edit_finish_and_reopen() {
     assert_eq!(updated.version, 2);
     assert_eq!(updated.content.title, "火车（改点）");
     assert_eq!(updated.content.notes.as_deref(), Some("带身份证"));
-    assert_eq!(updated.content.start_at, soon(1, 3_600_000));
+    assert_eq!(updated.content.start_at, soon(1, 3_600_000).into());
     assert_eq!(updated.created_at, created.created_at);
 
     let done = pc
@@ -638,7 +638,9 @@ async fn rescheduling_only_withdraws_the_occurrences_that_no_longer_exist() {
     let shifted = ScheduleUpdate {
         version: 3,
         content: ScheduleContent {
-            start_at: Timestamp::from_millis(first_day + 3_600_000).unwrap(),
+            start_at: Timestamp::from_millis(first_day + 3_600_000)
+                .unwrap()
+                .into(),
             ..daily()
         },
     };
@@ -1107,7 +1109,10 @@ async fn a_notification_record_reads_back_with_every_field() {
         notification.schedule_id.as_deref(),
         Some(created.id.as_str())
     );
-    assert_eq!(notification.occurrence_at, Some(created.content.start_at));
+    assert_eq!(
+        notification.occurrence_at,
+        Some(created.content.start_at.sort_at())
+    );
 }
 
 #[tokio::test]
@@ -1135,4 +1140,80 @@ async fn old_notifications_are_pruned_but_fresh_ones_stay() {
         .await
         .unwrap();
     assert_eq!(left, vec!["fresh-1"]);
+}
+
+#[tokio::test]
+async fn date_only_history_round_trips_queries_midday_and_has_a_distinct_request_fingerprint() {
+    let fixture = fixture().await;
+    let pc = register(&fixture, 'd', "日期测试", Platform::Windows).await;
+    let mut content = train();
+    content.title = "日期档案".into();
+    content.start_at = serde_json::from_str("\"2026-10-02\"").unwrap();
+    let first = pc
+        .create_schedule(&content, Some("date-only-history"), &pc.options())
+        .await
+        .unwrap();
+    assert!(first.content.start_at.is_date_only());
+    assert_eq!(
+        serde_json::to_value(&first).unwrap()["startAt"],
+        "2026-10-02"
+    );
+    let replay = pc
+        .create_schedule(&content, Some("date-only-history"), &pc.options())
+        .await
+        .unwrap();
+    assert_eq!(first.id, replay.id);
+    content.start_at = at("2026-10-02T00:00:00+08:00").into();
+    assert!(
+        pc.create_schedule(&content, Some("date-only-history"), &pc.options())
+            .await
+            .is_err()
+    );
+    let query = assemble_protocol::agenda::Query::new(
+        at("2026-10-02T12:00:00+08:00"),
+        at("2026-10-02T13:00:00+08:00"),
+    );
+    let page = pc.planner_agenda(&query, &pc.options()).await.unwrap();
+    assert!(page.next_cursor.is_none());
+    assert_eq!(page.entries.len(), 1);
+    let assemble_protocol::agenda::Entry::Schedule { schedule, .. } = &page.entries[0] else {
+        panic!("expected schedule")
+    };
+    assert!(schedule.date_only);
+    let done = pc
+        .set_schedule_status(
+            &first.id,
+            ScheduleAction::Complete,
+            first.version,
+            &pc.options(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(done.status, ScheduleStatus::Done);
+    assert!(
+        pc.planner(&pc.options())
+            .await
+            .unwrap()
+            .schedules
+            .iter()
+            .any(|schedule| schedule.id == first.id)
+    );
+    let legacy: Planner = reqwest::Client::new()
+        .get(format!(
+            "{}/v1/planner",
+            fixture.server.origin.as_str().trim_end_matches('/')
+        ))
+        .bearer_auth(pc.token.expose())
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(
+        legacy
+            .schedules
+            .iter()
+            .all(|schedule| schedule.id != first.id)
+    );
 }

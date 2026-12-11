@@ -326,8 +326,12 @@ export function PlannerCard({
       mode,
       id: entry.schedule.id,
       occurrence: {
-        startAt: entry.occurrenceAt,
-        endAt: entry.occurrenceEndAt,
+        startAt: entry.schedule.dateOnly
+          ? new Date(new Date(entry.occurrenceAt).getTime() + 8 * 3600000)
+              .toISOString()
+              .slice(0, 10)
+          : entry.occurrenceAt,
+        endAt: entry.schedule.dateOnly ? undefined : entry.occurrenceEndAt,
         version: entry.schedule.version,
       },
     });

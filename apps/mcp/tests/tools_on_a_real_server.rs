@@ -738,3 +738,29 @@ async fn drive_tools_use_stable_ids_versions_and_safe_owner_only_projections() {
         assert!(!restored.contains(forbidden));
     }
 }
+
+#[tokio::test]
+async fn a_calendar_date_uses_the_named_tool_without_inventing_a_clock_time() {
+    let world = world().await;
+    let date = chrono::Local::now().format("%Y-%m-%d").to_string();
+    let input: ScheduleInput = serde_json::from_value(serde_json::json!({
+        "title":"日期安排", "start":date, "requestId":"date-only-tool"
+    }))
+    .unwrap();
+    let saved = tools::create_schedule(&world.call(), &input).await.unwrap();
+    assert!(saved.contains(&date));
+    assert!(saved.contains("时间未记录"));
+    let planner = world
+        .signed_in
+        .client
+        .planner(&RequestOptions::new(&world.cancel))
+        .await
+        .unwrap();
+    let schedule = planner
+        .schedules
+        .iter()
+        .find(|schedule| schedule.content.title == "日期安排")
+        .unwrap();
+    assert!(schedule.content.start_at.is_date_only());
+    assert_eq!(serde_json::to_value(schedule).unwrap()["startAt"], date);
+}

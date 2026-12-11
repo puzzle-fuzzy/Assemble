@@ -72,7 +72,7 @@ fn result() -> ReviewResult {
         LifeAction::Schedule(ScheduleContent {
             title: "约定的会面".into(),
             location: None,
-            start_at: at("2026-12-04T07:00:00.000Z"),
+            start_at: at("2026-12-04T07:00:00.000Z").into(),
             end_at: Some(at("2026-12-04T08:00:00.000Z")),
             repeat: Repeat::None,
             repeat_until: None,

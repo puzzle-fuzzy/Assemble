@@ -279,7 +279,7 @@ struct ScheduleRow: View {
             Text(schedule.title)
                 .font(.body.weight(.medium))
             if let next {
-                Text("\(Words.relative(to: next, now: now)) · \(Words.on(WireTime(millis: next)))")
+                Text(schedule.startAt.calendarDate != nil ? ScheduleStart.day(of: next) : "\(Words.relative(to: next, now: now)) · \(Words.on(WireTime(millis: next)))")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             } else {

@@ -308,7 +308,7 @@ test("默认左侧月历和右侧当天日程，跨年翻月更新查询并在�
     />,
   );
   await settle();
-  expect(button(host, "日历")?.getAttribute("aria-pressed")).toBe("true");
+  expect(button(host, "日历")?.getAttribute("aria-checked")).toBe("true");
   expect(source.queries[0]?.from).toBe(new Date(2026, 11, 1).toISOString());
   expect(source.queries[0]?.until).toBe(new Date(2027, 0, 1).toISOString());
   const panels = host.querySelectorAll<HTMLElement>(

@@ -693,6 +693,7 @@ function WorkspaceContent({
                     imageLoader={imageLoader}
                     alt={entry.title}
                     compact
+                    defer
                     variant="360"
                     priority={index === 0}
                     className="rounded-lg [&_.media-image-retry]:relative [&_.media-image-retry]:z-10"

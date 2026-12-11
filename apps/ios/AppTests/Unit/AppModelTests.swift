@@ -202,7 +202,7 @@ struct AppModelTests {
         #expect(model.pairing == .idle)
         #expect(model.account?.username == "alex")
         #expect(try store.load()?.token == String(repeating: "t", count: 43))
-        #expect(model.planner?.schedules.count == 7)
+        #expect(model.planner?.schedules.count == 8)
     }
 
     @Test
@@ -395,7 +395,7 @@ struct AppModelTests {
             waited += 1
         }
         #expect(model.phase == .signedIn)
-        #expect(model.planner?.schedules.count == 7, "登录之后名单要读出来")
+        #expect(model.planner?.schedules.count == 8, "登录之后名单要读出来")
     }
 
     @Test

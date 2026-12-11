@@ -1709,7 +1709,8 @@ pub async fn schedule_get(
     let owner = planner_owner(&state)?;
     let options = RequestOptions::new(&owner.cancel);
     let schedule = planner_result(&state, &owner, state.client.schedule(&id, &options).await)?;
-    let mut view = crate::planner::schedule_view(&schedule, vec![schedule.content.start_at]);
+    let mut view =
+        crate::planner::schedule_view(&schedule, vec![schedule.content.start_at.sort_at()]);
     view.status = Some(schedule.status);
     Ok(view)
 }
@@ -2319,7 +2320,7 @@ pub async fn media_cached_list(
     })?;
     let value = if let Some(cache) = media_cache(&app, &state) {
         tokio::task::spawn_blocking(move || {
-            cache.load(&["list", &key], std::time::Duration::from_secs(7 * 86400))
+            cache.load(&["list", &key], std::time::Duration::from_hours(168))
         })
         .await
         .unwrap_or(None)
@@ -2547,6 +2548,7 @@ pub async fn media_image(
     asset_id: String,
     variant: String,
 ) -> Result<String, CommandError> {
+    static READS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(6);
     use base64::Engine;
     let state = app.state::<AppState>();
     let call = MediaCall::new(&state);
@@ -2557,7 +2559,7 @@ pub async fn media_image(
         let cached = tokio::task::spawn_blocking(move || {
             cache.load::<String>(
                 &["image", &image_id, &image_variant],
-                std::time::Duration::from_secs(30 * 86400),
+                std::time::Duration::from_hours(720),
             )
         })
         .await
@@ -2566,7 +2568,6 @@ pub async fn media_image(
             return call.finish(&state, Ok(value));
         }
     }
-    static READS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(6);
     let _permit = tokio::select! {
         () = call.cancel.cancelled() => return call.finish::<String, _>(&state, Err(assemble_client::ClientError::Cancelled)),
         permit = READS.acquire() => permit.map_err(|_| CommandError::local("CANCELLED", "the image reader stopped"))?,

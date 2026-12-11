@@ -203,6 +203,9 @@ pub fn conflicts(
     now: Now,
     skip: Option<&str>,
 ) -> Vec<Conflict> {
+    if content.start_at.is_date_only() {
+        return Vec::new();
+    }
     let from = content.start_at.as_millis().max(now.now() - DAY);
     let until = from + 7 * DAY;
     let mine = rule_of(content)
@@ -213,7 +216,7 @@ pub fn conflicts(
     let length = length_of(content);
     let mut found = Vec::new();
     for other in others {
-        if skip == Some(other.id.as_str()) {
+        if skip == Some(other.id.as_str()) || other.content.start_at.is_date_only() {
             continue;
         }
         // 别的那一场可能已经开始、还没结束：往前多看它自己的时长。
@@ -309,7 +312,9 @@ pub fn schedule_line(now: Now, schedule: &Schedule, until_ms: i64) -> String {
     let until = content.repeat_until.map_or_else(String::new, |until| {
         format!("，到 {}", date_part(until.as_millis()))
     });
-    let times = if content.repeat == Repeat::None {
+    let times = if let assemble_protocol::schedule::ScheduleStart::Date(date) = content.start_at {
+        format!("{date}（时间未记录）")
+    } else if content.repeat == Repeat::None {
         span_text(now, content.start_at.as_millis(), length_of(content))
     } else {
         let label = match content.repeat {
@@ -522,7 +527,7 @@ mod tests {
         ScheduleContent {
             title: title.into(),
             location: None,
-            start_at,
+            start_at: start_at.into(),
             end_at: hours.map(|hours| at(start + chrono::Duration::hours(hours))),
             repeat: Repeat::None,
             repeat_until: None,

@@ -1207,7 +1207,7 @@ describe("接收位置", () => {
     const location = [...view.host.querySelectorAll("p")].find(
       (p) => p.textContent === customPath,
     );
-    expect(location?.classList.contains("break-all")).toBe(true);
+    expect(location?.classList.contains("wrap-anywhere")).toBe(true);
     expect(location?.classList.contains("truncate")).toBe(false);
     await click(button(view.host, "恢复默认"));
     expect(source.calls).toEqual(["resetReceiveFolder"]);

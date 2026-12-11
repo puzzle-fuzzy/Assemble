@@ -58,8 +58,16 @@ pub const NOTIFICATION_LIMIT: i64 = 100;
 pub async fn planner(
     State(state): State<Shared>,
     identity: Identity,
+    headers: HeaderMap,
 ) -> Result<Json<Planner>, ApiError> {
-    let planner = planner_of(&state.pool, &identity.account_id, Timestamp::now()).await?;
+    let mut planner = planner_of(&state.pool, &identity.account_id, Timestamp::now()).await?;
+    if headers
+        .get("x-assemble-date-only-schedules")
+        .and_then(|value| value.to_str().ok())
+        != Some("1")
+    {
+        hide_date_only(&mut planner);
+    }
     Ok(Json(planner))
 }
 
@@ -148,7 +156,7 @@ pub async fn publish(hub: &Hub, pool: &sqlx::SqlitePool, account_id: &str) {
 /// 对应同一刻，测试里用固定的时间也不依赖真实时钟。2026-12-02 夹具里写死的日期满了七天，
 /// 用真实时钟算的名单里不再有那一轮刚生成的通知。
 pub async fn publish_at(hub: &Hub, pool: &sqlx::SqlitePool, account_id: &str, now: Timestamp) {
-    let planner = match planner_of(pool, account_id, now).await {
+    let mut planner = match planner_of(pool, account_id, now).await {
         Ok(planner) => planner,
         Err(error) => {
             // 改动已经落盘，只是没能推出去：设备下次对账时会拉到。记下来，不让调用方失败。
@@ -156,6 +164,8 @@ pub async fn publish_at(hub: &Hub, pool: &sqlx::SqlitePool, account_id: &str, no
             return;
         }
     };
+    // 旧客户端不能解码纯日期；新版桌面只把事件当失效信号，再经带能力头的 HTTP 读取。
+    hide_date_only(&mut planner);
     hub.publish(
         account_id,
         Message::Event {
@@ -163,6 +173,21 @@ pub async fn publish_at(hub: &Hub, pool: &sqlx::SqlitePool, account_id: &str, no
             event: Arc::new(Event::PlannerChanged { planner }),
         },
     );
+}
+
+fn hide_date_only(planner: &mut Planner) {
+    let hidden: std::collections::HashSet<_> = planner
+        .schedules
+        .iter()
+        .filter(|schedule| schedule.content.start_at.is_date_only())
+        .map(|schedule| schedule.id.clone())
+        .collect();
+    planner
+        .schedules
+        .retain(|schedule| !hidden.contains(&schedule.id));
+    planner
+        .navigation
+        .retain(|binding| binding.resource != "schedule" || !hidden.contains(&binding.id));
 }
 
 /// 枚举在线上的拼法。

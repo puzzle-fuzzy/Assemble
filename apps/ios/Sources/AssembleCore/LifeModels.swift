@@ -141,7 +141,7 @@ public struct LifeReminderContent: Codable, Hashable, Sendable {
 public struct LifeScheduleContent: Codable, Hashable, Sendable {
     public let title: String
     public let location: Location?
-    public let startAt: WireTime
+    public let startAt: ScheduleStart
     public let endAt: WireTime?
     public let `repeat`: Repeat
     public let repeatUntil: WireTime?

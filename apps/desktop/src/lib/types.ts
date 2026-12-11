@@ -230,6 +230,7 @@ export interface PlannerAgendaEntry {
     location?: Location;
     repeat: Repeat;
     participants?: PlannerContact[];
+    dateOnly?: boolean;
   };
 }
 

@@ -1,4 +1,5 @@
 // 只将 Rust 已展开的发生时间摆到本地日期里，不在界面重新推演重复规则。
+import { occurrenceDate } from "@/lib/planner-text";
 import type { PlannerAgendaEntry } from "@/lib/types";
 
 export function localCalendarDate(date: Date): string {
@@ -37,15 +38,22 @@ export function plannerCalendar(year: number, entries: PlannerAgendaEntry[]) {
   const end = calendarDate(year + 1, 0, 1);
   const byDate = new Map<string, PlannerAgendaEntry[]>();
   for (const entry of entries) {
-    const first = new Date(entry.occurrenceAt);
-    const last = entry.occurrenceEndAt
-      ? new Date(
-          Math.max(
-            first.getTime(),
-            new Date(entry.occurrenceEndAt).getTime() - 1,
-          ),
-        )
-      : first;
+    const dateOnly = entry.schedule.dateOnly;
+    const [dateYear, dateMonth, dateDay] = dateOnly
+      ? occurrenceDate(entry.occurrenceAt).split("-").map(Number)
+      : [0, 0, 0];
+    const first = dateOnly
+      ? calendarDate(dateYear, dateMonth - 1, dateDay)
+      : new Date(entry.occurrenceAt);
+    const last =
+      entry.occurrenceEndAt && !dateOnly
+        ? new Date(
+            Math.max(
+              first.getTime(),
+              new Date(entry.occurrenceEndAt).getTime() - 1,
+            ),
+          )
+        : first;
     const day = calendarDate(
       first.getFullYear(),
       first.getMonth(),

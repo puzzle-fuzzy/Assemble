@@ -5,7 +5,8 @@
 
 use assemble_protocol::primitives::Timestamp;
 use assemble_protocol::schedule::{
-    Location, Repeat, Schedule, ScheduleContent, ScheduleStatus, ScheduleUpdate, Versioned,
+    Location, Repeat, Schedule, ScheduleContent, ScheduleStart, ScheduleStatus, ScheduleUpdate,
+    Versioned,
 };
 use axum::Json;
 use axum::body::Bytes;
@@ -35,6 +36,7 @@ pub struct ScheduleRow {
     pub location_label: Option<String>,
     pub location_address: Option<String>,
     pub start_at: i64,
+    pub date_only: bool,
     pub end_at: Option<i64>,
     pub repeat: String,
     pub repeat_until: Option<i64>,
@@ -58,7 +60,7 @@ impl ScheduleRow {
                 }),
                 _ => None,
             },
-            start_at: time(self.start_at),
+            start_at: ScheduleStart::from_storage(time(self.start_at), self.date_only),
             end_at: self.end_at.map(time),
             repeat: parse(&self.repeat).unwrap_or(Repeat::None),
             repeat_until: self.repeat_until.map(time),
@@ -127,8 +129,8 @@ async fn insert(
     sqlx::query(
         "INSERT INTO schedules \
          (id, account_id, title, location_label, location_address, start_at, end_at, repeat, \
-          repeat_until, remind_before, notes, status, version, created_by, created_at, updated_at) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'upcoming', 1, ?, ?, ?)",
+          repeat_until, remind_before, notes, status, version, created_by, created_at, updated_at, date_only) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'upcoming', 1, ?, ?, ?, ?)",
     )
     .bind(id)
     .bind(&identity.account_id)
@@ -144,6 +146,7 @@ async fn insert(
     .bind(&identity.device_name)
     .bind(now)
     .bind(now)
+    .bind(content.start_at.is_date_only())
     .execute(executor)
     .await?;
     Ok(())
@@ -172,7 +175,7 @@ async fn write(
     sqlx::query(
         "UPDATE schedules SET title = ?, location_label = ?, location_address = ?, start_at = ?, \
          end_at = ?, repeat = ?, repeat_until = ?, remind_before = ?, notes = ?, version = ?, \
-         updated_at = ? WHERE id = ?",
+         updated_at = ?, date_only = ? WHERE id = ?",
     )
     .bind(&content.title)
     .bind(content.location.as_ref().map(|l| l.label.as_str()))
@@ -185,6 +188,7 @@ async fn write(
     .bind(&content.notes)
     .bind(version)
     .bind(now)
+    .bind(content.start_at.is_date_only())
     .bind(id)
     .execute(executor)
     .await?;
@@ -223,6 +227,13 @@ pub async fn create(
         content.remind_before,
         &content.notes,
     ))?;
+
+    // 旧的精确时刻指纹保持原字节规则；纯日期不能与同日零点重放成同一项。
+    let fingerprint = if content.start_at.is_date_only() {
+        request_fingerprint(&("date-only", content.start_at, fingerprint))?
+    } else {
+        fingerprint
+    };
 
     let id = crate::secrets::random_id()
         .map_err(|_| ApiError::internal("schedule identifier unavailable"))?;

@@ -104,6 +104,9 @@ pub async fn drop_stale(
     content: &ScheduleContent,
     now: i64,
 ) -> Result<(), sqlx::Error> {
+    if content.start_at.is_date_only() {
+        return invalidate_for_schedule(connection, schedule_id, now).await;
+    }
     let rule = Recurrence::new(
         content.start_at.as_millis(),
         content.repeat,

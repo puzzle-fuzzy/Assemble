@@ -90,7 +90,7 @@ async fn import_preserves_existing_rows_original_content_and_private_bindings_an
             &ScheduleContent {
                 title: "已有日程".into(),
                 location: None,
-                start_at: Timestamp::now(),
+                start_at: Timestamp::now().into(),
                 end_at: None,
                 repeat: Repeat::None,
                 repeat_until: None,

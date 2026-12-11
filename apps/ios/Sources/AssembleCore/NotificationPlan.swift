@@ -81,7 +81,7 @@ public enum NotificationPlan {
             )
         }
 
-        for schedule in planner.schedules where schedule.status == .upcoming {
+        for schedule in planner.schedules where schedule.status == .upcoming && schedule.startAt.calendarDate == nil {
             let lead = schedule.leadMinutes * 60_000
             let duration = (schedule.endAt?.millis ?? schedule.startAt.millis) - schedule.startAt.millis
             let rule = Recurrence(schedule: schedule)

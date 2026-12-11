@@ -403,7 +403,7 @@ pub struct ScheduleInput {
     pub request_id: Option<String>,
     /// 标题，比如"火车"或"周会"。
     pub title: String,
-    /// 开始时间：带时区的 ISO 8601，比如 2026-11-26T09:00:00+08:00。
+    /// 开始日期或时间：只记得日期用 YYYY-MM-DD（不生成到点提醒）；有时刻用带时区的 ISO 8601。
     pub start: String,
     /// 结束时间，带时区。省略（或给空串）表示没有确定的结束时间。
     #[serde(default)]
@@ -433,7 +433,7 @@ pub struct ScheduleChanges {
     /// 新的标题。
     #[serde(default)]
     pub title: Option<String>,
-    /// 新的开始时间，带时区的 ISO 8601。
+    /// 新的开始日期 YYYY-MM-DD，或带时区的 ISO 8601 时刻。
     #[serde(default)]
     pub start: Option<String>,
     /// 新的结束时间，带时区。给空串表示去掉结束时间。
@@ -696,7 +696,7 @@ fn checked_title(raw: &str) -> Result<String, String> {
 #[derive(Debug, Default)]
 struct Fields {
     title: Option<String>,
-    start: Option<Timestamp>,
+    start: Option<assemble_protocol::schedule::ScheduleStart>,
     end: Change<Timestamp>,
     repeat: Option<Repeat>,
     repeat_until: Change<Timestamp>,
@@ -705,13 +705,21 @@ struct Fields {
     notes: Change<String>,
 }
 
+fn parse_schedule_start(text: &str) -> Result<assemble_protocol::schedule::ScheduleStart, String> {
+    if text.len() == 10 {
+        return serde_json::from_value(serde_json::Value::String(text.to_owned()))
+            .map_err(|_| "日期无效，请填写 YYYY-MM-DD。".to_owned());
+    }
+    planning::parse_time(text)
+        .map(Into::into)
+        .map_err(|problem| problem.message("开始时间"))
+}
+
 impl ScheduleInput {
     fn parse(&self) -> Result<Fields, String> {
         Ok(Fields {
             title: Some(checked_title(&self.title)?),
-            start: Some(
-                planning::parse_time(&self.start).map_err(|problem| problem.message("开始时间"))?,
-            ),
+            start: Some(parse_schedule_start(&self.start)?),
             end: optional_time(self.end.as_deref(), "结束时间")?,
             repeat: Some(self.repeat.into()),
             repeat_until: optional_time(self.repeat_until.as_deref(), "重复的截止时间")?,
@@ -731,9 +739,7 @@ impl ScheduleChanges {
         };
         let start = match self.start.as_deref() {
             None => None,
-            Some(text) => {
-                Some(planning::parse_time(text).map_err(|problem| problem.message("开始时间"))?)
-            }
+            Some(text) => Some(parse_schedule_start(text)?),
         };
         Ok(Fields {
             title,
@@ -763,6 +769,7 @@ fn resolve(current: Option<&ScheduleContent>, fields: Fields) -> Result<Schedule
     let end_at = match fields.end {
         Change::Set(given) => Some(given),
         Change::Clear => None,
+        Change::Keep if start_at.is_date_only() => None,
         Change::Keep => current.and_then(|content| content.end_at),
     };
     let repeat = fields
@@ -773,9 +780,13 @@ fn resolve(current: Option<&ScheduleContent>, fields: Fields) -> Result<Schedule
         Change::Clear => None,
         Change::Keep => current.and_then(|content| content.repeat_until),
     };
-    let minutes = fields
-        .remind_before
-        .unwrap_or_else(|| current.map_or(0, ScheduleContent::lead_minutes));
+    let minutes = fields.remind_before.unwrap_or_else(|| {
+        if start_at.is_date_only() {
+            0
+        } else {
+            current.map_or(0, ScheduleContent::lead_minutes)
+        }
+    });
     let location = match fields.location {
         Change::Set(label) => Some(Location {
             address: label.clone(),
@@ -791,13 +802,13 @@ fn resolve(current: Option<&ScheduleContent>, fields: Fields) -> Result<Schedule
         Change::Keep => current.and_then(|content| content.notes.clone()),
     };
 
-    if start_at.as_millis() < EARLIEST_MILLIS {
+    if !start_at.is_date_only() && start_at.as_millis() < EARLIEST_MILLIS {
         return Err("开始时间早得不像话（1990 年之前）：年份是不是填错了？".into());
     }
-    if end_at.is_some_and(|end| end <= start_at) {
+    if end_at.is_some_and(|end| end.as_millis() <= start_at.as_millis()) {
         return Err("结束时间要晚于开始时间。".into());
     }
-    if repeat_until.is_some_and(|until| until < start_at) {
+    if repeat_until.is_some_and(|until| until.as_millis() < start_at.as_millis()) {
         return Err("重复的截止时间不能早于开始时间。".into());
     }
     if minutes > REMIND_BEFORE_MAX_MINUTES {
@@ -1181,6 +1192,29 @@ mod tests {
     }
 
     #[test]
+    fn a_date_only_schedule_needs_no_placeholder_time_and_clears_obsolete_clock_fields() {
+        assert!(
+            content_of(&input(
+                serde_json::json!({ "title": "日期范围下界", "start": "1990-01-01" }),
+            ))
+            .is_ok()
+        );
+        let created = content_of(&input(
+            serde_json::json!({ "title": "出游", "start": "2026-10-02" }),
+        ))
+        .unwrap();
+        assert!(created.start_at.is_date_only());
+        assert_eq!(created.end_at, None);
+        assert_eq!(created.remind_before, None);
+        let changed: ScheduleChanges =
+            serde_json::from_value(serde_json::json!({"start":"2026-10-02"})).unwrap();
+        let edited = resolve(Some(&current()), changed.parse().unwrap()).unwrap();
+        assert!(edited.start_at.is_date_only());
+        assert_eq!(edited.end_at, None);
+        assert_eq!(edited.remind_before, None);
+    }
+
+    #[test]
     fn a_new_schedule_needs_a_title_and_a_time_with_a_zone() {
         let full = input(serde_json::json!({
             "title": " 火车 ", "start": NINE, "end": TEN, "repeat": "daily",
@@ -1197,7 +1231,7 @@ mod tests {
         );
         assert_eq!(content.notes.as_deref(), Some("带身份证"));
         // 服务端收的是 UTC。
-        assert_eq!(content.start_at, at("2026-11-26T01:00:00Z"));
+        assert_eq!(content.start_at, at("2026-11-26T01:00:00Z").into());
 
         let bare = input(serde_json::json!({ "title": "火车", "start": NINE }));
         let content = content_of(&bare).unwrap();
@@ -1325,7 +1359,7 @@ mod tests {
         let moved =
             changes(serde_json::json!({ "start": TEN, "end": "2026-11-26T12:00:00+08:00" }));
         let merged = resolve(Some(&current()), moved.parse().unwrap()).unwrap();
-        assert_eq!(merged.start_at, at(TEN));
+        assert_eq!(merged.start_at, at(TEN).into());
         assert_eq!(merged.end_at, Some(at("2026-11-26T12:00:00+08:00")));
         assert_eq!(merged.title, "火车");
         assert_eq!(

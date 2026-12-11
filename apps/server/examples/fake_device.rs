@@ -620,7 +620,7 @@ async fn run() -> Result<(), Problem> {
                 println!(
                     "    {} · {} · {}（{} 记下的）",
                     one_line(&schedule.content.title),
-                    when(schedule.content.start_at),
+                    when(schedule.content.start_at.sort_at()),
                     schedule_status(schedule.status),
                     schedule.created_by
                 );

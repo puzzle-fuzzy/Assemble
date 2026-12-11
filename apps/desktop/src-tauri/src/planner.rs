@@ -104,7 +104,7 @@ pub struct ScheduleView {
     pub created_by: String,
     pub title: String,
     pub location: Option<Location>,
-    pub start_at: Timestamp,
+    pub start_at: assemble_protocol::schedule::ScheduleStart,
     pub end_at: Option<Timestamp>,
     pub repeat: Repeat,
     pub repeat_until: Option<Timestamp>,
@@ -216,6 +216,17 @@ pub fn view(planner: &Planner, focus: Option<&str>, compose: Option<Compose>) ->
 
 /// 一条日程从今天起七天之内会出现的几场。
 fn occurrences_of(schedule: &Schedule, since: i64) -> Vec<Timestamp> {
+    // 纯日期按查看设备的日历日期筛选，再换成业务日期索引；不能把排序锚点当成午夜时刻。
+    let since = if schedule.content.start_at.is_date_only() {
+        chrono::Local
+            .timestamp_millis_opt(since)
+            .single()
+            .map_or(since, |at| {
+                assemble_protocol::schedule::ScheduleStart::Date(at.date_naive()).as_millis()
+            })
+    } else {
+        since
+    };
     // 已迁移的远期旅行也应可见；重复安排仍只展开七天，避免无限名单。
     if schedule.content.repeat == Repeat::None {
         return if schedule.content.start_at.as_millis() >= since
@@ -224,7 +235,7 @@ fn occurrences_of(schedule: &Schedule, since: i64) -> Vec<Timestamp> {
                 .end_at
                 .is_some_and(|end| end.as_millis() > since)
         {
-            vec![schedule.content.start_at]
+            vec![schedule.content.start_at.sort_at()]
         } else {
             Vec::new()
         };
@@ -637,7 +648,7 @@ mod tests {
             content: assemble_protocol::schedule::ScheduleContent {
                 title: "周会".into(),
                 location: None,
-                start_at: nine,
+                start_at: nine.into(),
                 end_at: None,
                 repeat: Repeat::Daily,
                 repeat_until: None,
@@ -666,14 +677,16 @@ mod tests {
         assert_eq!(occurrences_of(&once, nine.as_millis() + MINUTE), Vec::new());
         let future = assemble_protocol::schedule::Schedule {
             content: assemble_protocol::schedule::ScheduleContent {
-                start_at: Timestamp::from_millis(nine.as_millis() + 90 * 24 * 60 * MINUTE).unwrap(),
+                start_at: Timestamp::from_millis(nine.as_millis() + 90 * 24 * 60 * MINUTE)
+                    .unwrap()
+                    .into(),
                 ..once.content.clone()
             },
             ..once.clone()
         };
         assert_eq!(
             occurrences_of(&future, nine.as_millis()),
-            vec![future.content.start_at]
+            vec![future.content.start_at.sort_at()]
         );
 
         // 完成的日程不进名单。

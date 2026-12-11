@@ -112,7 +112,7 @@ pub fn project_schedule(
     }
     let start = content.start_at.as_millis();
     let until = content.repeat_until.map(Timestamp::as_millis);
-    if !(EARLIEST_MILLIS..=LATEST_MILLIS).contains(&start)
+    if !content.start_at.in_range()
         || until.is_some_and(|until| !(start..=LATEST_MILLIS).contains(&until))
     {
         return Err(ProjectionError::InvalidSchedule);
@@ -127,6 +127,7 @@ pub fn project_schedule(
             }
             Some(duration)
         }
+        None if content.start_at.is_date_only() => Some(86_400_000),
         None => None,
     };
     // 有时长的场次只需 end>from：毫秒域中 start>=from-duration+1，点事件则 start>=from。
@@ -140,7 +141,13 @@ pub fn project_schedule(
         let end = at
             .checked_add(duration.unwrap_or(0))
             .ok_or(ProjectionError::UnsupportedRange)?;
-        if !(EARLIEST_MILLIS..=LATEST_MILLIS).contains(&at)
+        let earliest = EARLIEST_MILLIS
+            - if content.start_at.is_date_only() {
+                8 * 3_600_000
+            } else {
+                0
+            };
+        if !(earliest..=LATEST_MILLIS).contains(&at)
             || !(EARLIEST_MILLIS..=LATEST_MILLIS).contains(&end)
             || Timestamp::from_millis(at).is_none()
             || Timestamp::from_millis(end).is_none()
@@ -195,7 +202,7 @@ mod tests {
             updated_at: start,
             content: ScheduleContent {
                 title: "保存的系列".into(),
-                start_at: start,
+                start_at: start.into(),
                 end_at: end.map(at),
                 repeat,
                 repeat_until: None,
@@ -241,7 +248,7 @@ mod tests {
         assert_eq!(
             projected,
             vec![Occurrence {
-                at: crossing.content.start_at,
+                at: crossing.content.start_at.sort_at(),
                 end_at: crossing.content.end_at
             }]
         );
@@ -436,7 +443,7 @@ mod tests {
             Err(ProjectionError::InvalidQuery(QueryProblem::InvalidWindow))
         ));
         query.until = at("2026-01-02T00:00:00Z");
-        series.content.end_at = Some(series.content.start_at);
+        series.content.end_at = Some(series.content.start_at.sort_at());
         assert!(matches!(
             project_schedule(&series, &query),
             Err(ProjectionError::InvalidSchedule)
