@@ -1,4 +1,7 @@
-import { displayPreferencesPlugin } from "@assemble/display/vite";
+import {
+  appIconsPlugin,
+  displayPreferencesPlugin,
+} from "@assemble/display/vite";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin, type ProxyOptions } from "vite";
@@ -66,6 +69,7 @@ function proxy(): ProxyOptions {
 export default defineConfig({
   base: "/movies/",
   plugins: [
+    appIconsPlugin(),
     displayPreferencesPlugin(),
     homePreloadPlugin(),
     react(),

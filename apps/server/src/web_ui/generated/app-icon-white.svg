@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 128 128">
+  <title>Assemble</title>
+  <g fill="#FFFFFF">
+    <circle cx="44" cy="24" r="7"/>
+    <circle cx="64" cy="24" r="7"/>
+    <circle cx="84" cy="24" r="7"/>
+    <circle cx="24" cy="44" r="7"/>
+    <circle cx="44" cy="44" r="7"/>
+    <circle cx="64" cy="44" r="7"/>
+    <circle cx="84" cy="44" r="7"/>
+    <circle cx="104" cy="44" r="7"/>
+    <circle cx="24" cy="64" r="7"/>
+    <circle cx="44" cy="64" r="7"/>
+    <circle cx="64" cy="64" r="7"/>
+    <circle cx="84" cy="64" r="7"/>
+    <circle cx="104" cy="64" r="7"/>
+    <circle cx="24" cy="84" r="7"/>
+    <circle cx="44" cy="84" r="7"/>
+    <circle cx="64" cy="84" r="7"/>
+    <circle cx="84" cy="84" r="7"/>
+    <circle cx="104" cy="84" r="7"/>
+    <circle cx="44" cy="104" r="7"/>
+    <circle cx="64" cy="104" r="7"/>
+    <circle cx="84" cy="104" r="7"/>
+  </g>
+</svg>

@@ -6,7 +6,6 @@ import {
 } from "@assemble/ui/dialog";
 import { LoadingState } from "@assemble/ui/loading-state";
 import { useEffect, useState } from "react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { LocatedText } from "@/LocatedText";
 import type { Bridge } from "@/lib/bridge";
@@ -93,17 +92,6 @@ export function PlannerScheduleDetail({
           </div>
         ) : item && displayedTime ? (
           <>
-            {item.status ? (
-              <Badge variant="outline">
-                {uiText(
-                  item.status === "done"
-                    ? "plannerStatusDone"
-                    : item.status === "cancelled"
-                      ? "plannerStatusCancelled"
-                      : "plannerStatusUpcoming",
-                )}
-              </Badge>
-            ) : null}
             <p className="text-sm text-muted-foreground">
               <time dateTime={displayedTime.startAt}>
                 {toLocalInput(displayedTime.startAt).replace("T", " ")}

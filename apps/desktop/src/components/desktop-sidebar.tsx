@@ -5,7 +5,6 @@ import { DisplayPreferencesItems } from "@assemble/ui/display-preferences";
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
@@ -42,16 +41,14 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Settings2,
-  TextCursorInput,
   UserRound,
 } from "lucide-react";
-import { useRef } from "react";
+import { type ReactNode, useRef } from "react";
 import { downloadText } from "@/lib/download-i18n";
 import { uiText, useDesktopTranslation } from "@/lib/i18n";
 import { localSitesText } from "@/lib/local-sites-i18n";
 import { memoText } from "@/lib/memo-i18n";
 import { remoteText } from "@/lib/remote-i18n";
-import { sharedTextText } from "@/lib/shared-text-i18n";
 import type { SessionView } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -84,19 +81,18 @@ function inAccountMenu(id: DesktopModule) {
 interface NavigationProps {
   section: DesktopModule;
   onNavigate: (section: DesktopModule) => void;
-  onOpenSharedText: (trigger: HTMLElement | null) => void;
 }
 
 export function DesktopSidebar({
   section,
   onNavigate,
-  onOpenSharedText,
   overlayTitlebar = false,
   canCollapse = false,
   session,
   pending,
   onSignOut,
   onNavigateFocus,
+  accountActions,
 }: NavigationProps & {
   overlayTitlebar?: boolean;
   canCollapse?: boolean;
@@ -104,6 +100,7 @@ export function DesktopSidebar({
   pending: boolean;
   onSignOut: () => void;
   onNavigateFocus: () => void;
+  accountActions?: ReactNode;
 }) {
   useDesktopTranslation();
   const { open } = useSidebar();
@@ -159,50 +156,46 @@ export function DesktopSidebar({
                       </SidebarMenuButton>
                     </SidebarMenuItem>
                   ))}
-                <SidebarMenuItem>
-                  <SidebarMenuButton
-                    aria-haspopup="dialog"
-                    onClick={(event) => onOpenSharedText(event.currentTarget)}
-                  >
-                    <TextCursorInput aria-hidden="true" />
-                    <span>{sharedTextText("title")}</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
               </SidebarMenu>
             </nav>
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
       <SidebarFooter>
-        <SidebarAccountMenu
-          identity={identity}
-          label={uiText("accountMenu")}
-          pending={pending}
-          active={inAccountMenu(section)}
-          onNavigateFocus={onNavigateFocus}
-          groups={[
-            desktopModules()
-              .filter(({ id }) => inAccountMenu(id))
-              .map(({ id, label, icon }) => ({
-                label,
-                icon,
-                onSelect: () => onNavigate(id),
-                focusPage: id !== "about",
-                current: section === id,
-              })),
-            ...(account
-              ? [
-                  [
-                    {
-                      label: uiText("signOut"),
-                      icon: LogOutIcon,
-                      onSelect: onSignOut,
-                    },
-                  ],
-                ]
-              : []),
-          ]}
-        />
+        <div className="flex min-w-0 items-center gap-1">
+          <div className="min-w-0 flex-1">
+            <SidebarAccountMenu
+              identity={identity}
+              label={uiText("accountMenu")}
+              pending={pending}
+              active={inAccountMenu(section)}
+              onNavigateFocus={onNavigateFocus}
+              groups={[
+                desktopModules()
+                  .filter(({ id }) => inAccountMenu(id))
+                  .map(({ id, label, icon }) => ({
+                    label,
+                    icon,
+                    onSelect: () => onNavigate(id),
+                    focusPage: id !== "about",
+                    current: section === id,
+                  })),
+                ...(account
+                  ? [
+                      [
+                        {
+                          label: uiText("signOut"),
+                          icon: LogOutIcon,
+                          onSelect: onSignOut,
+                        },
+                      ],
+                    ]
+                  : []),
+              ]}
+            />
+          </div>
+          {accountActions}
+        </div>
       </SidebarFooter>
     </Sidebar>
   );
@@ -233,13 +226,10 @@ export function DesktopSidebarToggle() {
 export function DesktopMobileMenu({
   section,
   onNavigate,
-  onOpenSharedText,
   onNavigateFocus,
 }: NavigationProps & { onNavigateFocus: () => void }) {
   useDesktopTranslation();
   const focusPageOnClose = useRef(false);
-  const openSharedTextOnClose = useRef(false);
-  const menuTrigger = useRef<HTMLButtonElement>(null);
   const modules = desktopModules();
   const pageItem = ({
     id,
@@ -262,7 +252,6 @@ export function DesktopMobileMenu({
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
-          ref={menuTrigger}
           variant="ghost"
           size="icon"
           className="md:hidden"
@@ -274,12 +263,6 @@ export function DesktopMobileMenu({
       <DropdownMenuContent
         align="start"
         onCloseAutoFocus={(event) => {
-          if (openSharedTextOnClose.current) {
-            event.preventDefault();
-            openSharedTextOnClose.current = false;
-            onOpenSharedText(menuTrigger.current);
-            return;
-          }
           if (focusPageOnClose.current) {
             event.preventDefault();
             focusPageOnClose.current = false;
@@ -290,15 +273,6 @@ export function DesktopMobileMenu({
         <DropdownMenuRadioGroup value={section}>
           {modules.filter(({ id }) => !inAccountMenu(id)).map(pageItem)}
         </DropdownMenuRadioGroup>
-        <DropdownMenuItem
-          aria-haspopup="dialog"
-          onSelect={() => {
-            openSharedTextOnClose.current = true;
-          }}
-        >
-          <TextCursorInput aria-hidden="true" />
-          <span>{sharedTextText("title")}</span>
-        </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuSub>
           <DropdownMenuSubTrigger>

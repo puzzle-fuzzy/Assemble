@@ -391,6 +391,9 @@ test("closing the dialog returns to the same page and preserves the same-session
   );
   const dialog = () =>
     document.body.querySelector<HTMLElement>('[role="dialog"]');
+  expect(host.querySelector('nav button[aria-haspopup="dialog"]')).toBeNull();
+  await click(button(host, "云盘"));
+  await settle();
   const trigger = button(host, "共享文本");
   expect(trigger?.getAttribute("aria-haspopup")).toBe("dialog");
   expect(shared.gets).toBe(0);
@@ -402,7 +405,7 @@ test("closing the dialog returns to the same page and preserves the same-session
   await enter(opened, draft);
   expect(
     host.querySelector('nav [aria-current="page"]')?.getAttribute("aria-label"),
-  ).toBe("文件传输");
+  ).toBe("云盘");
   await click(button(opened, "关闭"));
   await until(() => dialog() === null && document.activeElement === trigger);
   const before = shared.gets;
@@ -430,7 +433,7 @@ test("closing the dialog returns to the same page and preserves the same-session
   await until(() => dialog()?.querySelector("textarea")?.value === "new scope");
 });
 
-test("the narrow menu opens the shared textbox as a dialog and Escape restores menu focus", async () => {
+test("窄窗口菜单只保留云盘入口，共享文本从云盘打开，Escape 返回工具按钮", async () => {
   const shared = new Store();
   const { host } = await render(
     <App
@@ -446,10 +449,18 @@ test("the narrow menu opens the shared textbox as a dialog and Escape restores m
       new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
     );
   });
+  expect(
+    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].some(
+      (item) => item.textContent === "共享文本",
+    ),
+  ).toBe(false);
   const entry = [
-    ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
-  ].find((item) => item.textContent === "共享文本");
+    ...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]'),
+  ].find((item) => item.textContent === "云盘");
   await click(entry);
+  await settle();
+  const sharedTrigger = button(host, "共享文本");
+  await click(sharedTrigger);
   const dialog = () =>
     document.body.querySelector<HTMLElement>('[role="dialog"]');
   await until(() => dialog()?.querySelector("textarea")?.readOnly === false);
@@ -459,7 +470,9 @@ test("the narrow menu opens the shared textbox as a dialog and Escape restores m
       new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
     );
   });
-  await until(() => dialog() === null && document.activeElement === trigger);
+  await until(
+    () => dialog() === null && document.activeElement === sharedTrigger,
+  );
 });
 
 test("signed-out desktop requires sign-in without reading or writing shared text", async () => {

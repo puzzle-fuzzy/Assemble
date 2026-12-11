@@ -30,10 +30,19 @@
   "error": "暂时无法读取备忘录",
   "failed": "操作未完成，请重试。",
   "conflict": "这条备忘录已在其他设备修改，请保留输入，重新打开最新内容后再编辑。",
-  "notFound": "这条备忘录已不存在，请刷新列表。",
+  "notFound": "这条备忘录已不存在，列表会自动更新。",
   "invalid": "请填写标题和文本；标题最多 200 个字符，正文最多 100,000 个字符。",
   "signIn": "登录后使用备忘录",
   "privateHint": "仅当前账户可见。",
   "openAccount": "前往账户中心",
-  "close": "关闭"
+  "close": "关闭",
+  "conversation": "备忘录对话",
+  "composer": "发送备忘录",
+  "send": "发送",
+  "loadEarlier": "加载更早记录",
+  "messageLoadFailed": "这条备忘录暂时无法读取。",
+  "moreActions": "更多操作",
+  "composerPlaceholder": "记下一件事…",
+  "editing": "编辑备忘录",
+  "composerInvalid": "请输入有效文本，最多 100,000 个字符。"
 }

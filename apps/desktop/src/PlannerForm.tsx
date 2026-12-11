@@ -63,6 +63,8 @@ export function PlannerForm({
   onSave,
   onClose,
   onRemove,
+  compact = false,
+  renderContent,
 }: {
   form: Form;
   pending: boolean;
@@ -70,6 +72,10 @@ export function PlannerForm({
   onClose: () => void;
   /** 删掉正在修改的这一条；新建的表单没有这一项。 */
   onRemove: (() => Promise<void>) | null;
+  /** 日程弹窗只收集标题、日期或时刻和备注，未展示的原有设置继续保留。 */
+  compact?: boolean;
+  /** 表单状态留在弹层外，暂时收起后仍能继续填写同一份草稿。 */
+  renderContent?: (content: ReactNode) => ReactNode;
 }) {
   useDesktopTranslation();
   const schedule = form.kind === "schedule" ? form.original : null;
@@ -116,7 +122,7 @@ export function PlannerForm({
   function submit() {
     const scheduleDate = form.kind === "schedule" && !hasTime;
     const selectedAt = scheduleDate ? at.split("T")[0] : at;
-    const selectedEnd = scheduleDate ? "" : end;
+    const selectedEnd = scheduleDate || compact ? "" : end;
     const issue = problemWith({
       title,
       at: selectedAt,
@@ -137,21 +143,37 @@ export function PlannerForm({
     // 旧日程可能精确到秒/毫秒；只改标题时，分钟选择器不能顺手抹掉未编辑的精度。
     const originalStart = schedule?.startAt ?? reminder?.dueAt;
     const originalEnd = schedule?.endAt;
+    const savedStart =
+      originalStart &&
+      isDateOnly(originalStart) === scheduleDate &&
+      at === toLocalInput(originalStart)
+        ? originalStart
+        : start;
+    // 结束时间不在精简表单中；改期时一起平移，保留时长，避免被不可编辑的旧结束时间挡住。
+    const shiftedEnd =
+      !scheduleDate &&
+      compact &&
+      schedule &&
+      originalEnd &&
+      savedStart !== schedule.startAt
+        ? new Date(
+            Date.parse(originalEnd) +
+              Date.parse(savedStart) -
+              Date.parse(schedule.startAt),
+          ).toISOString()
+        : originalEnd;
     void onSave({
       title: title.trim(),
-      start:
-        originalStart &&
-        isDateOnly(originalStart) === scheduleDate &&
-        at === toLocalInput(originalStart)
-          ? originalStart
-          : start,
+      start: savedStart,
       end: scheduleDate
         ? null
-        : originalEnd && end === toLocalInput(originalEnd)
-          ? originalEnd
-          : end
-            ? fromLocalInput(end)
-            : null,
+        : compact
+          ? (shiftedEnd ?? null)
+          : originalEnd && end === toLocalInput(originalEnd)
+            ? originalEnd
+            : end
+              ? fromLocalInput(end)
+              : null,
       repeat,
       remindBefore: scheduleDate || lead === "" ? null : Number(lead),
       place: place.trim(),
@@ -159,7 +181,7 @@ export function PlannerForm({
     });
   }
 
-  return (
+  const content = (
     <form
       aria-label={heading}
       className="flex flex-col gap-3"
@@ -168,7 +190,7 @@ export function PlannerForm({
         submit();
       }}
     >
-      <h2 className="text-sm font-medium">{heading}</h2>
+      {!compact && <h2 className="text-sm font-medium">{heading}</h2>}
       <FieldGroup>
         <Field
           label={uiText("title")}
@@ -183,7 +205,11 @@ export function PlannerForm({
             />
           )}
         />
-        <FieldGroup className="grid grid-cols-1 gap-3 @md:grid-cols-2">
+        <FieldGroup
+          className={
+            compact ? undefined : "grid grid-cols-1 gap-3 @md:grid-cols-2"
+          }
+        >
           <Field
             label={
               form.kind === "schedule"
@@ -207,7 +233,7 @@ export function PlannerForm({
               />
             )}
           />
-          {form.kind === "schedule" && hasTime ? (
+          {form.kind === "schedule" && hasTime && !compact ? (
             <Field
               label={uiText("endTime")}
               control={(id) => (
@@ -247,75 +273,81 @@ export function PlannerForm({
                 {uiText("scheduleHasTime")}
               </FieldLabel>
             </FormField>
-            <FieldGroup className="grid grid-cols-1 gap-3 @md:grid-cols-2">
-              <Field
-                label={uiText("repeat")}
-                control={(id) => (
-                  <Select
-                    value={repeat}
-                    disabled={pending}
-                    onValueChange={(value) => setRepeat(value as Repeat)}
-                  >
-                    <SelectTrigger id={id} className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectGroup>
-                        {REPEATS.map((option) => (
-                          <SelectItem key={option} value={option}>
-                            {repeatLabel(option)}
-                          </SelectItem>
-                        ))}
-                      </SelectGroup>
-                    </SelectContent>
-                  </Select>
-                )}
-              />
-              {hasTime ? (
+            {!compact ? (
+              <>
+                <FieldGroup className="grid grid-cols-1 gap-3 @md:grid-cols-2">
+                  <Field
+                    label={uiText("repeat")}
+                    control={(id) => (
+                      <Select
+                        value={repeat}
+                        disabled={pending}
+                        onValueChange={(value) => setRepeat(value as Repeat)}
+                      >
+                        <SelectTrigger id={id} className="w-full">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectGroup>
+                            {REPEATS.map((option) => (
+                              <SelectItem key={option} value={option}>
+                                {repeatLabel(option)}
+                              </SelectItem>
+                            ))}
+                          </SelectGroup>
+                        </SelectContent>
+                      </Select>
+                    )}
+                  />
+                  {hasTime ? (
+                    <Field
+                      label={uiText("notification")}
+                      control={(id) => (
+                        <Select
+                          value={lead || "at-time"}
+                          disabled={pending}
+                          onValueChange={(value) =>
+                            setLead(value === "at-time" ? "" : value)
+                          }
+                        >
+                          <SelectTrigger id={id} className="w-full">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectGroup>
+                              {leads.map(([minutes, text]) => (
+                                <SelectItem
+                                  key={text}
+                                  value={
+                                    minutes === null
+                                      ? "at-time"
+                                      : String(minutes)
+                                  }
+                                >
+                                  {text}
+                                </SelectItem>
+                              ))}
+                            </SelectGroup>
+                          </SelectContent>
+                        </Select>
+                      )}
+                    />
+                  ) : null}
+                </FieldGroup>
                 <Field
-                  label={uiText("notification")}
+                  label={uiText("location")}
                   control={(id) => (
-                    <Select
-                      value={lead || "at-time"}
+                    <Input
+                      id={id}
+                      value={place}
+                      maxLength={200}
                       disabled={pending}
-                      onValueChange={(value) =>
-                        setLead(value === "at-time" ? "" : value)
-                      }
-                    >
-                      <SelectTrigger id={id} className="w-full">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectGroup>
-                          {leads.map(([minutes, text]) => (
-                            <SelectItem
-                              key={text}
-                              value={
-                                minutes === null ? "at-time" : String(minutes)
-                              }
-                            >
-                              {text}
-                            </SelectItem>
-                          ))}
-                        </SelectGroup>
-                      </SelectContent>
-                    </Select>
+                      onChange={(event) => setPlace(event.target.value)}
+                    />
                   )}
                 />
-              ) : null}
-            </FieldGroup>
-            <Field
-              label={uiText("location")}
-              control={(id) => (
-                <Input
-                  id={id}
-                  value={place}
-                  maxLength={200}
-                  disabled={pending}
-                  onChange={(event) => setPlace(event.target.value)}
-                />
-              )}
-            />
+              </>
+            ) : null}
           </>
         ) : null}
         <Field
@@ -378,6 +410,7 @@ export function PlannerForm({
       </div>
     </form>
   );
+  return renderContent ? renderContent(content) : content;
 }
 
 /**

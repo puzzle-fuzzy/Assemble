@@ -23,11 +23,11 @@
   "emptyDescription": "Folder context menus are unavailable in this app mode.",
   "emptyDescriptionWithMenu": "Find the folder context menu under “Show more options”.",
   "emptyDescriptionMenuDisabled": "Folder context menus are off. Enable them in Settings from the account menu.",
-  "readFailed": "Could not load services. Refresh to try again.",
+  "readFailed": "Could not load services. Retrying automatically.",
   "watchFailed": "Automatic updates are unavailable. Refresh the list manually.",
   "errors": {
     "LOCAL_SITES_INVALID_FOLDER": "The selected folder cannot be shared. Check that it exists and is readable.",
-    "LOCAL_SITES_NOT_FOUND": "This service has already stopped. Refresh the list.",
+    "LOCAL_SITES_NOT_FOUND": "This service has already stopped. The list updates automatically.",
     "LOCAL_SITES_START_FAILED": "The static service could not start. Try again.",
     "LOCAL_SITES_STOP_FAILED": "The static service could not stop. Try again.",
     "LOCAL_SITES_FAILED": "The action could not be completed. Try again."

@@ -2272,9 +2272,17 @@ pub async fn media_list(
     scope: MediaScope,
     query: MediaQuery,
 ) -> Result<MediaList, CommandError> {
-    let state = app.state::<AppState>();
+    cached_media_list(&app, scope, query).await
+}
+
+async fn cached_media_list<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    scope: MediaScope,
+    query: MediaQuery,
+) -> Result<MediaList, CommandError> {
+    let state = app.state::<AppState<R>>();
     let call = MediaCall::new(&state);
-    let cache = media_cache(&app, &state);
+    let cache = media_cache(app, &state);
     let key = serde_json::to_string(&(scope, &query)).map_err(|_| {
         CommandError::local("INVALID_REQUEST", "the media query could not be encoded")
     })?;
@@ -2313,12 +2321,20 @@ pub async fn media_cached_list(
     scope: MediaScope,
     query: MediaQuery,
 ) -> Result<Option<MediaList>, CommandError> {
-    let state = app.state::<AppState>();
+    local_media_list(&app, scope, query).await
+}
+
+async fn local_media_list<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    scope: MediaScope,
+    query: MediaQuery,
+) -> Result<Option<MediaList>, CommandError> {
+    let state = app.state::<AppState<R>>();
     let call = memo_call(&state)?;
     let key = serde_json::to_string(&(scope, &query)).map_err(|_| {
         CommandError::local("INVALID_REQUEST", "the media query could not be encoded")
     })?;
-    let value = if let Some(cache) = media_cache(&app, &state) {
+    let value = if let Some(cache) = media_cache(app, &state) {
         tokio::task::spawn_blocking(move || {
             cache.load(&["list", &key], std::time::Duration::from_hours(168))
         })
@@ -2548,11 +2564,19 @@ pub async fn media_image(
     asset_id: String,
     variant: String,
 ) -> Result<String, CommandError> {
+    cached_media_image(&app, asset_id, variant).await
+}
+
+async fn cached_media_image<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    asset_id: String,
+    variant: String,
+) -> Result<String, CommandError> {
     static READS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(6);
     use base64::Engine;
-    let state = app.state::<AppState>();
+    let state = app.state::<AppState<R>>();
     let call = MediaCall::new(&state);
-    let cache = media_cache(&app, &state).filter(|_| variant != "original");
+    let cache = media_cache(app, &state).filter(|_| variant != "original");
     if let Some(cache) = cache.clone() {
         let image_id = asset_id.clone();
         let image_variant = variant.clone();
@@ -2701,6 +2725,109 @@ mod tests {
         assert_eq!(
             current.finish(&state, Ok(44)).unwrap_err().code,
             "CANCELLED"
+        );
+    }
+
+    #[tokio::test]
+    async fn media_reads_cache_verified_thumbnails_and_lists_and_never_cross_accounts() {
+        use assemble_protocol::{device::NewDevice, primitives::Platform};
+        use assemble_server::{SecretString, accounts, devices, http::TestServer, secrets};
+        use tauri::utils::config::AppDirectoriesOverride;
+
+        let directory = tempfile::tempdir().unwrap();
+        let mut server = TestServer::start_default(directory.path()).await.unwrap();
+        let account = accounts::create(
+            &server.state.pool,
+            "media-cache-test",
+            "Media cache test",
+            SecretString::new("isolated media cache fixture password"),
+        )
+        .await
+        .unwrap();
+        let token = secrets::random_token().unwrap();
+        let device = devices::register(
+            &server.state.pool,
+            &account.id,
+            &NewDevice {
+                name: "Media cache fixture".into(),
+                platform: Platform::Windows,
+            },
+            &secrets::token_digest(token.expose()),
+        )
+        .await
+        .unwrap();
+        let asset = assemble_server::media::assets::store(
+            &server.state,
+            "fixture-catalog",
+            include_bytes!("../icons/32x32.png").to_vec(),
+            true,
+        )
+        .await
+        .unwrap();
+        let mut context = tauri::test::mock_context(tauri::test::noop_assets());
+        context.config_mut().app.app_directories_override =
+            Some(AppDirectoriesOverride::Root(directory.path().join("app")));
+        let app = tauri::test::mock_builder().build(context).unwrap();
+        let client = assemble_client::Client::new(server.origin.clone()).unwrap();
+        client.set_bearer(Some(token));
+        let state = AppState::new(
+            app.handle().clone(),
+            client,
+            None,
+            crate::state::Settings::default(),
+            directory.path().join("Downloads"),
+            std::sync::Arc::new(SilentNotifications),
+        );
+        state.set_session(crate::state::SessionView::SignedIn {
+            account: (&account.public()).into(),
+            device: (&devices::to_device(device, true)).into(),
+        });
+        state.begin_session();
+        app.manage(state);
+        assert!(
+            local_media_list(app.handle(), MediaScope::Shared, MediaQuery::default())
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let list = cached_media_list(app.handle(), MediaScope::Shared, MediaQuery::default())
+            .await
+            .unwrap();
+        let thumbnail = cached_media_image(app.handle(), asset.asset_id.clone(), "360".into())
+            .await
+            .unwrap();
+        assert!(thumbnail.starts_with("data:image/png;base64,"));
+        server.stop().await;
+        // 服务已停止，命中必须来自本机；原图没有写进缩略图缓存。
+        assert_eq!(
+            local_media_list(app.handle(), MediaScope::Shared, MediaQuery::default())
+                .await
+                .unwrap(),
+            Some(list)
+        );
+        assert_eq!(
+            cached_media_image(app.handle(), asset.asset_id.clone(), "360".into())
+                .await
+                .unwrap(),
+            thumbnail
+        );
+        assert!(
+            cached_media_image(app.handle(), asset.asset_id, "original".into())
+                .await
+                .is_err()
+        );
+        let state = app.state::<AppState<tauri::test::MockRuntime>>();
+        let mut next = state.snapshot().session;
+        if let crate::state::SessionView::SignedIn { account, .. } = &mut next {
+            account.id = "another-cache-account".into();
+        }
+        state.set_session(next);
+        state.begin_session();
+        assert!(
+            local_media_list(app.handle(), MediaScope::Shared, MediaQuery::default())
+                .await
+                .unwrap()
+                .is_none()
         );
     }
 

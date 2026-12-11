@@ -1,8 +1,13 @@
 import { afterEach, expect, test } from "bun:test";
 import { setLanguage } from "@assemble/display";
 import { act, useState } from "react";
+import { createPortal } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
-import { DataTable, type DataTableColumn } from "./data-table";
+import {
+  DataTable,
+  type DataTableColumn,
+  DataTableProvider,
+} from "./data-table";
 
 type Item = { id: string; name: string; note: string };
 const data: Item[] = Array.from({ length: 12 }, (_, index) => ({
@@ -229,6 +234,56 @@ test("管理表格保留拖拽和多选列，文字操作、显示列和分页�
   await act(async () => setLanguage("en"));
   expect(control("Columns")).toBeDefined();
   expect(host.textContent).toContain("Page 2 / 2");
+});
+
+test("应用可移除整列拖拽区域，弹窗继承且多选、操作和空表格列数正确", async () => {
+  const opened: string[] = [];
+  await mount(
+    <DataTableProvider showReorderColumn={false}>
+      <DataTable
+        label="桌面列表"
+        variant="management"
+        data={data.slice(0, 3)}
+        columns={columns}
+        getRowLabel={(item) => item.name}
+        onReorder={() => {
+          throw new Error("hidden reorder must not run");
+        }}
+        rowActions={(item) => [
+          { label: "详情", onSelect: () => opened.push(item.id) },
+        ]}
+      />
+      {createPortal(
+        <DataTable
+          label="弹窗空列表"
+          data={[] as Item[]}
+          columns={columns}
+          getRowLabel={(item) => item.name}
+        />,
+        document.body,
+      )}
+    </DataTableProvider>,
+  );
+  expect(document.querySelector("[data-table-drag-handle]")).toBeNull();
+  expect(document.querySelector('[data-table-column="drag"]')).toBeNull();
+  expect(
+    [...host.querySelectorAll("th")].map((cell) => cell.dataset.tableColumn),
+  ).toEqual(["select", "name", "note", "actions"]);
+  expect(
+    [...host.querySelectorAll("tbody tr")].every(
+      (row) => row.children.length === 4,
+    ),
+  ).toBe(true);
+  const emptyCell = document.querySelector<HTMLTableCellElement>(
+    'section[aria-label="弹窗空列表"] tbody td',
+  );
+  expect(emptyCell?.colSpan).toBe(3);
+  await click(control("选择本页全部行"));
+  expect(host.querySelectorAll('tbody tr[data-state="selected"]')).toHaveLength(
+    3,
+  );
+  await click(control("详情：条目1"));
+  expect(opened).toEqual(["1"]);
 });
 
 test("禁用功能仍保留两列，部分不可选行不进入全选", async () => {

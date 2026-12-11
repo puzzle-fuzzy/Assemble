@@ -13,6 +13,7 @@ import {
   card,
   cleanup,
   click,
+  dialog,
   field,
   fill,
   render,
@@ -76,13 +77,14 @@ describe("桌面语言切换", () => {
     expect(text(card(view.host, "Cloud drive"))).toContain("合同.pdf");
     expect(text(card(view.host, "Cloud drive"))).not.toContain("季度报表.xlsx");
     await click(button(view.host, "Schedules"));
-    await click(button(view.host, "New reminder"));
-    await fill(view.host, "Title", "明天带上合同");
-    await fill(view.host, "Notes", "先找同事确认");
+    await click(button(view.host, "New schedule"));
+    const draft = dialog("New schedule");
+    await fill(draft, "Title", "明天带上合同");
+    await fill(draft, "Notes", "先找同事确认");
     await act(async () => setLanguage("zh-CN"));
-    expect(field(view.host, "标题").value).toBe("明天带上合同");
-    expect(field(view.host, "备注").value).toBe("先找同事确认");
-    expect(button(view.host, "保存")).toBeDefined();
+    expect(field(draft, "标题").value).toBe("明天带上合同");
+    expect(field(draft, "备注").value).toBe("先找同事确认");
+    expect(button(draft, "保存")).toBeDefined();
     expect(source.calls).toEqual(["plannerAgenda:all"]);
   });
 
@@ -101,13 +103,14 @@ describe("桌面语言切换", () => {
     expect(text(view.host)).not.toContain("private diagnostic");
     source.failWith = null;
     await click(button(view.host, "Schedules"));
-    await click(button(view.host, "New reminder"));
-    await click(button(view.host, "Save"));
-    expect(text(view.host)).toContain("Enter a title first.");
-    await fill(view.host, "Notes", "不要翻译这段备注");
+    await click(button(view.host, "New schedule"));
+    const draft = dialog("New schedule");
+    await click(button(draft, "Save"));
+    expect(text(draft)).toContain("Enter a title first.");
+    await fill(draft, "Notes", "不要翻译这段备注");
     await act(async () => setLanguage("zh-CN"));
-    expect(text(view.host)).toContain("先写一个标题。");
-    expect(field(view.host, "备注").value).toBe("不要翻译这段备注");
+    expect(text(draft)).toContain("先写一个标题。");
+    expect(field(draft, "备注").value).toBe("不要翻译这段备注");
   });
 
   test("上传任务和百分比保留，完成提示跟随当前语言", async () => {

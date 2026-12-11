@@ -57,6 +57,34 @@ function dialog() {
   return result;
 }
 
+test.each([{ code: "UNAUTHORIZED" }, { status: 403 }])(
+  "后台对账失去权限时不保留旧目录内容：%j",
+  async (failure) => {
+    let denied = false;
+    const source: DriveTreeSource = {
+      list: async () => {
+        if (denied) throw failure;
+        return listing();
+      },
+    };
+    const view = await render(
+      <DriveTreeBrowser
+        source={source}
+        formatDate={String}
+        formatSize={String}
+      />,
+    );
+    await settle();
+    expect(text(view.host)).toContain(folder.name);
+    denied = true;
+    await act(async () => {
+      window.dispatchEvent(new Event("online"));
+    });
+    await settle();
+    expect(text(view.host)).not.toContain(folder.name);
+  },
+);
+
 test("云盘根目录标题不重复，进入文件夹后标题与面包屑同步", async () => {
   const source = new FakeBridge(snapshot({ phase: "signedIn" }));
   source.driveTree = {
@@ -64,10 +92,16 @@ test("云盘根目录标题不重复，进入文件夹后标题与面包屑同�
   };
   const view = await renderApp(source, "云盘");
   await settle();
+  expect(view.host.querySelector("[data-table-drag-handle]")).toBeNull();
+  expect(view.host.querySelector('[data-table-column="drag"]')).toBeNull();
+  expect(
+    view.host.querySelector('th[data-table-column="select"]'),
+  ).not.toBeNull();
   expect(document.title).toBe("云盘 · Assemble");
   await click(button(view.host, folder.name));
   await settle();
   expect(document.title).toBe(`${folder.name} · 云盘 · Assemble`);
+  expect(view.host.querySelector('[data-table-column="drag"]')).toBeNull();
   const heading = view.host.querySelector('[data-slot="breadcrumb-page"]');
   expect(heading?.textContent).toBe(folder.name);
   expect(document.activeElement).toBe(heading);

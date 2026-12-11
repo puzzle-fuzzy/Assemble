@@ -39,7 +39,7 @@ registerTranslations("driveTrash", {
     moved: "已移入回收站",
     unavailable: "服务端尚不支持回收站，请更新服务端后再操作。",
     failed: "操作未完成，请重试。",
-    missing: "内容已不存在，请刷新后重试。",
+    missing: "内容已不存在。",
     conflict: "内容或目标位置已更改，请重新核对后确认。",
     limit: "已达到回收记录上限，已有内容仍可恢复或永久清理。",
     tooLarge: "此文件夹内容过多，请分批处理。",
@@ -89,7 +89,7 @@ registerTranslations("driveTrash", {
     moved: "Moved to trash",
     unavailable: "Update the server to use Trash.",
     failed: "The operation could not be completed. Please retry.",
-    missing: "This item no longer exists. Refresh and try again.",
+    missing: "This item no longer exists.",
     conflict:
       "The content or destination changed. Review it before confirming again.",
     limit:

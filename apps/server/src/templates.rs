@@ -17,7 +17,7 @@ use sha2::{Digest, Sha256};
 fn policy(form_action: &str) -> String {
     let digest = BASE64.encode(Sha256::digest(STYLE.as_bytes()));
     format!(
-        "default-src 'none'; style-src 'sha256-{digest}'; {form_action}; base-uri 'none'; frame-ancestors 'none'; img-src https://avatars.githubusercontent.com; font-src 'self'"
+        "default-src 'none'; style-src 'sha256-{digest}'; {form_action}; base-uri 'none'; frame-ancestors 'none'; img-src 'self' https://avatars.githubusercontent.com; font-src 'self'"
     )
 }
 
@@ -120,8 +120,10 @@ fn document_with_head(title: &str, body: &str, head: &str) -> String {
 <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
 <meta name=\"referrer\" content=\"{}\">\
 <meta name=\"color-scheme\" content=\"light dark\">\
+<link rel=\"icon\" type=\"image/svg+xml\" href=\"{}\">\
 <title>{}</title>{head}<style>{STYLE}</style></head><body>{body}</body></html>",
         REFERRER_POLICY,
+        crate::web_ui::app_icon_url(),
         escape(title)
     )
 }
@@ -507,10 +509,9 @@ mod tests {
         let policy = content_security_policy();
         assert!(policy.starts_with("default-src 'none'; style-src 'sha256-"));
         assert!(policy.contains("form-action 'self'"));
-        assert!(
-            policy
-                .contains("frame-ancestors 'none'; img-src https://avatars.githubusercontent.com")
-        );
+        assert!(policy.contains(
+            "frame-ancestors 'none'; img-src 'self' https://avatars.githubusercontent.com"
+        ));
         assert!(!policy.contains("unsafe-inline"));
         assert!(!policy.contains("script-src"));
         // 哈希确实来自页面里那一段样式。
@@ -543,7 +544,7 @@ mod tests {
             "default-src 'none'",
             "style-src 'sha256-",
             "base-uri 'none'",
-            "frame-ancestors 'none'; img-src https://avatars.githubusercontent.com",
+            "frame-ancestors 'none'; img-src 'self' https://avatars.githubusercontent.com",
         ] {
             assert!(policy.contains(kept), "{policy}");
         }

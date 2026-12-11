@@ -113,6 +113,8 @@ describe("打包桌面应用", () => {
       "tauri",
       "build",
       "--config",
+      "src-tauri/tauri.dev.conf.json",
+      "--config",
       '{"version":"0.1.1000"}',
       "--debug",
       "--config",

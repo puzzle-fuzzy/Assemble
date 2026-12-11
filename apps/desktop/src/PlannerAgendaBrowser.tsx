@@ -1,11 +1,19 @@
 import { Calendar } from "@assemble/ui/calendar";
+import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@assemble/ui/empty";
 import { LoadingState } from "@assemble/ui/loading-state";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@assemble/ui/select";
 import { ErrorToast } from "@assemble/ui/sonner";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ToggleGroup, ToggleGroupItem } from "@assemble/ui/toggle-group";
+import { ContactRound } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { type Bridge, BridgeError, toBridgeError } from "@/lib/bridge";
 import { uiText, useDesktopTranslation } from "@/lib/i18n";
 import {
@@ -18,6 +26,8 @@ import { clock } from "@/lib/planner-text";
 import type { PlannerAgendaEntry, PlannerContact } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { PlannerPeople } from "@/PlannerParticipants";
+
+const PLANNER_YEARS = [2026, 2027, 2028] as const;
 
 /** 耗尽分页后才发布；中途变更时整批重读，不混合两个修订的名单。 */
 async function loadPlannerRange(
@@ -93,13 +103,20 @@ export function PlannerAgendaBrowser({
   revision: string;
   query: string;
   onOpenSchedule: (entry: PlannerAgendaEntry) => void;
-  onNewSchedule: (date: string) => void;
+  onNewSchedule: (date: string, trigger: HTMLButtonElement) => void;
 }) {
   const { i18n } = useDesktopTranslation();
   const locale = i18n.resolvedLanguage === "en" ? "en" : "zh-CN";
   const today = new Date();
   const todayKey = localCalendarDate(today);
-  const [year, setYear] = useState(today.getFullYear());
+  const [year, setYear] = useState(
+    mode === "calendar"
+      ? today.getFullYear()
+      : Math.min(
+          PLANNER_YEARS[2],
+          Math.max(PLANNER_YEARS[0], today.getFullYear()),
+        ),
+  );
   const [month, setMonth] = useState(today.getMonth());
   const monthInView = mode === "calendar" ? month : null;
   const [contacts, setContacts] = useState<PlannerContact[]>([]);
@@ -183,6 +200,9 @@ export function PlannerAgendaBrowser({
   ]);
 
   const needle = query.trim().toLocaleLowerCase();
+  const matchingContacts = contacts.filter((person) =>
+    person.name.toLocaleLowerCase().includes(needle),
+  );
   const visible =
     mode === "contacts"
       ? entries
@@ -238,7 +258,10 @@ export function PlannerAgendaBrowser({
           variant="outline"
           size="sm"
           className="w-fit"
-          onClick={() => onNewSchedule(activeDay.date)}
+          aria-haspopup="dialog"
+          onClick={(event) =>
+            onNewSchedule(activeDay.date, event.currentTarget)
+          }
         >
           {uiText("plannerNewOnDay")}
         </Button>
@@ -265,15 +288,6 @@ export function PlannerAgendaBrowser({
               <span className="min-w-0 flex-1 text-sm font-medium">
                 {entry.schedule.title}
               </span>
-              <Badge variant="outline">
-                {uiText(
-                  entry.schedule.status === "done"
-                    ? "plannerStatusDone"
-                    : entry.schedule.status === "cancelled"
-                      ? "plannerStatusCancelled"
-                      : "plannerStatusUpcoming",
-                )}
-              </Badge>
               <Button
                 variant="outline"
                 size="sm"
@@ -370,7 +384,7 @@ export function PlannerAgendaBrowser({
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-3">
       {mode === "contacts" ? (
         <section
           aria-label={uiText("plannerContacts")}
@@ -380,31 +394,45 @@ export function PlannerAgendaBrowser({
             <LoadingState label={uiText("loadingScheduleEllipsis")} />
           ) : contactsFailed ? (
             <ErrorToast message={uiText("plannerContactLoadFailed")} />
-          ) : contacts.length ? (
-            <div className="flex flex-wrap gap-2">
-              {contacts
-                .filter((person) =>
-                  person.name.toLocaleLowerCase().includes(needle),
-                )
-                .map((person) => (
-                  <Button
-                    key={person.id}
-                    variant={person.id === contactId ? "default" : "outline"}
-                    aria-pressed={person.id === contactId}
-                    onClick={() => {
-                      setContactId(person.id);
-                      setSelectedDate(undefined);
-                      setFocusedDate(undefined);
-                    }}
-                  >
-                    {person.name}
-                  </Button>
-                ))}
-            </div>
+          ) : matchingContacts.length ? (
+            <ToggleGroup
+              type="single"
+              variant="outline"
+              className="max-w-full flex-wrap"
+              aria-label={uiText("plannerContacts")}
+              value={contactId ?? ""}
+              onValueChange={(value) => {
+                if (!value) return;
+                setContactId(value);
+                setSelectedDate(undefined);
+                setFocusedDate(undefined);
+              }}
+            >
+              {matchingContacts.map((person) => (
+                <ToggleGroupItem
+                  key={person.id}
+                  value={person.id}
+                  className="h-auto min-h-8 max-w-full whitespace-normal wrap-anywhere"
+                >
+                  {person.name}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
           ) : (
-            <p className="text-sm text-muted-foreground">
-              {uiText("plannerNoContacts")}
-            </p>
+            <Empty className="min-h-48">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <ContactRound aria-hidden="true" />
+                </EmptyMedia>
+                <EmptyTitle>
+                  {uiText(
+                    contacts.length
+                      ? "plannerNoMatchingContacts"
+                      : "plannerNoContacts",
+                  )}
+                </EmptyTitle>
+              </EmptyHeader>
+            </Empty>
           )}
           {contactsFailed ? (
             <Button
@@ -416,52 +444,39 @@ export function PlannerAgendaBrowser({
           ) : null}
         </section>
       ) : null}
-      {mode !== "contacts" || contactId ? (
+      {mode !== "contacts" ||
+      matchingContacts.some((person) => person.id === contactId) ? (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-              <Button
-                size="icon"
-                variant="outline"
-                aria-label={uiText("plannerPreviousYear")}
-                disabled={year <= 1}
-                onClick={() => {
-                  setYear((value) => value - 1);
+              <Select
+                value={String(year)}
+                onValueChange={(value) => {
+                  const next = Number(value);
+                  if (!PLANNER_YEARS.some((option) => option === next)) return;
+                  setYear(next);
                   setSelectedDate(undefined);
                   setFocusedDate(undefined);
                 }}
               >
-                <ChevronLeft />
-              </Button>
-              <Input
-                className="w-24"
-                type="number"
-                min={1}
-                max={9998}
-                aria-label={uiText("plannerYearLabel")}
-                value={year}
-                onChange={(event) => {
-                  const next = Number(event.target.value);
-                  if (Number.isInteger(next) && next >= 1 && next <= 9998) {
-                    setYear(next);
-                    setSelectedDate(undefined);
-                    setFocusedDate(undefined);
-                  }
-                }}
-              />
-              <Button
-                size="icon"
-                variant="outline"
-                aria-label={uiText("plannerNextYear")}
-                disabled={year >= 9998}
-                onClick={() => {
-                  setYear((value) => value + 1);
-                  setSelectedDate(undefined);
-                  setFocusedDate(undefined);
-                }}
-              >
-                <ChevronRight />
-              </Button>
+                <SelectTrigger
+                  className="w-28"
+                  aria-label={uiText("plannerYearLabel")}
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    {PLANNER_YEARS.map((option) => (
+                      <SelectItem key={option} value={String(option)}>
+                        {new Intl.DateTimeFormat(locale, {
+                          year: "numeric",
+                        }).format(new Date(option, 0, 1))}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
               {activeContact ? (
                 <PlannerPeople contacts={[activeContact]} />
               ) : null}
@@ -478,7 +493,7 @@ export function PlannerAgendaBrowser({
                 <table
                   ref={grid}
                   aria-label={uiText("plannerYear")}
-                  className="w-max border-separate border-spacing-1 text-xs text-muted-foreground"
+                  className="w-max border-separate border-spacing-x-1 border-spacing-y-0.5 text-xs leading-3 text-muted-foreground"
                 >
                   <thead>
                     <tr>

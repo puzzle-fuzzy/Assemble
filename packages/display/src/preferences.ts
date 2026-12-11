@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from "react";
 import {
+  ACCENT_COLORS,
+  type AccentColor,
   bootstrapDisplay,
   DISPLAY_STORAGE_KEY,
   type DisplayPreferences,
@@ -15,7 +17,13 @@ export function createDisplayStore(win?: Window, doc?: Document) {
   let current: DisplayPreferences =
     win && doc
       ? bootstrapDisplay(win, doc, DISPLAY_STORAGE_KEY)
-      : { language: "zh-CN", theme: "system", resolvedTheme: "light" };
+      : {
+          language: "zh-CN",
+          theme: "system",
+          resolvedTheme: "light",
+          accentColor: "blue",
+          radius: 10,
+        };
   const listeners = new Set<() => void>();
 
   function getDisplayPreferences(): DisplayPreferences {
@@ -29,7 +37,12 @@ export function createDisplayStore(win?: Window, doc?: Document) {
     };
   }
 
-  function apply(language: Language, theme: Theme) {
+  function apply(
+    language: Language,
+    theme: Theme,
+    accentColor = current.accentColor,
+    radius = current.radius,
+  ) {
     const resolvedTheme =
       theme === "system" ? (media?.matches ? "dark" : "light") : theme;
     if (doc) {
@@ -43,14 +56,19 @@ export function createDisplayStore(win?: Window, doc?: Document) {
         ?.setAttribute("content", colorScheme);
       root.lang = language;
       root.dir = "ltr";
+      root.dataset.accentColor = accentColor;
+      // 使用 rem，圆角随用户文字缩放一起变化。
+      root.style.setProperty("--radius", `${radius / 16}rem`);
     }
     if (
       current.language === language &&
       current.theme === theme &&
-      current.resolvedTheme === resolvedTheme
+      current.resolvedTheme === resolvedTheme &&
+      current.accentColor === accentColor &&
+      current.radius === radius
     )
       return;
-    current = { language, theme, resolvedTheme };
+    current = { language, theme, resolvedTheme, accentColor, radius };
     for (const listener of listeners) listener();
   }
 
@@ -61,6 +79,10 @@ export function createDisplayStore(win?: Window, doc?: Document) {
       const value = {
         ...(current.language !== "zh-CN" ? { language: current.language } : {}),
         ...(current.theme !== "system" ? { theme: current.theme } : {}),
+        ...(current.accentColor !== "blue"
+          ? { accentColor: current.accentColor }
+          : {}),
+        ...(current.radius !== 10 ? { radius: current.radius } : {}),
       };
       if (Object.keys(value).length)
         win.localStorage.setItem(DISPLAY_STORAGE_KEY, JSON.stringify(value));
@@ -82,6 +104,23 @@ export function createDisplayStore(win?: Window, doc?: Document) {
     persist();
   }
 
+  function setAccentColor(accentColor: AccentColor) {
+    if (!ACCENT_COLORS.includes(accentColor)) return;
+    apply(current.language, current.theme, accentColor);
+    persist();
+  }
+
+  function setRadius(radius: number) {
+    if (!Number.isInteger(radius) || radius < 0 || radius > 16) return;
+    apply(current.language, current.theme, current.accentColor, radius);
+    persist();
+  }
+
+  function resetPersonalization() {
+    apply(current.language, current.theme, "blue", 10);
+    persist();
+  }
+
   const onMediaChange = () => {
     if (current.theme === "system") apply(current.language, current.theme);
   };
@@ -95,7 +134,12 @@ export function createDisplayStore(win?: Window, doc?: Document) {
     }
     // 使用实际存储值，忽略排队中的旧事件，且不把收到的变化写回。
     const preferences = bootstrapDisplay(win, doc, DISPLAY_STORAGE_KEY);
-    apply(preferences.language, preferences.theme);
+    apply(
+      preferences.language,
+      preferences.theme,
+      preferences.accentColor,
+      preferences.radius,
+    );
   };
   media?.addEventListener("change", onMediaChange);
   win?.addEventListener("storage", onStorage);
@@ -104,6 +148,9 @@ export function createDisplayStore(win?: Window, doc?: Document) {
     subscribeDisplayPreferences,
     setLanguage,
     setTheme,
+    setAccentColor,
+    setRadius,
+    resetPersonalization,
     dispose() {
       media?.removeEventListener("change", onMediaChange);
       win?.removeEventListener("storage", onStorage);
@@ -123,6 +170,9 @@ export const {
   subscribeDisplayPreferences,
   setLanguage,
   setTheme,
+  setAccentColor,
+  setRadius,
+  resetPersonalization,
 } = store;
 
 export function useDisplayPreferences() {
@@ -131,5 +181,12 @@ export function useDisplayPreferences() {
     getDisplayPreferences,
     getDisplayPreferences,
   );
-  return { ...preferences, setLanguage, setTheme };
+  return {
+    ...preferences,
+    setLanguage,
+    setTheme,
+    setAccentColor,
+    setRadius,
+    resetPersonalization,
+  };
 }

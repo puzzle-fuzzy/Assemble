@@ -1,3 +1,4 @@
+import { useAutoRefresh } from "@assemble/ui/hooks/use-auto-refresh";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MediaClient } from "../client";
 import type {
@@ -6,6 +7,7 @@ import type {
   MediaList,
   MediaQuery,
 } from "../model";
+import { reconcileMediaEntries } from "./reconcile-list";
 import { type MediaAccessFailure, mediaErrorCode } from "./use-media-task";
 
 interface Feed {
@@ -21,7 +23,9 @@ interface Reader {
   pages: Map<number, MediaList>;
   next: number;
   pending: boolean;
+  complete: boolean;
   request: (page: number) => Promise<void>;
+  revalidate: (signal: AbortSignal) => Promise<void>;
 }
 const initial = (key: string): Feed => ({
   key,
@@ -53,8 +57,64 @@ export function useMediaFeed(
       pages: new Map(),
       next: 1,
       pending: false,
-      request: async (page) => {
+      complete: false,
+      revalidate: async (signal) => {
         if (owner.pending || owner.cancel.signal.aborted) return;
+        owner.pending = true;
+        try {
+          const pages = new Map<number, MediaList>();
+          const count = Math.max(1, owner.pages.size);
+          let last: MediaList | null = null;
+          for (let page = 1; page <= count; page++) {
+            last = await client.list({ ...normalized, page }, signal);
+            if (signal.aborted || owner.cancel.signal.aborted) return;
+            if (last.page !== page) break;
+            pages.set(page, last);
+            if (page * last.pageSize >= last.total) break;
+          }
+          const capabilities = await client.capabilities(signal);
+          if (signal.aborted || owner.cancel.signal.aborted || !last) return;
+          const entries = new Map<string, MediaEntry>();
+          for (const page of pages.values())
+            for (const entry of page.items) entries.set(entry.id, entry);
+          const previous = [...owner.pages.values()].flatMap(
+            (page) => page.items,
+          );
+          const items = reconcileMediaEntries(previous, [...entries.values()]);
+          const stable = new Map(items.map((entry) => [entry.id, entry]));
+          for (const [index, page] of pages)
+            pages.set(index, {
+              ...page,
+              items: page.items.map((entry) => stable.get(entry.id) ?? entry),
+            });
+          owner.pages = pages;
+          owner.next = pages.size + 1;
+          owner.complete = pages.size * last.pageSize >= last.total;
+          setFeed({
+            key,
+            list: { ...last, items },
+            capabilities,
+            pending: false,
+            error: null,
+            hasMore: !owner.complete,
+          });
+        } catch (error) {
+          if (signal.aborted || owner.cancel.signal.aborted) return;
+          const code = mediaErrorCode(error);
+          if (code === "UNAUTHORIZED" || code === "FORBIDDEN") {
+            owner.pages.clear();
+            setFeed({ ...initial(key), pending: false, error });
+            failure.current?.(
+              code === "UNAUTHORIZED" ? "signedOut" : "forbidden",
+            );
+          } else setFeed((previous) => ({ ...previous, error }));
+        } finally {
+          owner.pending = false;
+        }
+      },
+      request: async (page) => {
+        if (owner.pending || owner.complete || owner.cancel.signal.aborted)
+          return;
         owner.pending = true;
         setFeed((previous) => ({ ...previous, pending: true, error: null }));
         const signal = owner.cancel.signal;
@@ -89,6 +149,8 @@ export function useMediaFeed(
           signal.throwIfAborted();
           accept(value);
           owner.next = page + 1;
+          owner.complete =
+            value.page !== page || value.page * value.pageSize >= value.total;
           if (value.page !== page)
             setFeed((previous) => ({ ...previous, hasMore: false }));
           if (capabilities)
@@ -119,6 +181,11 @@ export function useMediaFeed(
       if (reader.current === owner) reader.current = null;
     };
   }, [client, normalized, key, revision, enabled]);
+  useAutoRefresh(async (signal) => reader.current?.revalidate(signal), {
+    enabled,
+    identity: client,
+    scope: `${key}:${revision}`,
+  });
   const loadMore = useCallback(() => {
     const owner = reader.current;
     if (owner) void owner.request(owner.next);

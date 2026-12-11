@@ -1,5 +1,8 @@
 import { fileURLToPath, URL } from "node:url";
-import { displayPreferencesPlugin } from "@assemble/display/vite";
+import {
+  appIconsPlugin,
+  displayPreferencesPlugin,
+} from "@assemble/display/vite";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
@@ -12,7 +15,12 @@ export default defineConfig({
       readBuildInfo(fileURLToPath(new URL("../../", import.meta.url))),
     ),
   },
-  plugins: [displayPreferencesPlugin(), react(), tailwindcss()],
+  plugins: [
+    appIconsPlugin(),
+    displayPreferencesPlugin(),
+    react(),
+    tailwindcss(),
+  ],
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
   },

@@ -19,6 +19,7 @@ import {
   card,
   cleanup,
   click,
+  dialog,
   field,
   fill,
   listUnder,
@@ -29,10 +30,6 @@ import {
 } from "@/test-support/dom";
 import { DEVICE, FakeBridge, snapshot } from "@/test-support/fakes";
 import { renderApp } from "@/test-support/render-app";
-import {
-  chooseSelect,
-  selectTrigger,
-} from "../../../packages/ui/src/test-support/select";
 
 beforeEach(() => {
   document.body.replaceChildren();
@@ -198,7 +195,10 @@ async function renderRecentPlanner(source: FakeBridge) {
   const view = await renderApp(source, "日程");
   const recent = button(view.host, "近期");
   if (recent) await click(recent);
-  // 这些用例覆盖近期列表和写入操作，日历的首次读取在独立用例里校验。
+  // 切入页面的自动对账和日历读取有独立测试；这里只观察近期列表的操作命令。
+  const initialRefresh = source.calls.indexOf("plannerRefresh");
+  if (initialRefresh >= 0 && source.current.planner !== null)
+    source.calls.splice(initialRefresh, 1);
   const initialCalendarRead = source.calls.indexOf("plannerAgenda:all");
   if (initialCalendarRead >= 0) source.calls.splice(initialCalendarRead, 1);
   return view;
@@ -216,8 +216,8 @@ describe("日程", () => {
     await settle();
     const page = card(view.host, "日程");
     await click(button(await planned(page, "火车"), "编辑"));
-    await fill(page, "标题", "高铁");
-    await click(button(page, "保存"));
+    await fill(dialog("修改日程"), "标题", "高铁");
+    await click(button(dialog("修改日程"), "保存"));
     expect(source.lastSubmitted).toMatchObject({
       startAt: train.startAt,
       endAt: train.endAt,
@@ -437,7 +437,7 @@ describe("日程", () => {
     expect(source.calls.at(-1)).toBe("reminderCancel:reminder-1:2");
   });
 
-  test("新建提醒：最常见的填错在本地拦下，填好的换成 UTC 交给 Rust", async () => {
+  test("新建日程弹窗可选择记录时刻，校验后保留原有到点提醒行为", async () => {
     const source = new FakeBridge(
       snapshot({ phase: "signedIn", planner: listing() }),
     );
@@ -445,8 +445,13 @@ describe("日程", () => {
     await settle();
     let page = card(view.host, "日程");
 
-    await click(button(page, "新建提醒"));
-    expect(text(page)).toContain("新建提醒");
+    expect(button(page, "新建提醒")).toBeUndefined();
+    await click(button(page, "新建日程"));
+    page = dialog("新建日程");
+    expect(
+      [...page.querySelectorAll("label")].map((label) => label.textContent),
+    ).toEqual(["标题", "开始时间", "记录具体时间", "备注"]);
+    expect(document.activeElement).toBe(field(page, "标题"));
     await click(button(page, "保存"));
     expect(text(page)).toContain("先写一个标题。");
 
@@ -460,28 +465,34 @@ describe("日程", () => {
       "2026-11-26T09:60",
       "2026-02-30T09:05",
     ]) {
-      await fill(page, "到点时间", invalid);
+      await fill(page, "开始时间", invalid);
       await click(button(page, "保存"));
       expect(text(page)).toContain("时间要填到哪一天、几点几分。");
       expect(source.calls).toEqual([]);
     }
 
-    await fill(page, "到点时间", "2026-11-26T09:05");
+    await fill(page, "开始时间", "2026-11-26T09:05");
     await fill(page, "备注", " 驿站楼下 ");
     await click(button(page, "保存"));
-    expect(source.calls).toEqual(["reminderCreate:取快递"]);
+    expect(source.calls).toEqual(["scheduleCreate:取快递"]);
     expect(source.lastSubmitted).toEqual({
       title: "取快递",
-      dueAt: utc(2026, 11, 26, 9, 5),
+      startAt: utc(2026, 11, 26, 9, 5),
+      endAt: null,
+      repeat: "none",
+      repeatUntil: null,
+      remindBefore: null,
+      location: null,
       notes: "驿站楼下",
     });
     // 存好了表单收起，名单又摆出来。
     page = card(view.host, "日程");
-    expect(button(page, "新建提醒")).toBeDefined();
+    expect(button(page, "新建日程")).toBeDefined();
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
     expect(button(page, "保存")).toBeUndefined();
   });
 
-  test("改日程：带着看到的版本号整份替换，没改的地点原样留着", async () => {
+  test("编辑日程弹窗可清空时刻，带版本保存且保留未展示的原有设置", async () => {
     const source = new FakeBridge(
       snapshot({ phase: "signedIn", planner: listing() }),
     );
@@ -490,40 +501,32 @@ describe("日程", () => {
     const page = card(view.host, "日程");
 
     await click(button(await planned(page, "火车"), "编辑"));
+    const editor = dialog("修改日程");
     // 从现在这一条填起，时间是这台电脑的本地时间。
-    expect(text(page)).toContain("修改日程");
-    expect(field(page, "标题").value).toBe("火车");
-    expect(field(page, "开始时间").value).toBe("2026-11-26 09:00");
-    expect(field(page, "结束时间").value).toBe("2026-11-26 10:00");
-    expect(selectTrigger(page, "重复").textContent).toContain("不重复");
-    expect(selectTrigger(page, "提醒").textContent).toContain("提前 30 分钟");
-    expect(field(page, "地点").value).toBe("上海虹桥站");
-    expect(field(page, "备注").value).toBe("带身份证");
+    expect(
+      [...editor.querySelectorAll("label")].map((label) => label.textContent),
+    ).toEqual(["标题", "开始时间", "记录具体时间", "备注"]);
+    expect(field(editor, "标题").value).toBe("火车");
+    expect(field(editor, "开始时间").value).toBe("2026-11-26 09:00");
+    expect(field(editor, "备注").value).toBe("带身份证");
 
-    await fill(page, "标题", "高铁");
-    await chooseSelect(page, "重复", "每天");
-    await fill(page, "结束时间", "2026-11-26T09:00");
-    await click(button(page, "保存"));
-    expect(text(page)).toContain("结束时间要晚于开始时间。");
-    expect(source.calls).toEqual([]);
-
-    // 结束时间不填也可以。
-    await fill(page, "结束时间", "");
-    await click(button(page, "保存"));
+    await fill(editor, "标题", "高铁");
+    await fill(editor, "备注", "带身份证和车票");
+    await click(button(editor, "保存"));
     expect(source.calls).toEqual(["scheduleUpdate:schedule-2:3:高铁"]);
     expect(source.lastSubmitted).toEqual({
       title: "高铁",
       startAt: utc(2026, 11, 26, 9),
-      endAt: null,
-      repeat: "daily",
+      endAt: utc(2026, 11, 26, 10),
+      repeat: "none",
       repeatUntil: null,
       remindBefore: 30,
-      notes: "带身份证",
+      notes: "带身份证和车票",
       location: { label: "上海虹桥站", address: "申虹路 1500 号" },
     });
   });
 
-  test("改了地点：导航用的地址跟着换成新写的那个", async () => {
+  test("编辑开始时间会平移结束时间并保留原时长和地点", async () => {
     const source = new FakeBridge(
       snapshot({ phase: "signedIn", planner: listing() }),
     );
@@ -532,14 +535,17 @@ describe("日程", () => {
     const page = card(view.host, "日程");
 
     await click(button(await planned(page, "火车"), "编辑"));
-    await fill(page, "地点", "上海站");
-    await click(button(page, "保存"));
+    const editor = dialog("修改日程");
+    await fill(editor, "开始时间", "2026-11-27T11:30");
+    await click(button(editor, "保存"));
     expect(source.lastSubmitted).toMatchObject({
-      location: { label: "上海站", address: "上海站" },
+      startAt: utc(2026, 11, 27, 11, 30),
+      endAt: utc(2026, 11, 27, 12, 30),
+      location: { label: "上海虹桥站", address: "申虹路 1500 号" },
     });
   });
 
-  test("助手定下的提前量不在常选的那几个里：照样列着，不改就不会丢", async () => {
+  test("隐藏提醒设置后仍保留助手设置的自定义提前量", async () => {
     const schedules = listing().schedules.map((schedule) =>
       schedule.id === "schedule-2"
         ? { ...schedule, remindBefore: 45 }
@@ -554,9 +560,7 @@ describe("日程", () => {
 
     expect(text(await planned(page, "火车"))).toContain("提前 45 分钟");
     await click(button(await planned(page, "火车"), "编辑"));
-    const lead = selectTrigger(page, "提醒");
-    expect(text(lead)).toContain("提前 45 分钟");
-    await click(button(page, "保存"));
+    await click(button(dialog("修改日程"), "保存"));
     expect(source.lastSubmitted).toMatchObject({ remindBefore: 45 });
   });
 
@@ -573,8 +577,8 @@ describe("日程", () => {
     const page = card(view.host, "日程");
 
     await click(button(await planned(page, "火车"), "编辑"));
-    await fill(page, "标题", "高铁");
-    await click(button(page, "保存"));
+    await fill(dialog("修改日程"), "标题", "高铁");
+    await click(button(dialog("修改日程"), "保存"));
     expect(text(view.host)).toContain(
       "这一条在别的设备上被改过。已经换成最新的，请再看一眼。",
     );
@@ -594,15 +598,14 @@ describe("日程", () => {
     );
     const view = await renderRecentPlanner(source);
     await settle();
-    const page = card(view.host, "日程");
-
-    await click(button(page, "新建日程"));
+    await click(button(card(view.host, "日程"), "新建日程"));
+    const page = dialog("新建日程");
     await fill(page, "标题", "周会");
     await fill(page, "开始时间", "2026-11-26T09:30");
     await click(button(page, "保存"));
     expect(text(view.host)).toContain("有内容不合规则，没有保存。");
     expect(text(view.host)).not.toContain("not acceptable");
-    expect(button(card(view.host, "日程"), "保存")).toBeDefined();
+    expect(button(dialog("新建日程"), "保存")).toBeDefined();
   });
 
   test("删除正在改的那一条要先确认；新建的表单没有这一项", async () => {
@@ -624,7 +627,7 @@ describe("日程", () => {
 
     page = card(view.host, "日程");
     await click(button(page, "新建日程"));
-    expect(button(page, "删除")).toBeUndefined();
+    expect(button(dialog("新建日程"), "删除")).toBeUndefined();
   });
 
   test("从托盘的“新建提醒”进来：摆出表单，收起时告诉 Rust", async () => {

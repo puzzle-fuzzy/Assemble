@@ -355,7 +355,9 @@ test("回收记录减少后退到有效页，保留搜索与条数，不把旧�
   await settle();
   expect(queries.at(-1)?.page).toBe(2);
   total = 10;
-  await click(button(view.host, "刷新"));
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+  });
   await settle();
   expect(queries.at(-1)).toEqual({ q: "资料", page: 1, size: 10 });
   expect(view.host.querySelector<HTMLInputElement>("input")?.value).toBe(

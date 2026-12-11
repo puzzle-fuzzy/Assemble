@@ -4,6 +4,7 @@ import { registerTranslations, useTranslation } from "@assemble/display";
 import { cn } from "cn";
 import { BellIcon } from "lucide-react";
 import { useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type {
   SystemNotification,
   SystemNotificationRead,
@@ -43,6 +44,7 @@ export function SystemNotificationCenter({
   onNavigate,
   canNavigate,
   timeZone,
+  triggerContainer,
 }: {
   items: SystemNotification[];
   loading?: boolean;
@@ -53,6 +55,7 @@ export function SystemNotificationCenter({
   onNavigate: (item: SystemNotification) => void;
   canNavigate?: (item: SystemNotification) => boolean;
   timeZone?: string;
+  triggerContainer?: HTMLElement | null;
 }) {
   const { t, i18n } = useTranslation("systemNotifications");
   const language = i18n.resolvedLanguage || i18n.language;
@@ -108,24 +111,32 @@ export function SystemNotificationCenter({
         };
     }
   }
+  const trigger = (
+    <DialogTrigger asChild>
+      <Button
+        variant="ghost"
+        size="icon"
+        className="relative pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+        aria-label={t(unread.length ? "unreadLabel" : "title")}
+      >
+        <BellIcon aria-hidden="true" />
+        {unread.length > 0 && (
+          <span
+            aria-hidden="true"
+            className="absolute top-1 right-1 size-1.5 rounded-full bg-primary"
+          />
+        )}
+      </Button>
+    </DialogTrigger>
+  );
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="relative"
-          aria-label={t(unread.length ? "unreadLabel" : "title")}
-        >
-          <BellIcon aria-hidden="true" />
-          {unread.length > 0 && (
-            <span
-              aria-hidden="true"
-              className="absolute top-1 right-1 size-1.5 rounded-full bg-primary"
-            />
-          )}
-        </Button>
-      </DialogTrigger>
+      {/* 只移动铃铛，保持通知弹窗与进行中的已读操作。 */}
+      {triggerContainer === undefined
+        ? trigger
+        : triggerContainer
+          ? createPortal(trigger, triggerContainer)
+          : null}
       <DialogContent
         className="flex max-h-[min(40rem,calc(100dvh-2rem))] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg"
         onCloseAutoFocus={(event) => {

@@ -91,6 +91,20 @@ export function card(host: HTMLElement, title: string): HTMLElement {
   return found;
 }
 
+/** 对话框通过 Portal 挂在页面外，按可见标题定位，避免误读背景页面。 */
+export function dialog(title: string): HTMLElement {
+  const found = [
+    ...document.body.querySelectorAll<HTMLElement>('[role="dialog"]'),
+  ].find(
+    (candidate) =>
+      candidate
+        .querySelector('[data-slot="dialog-title"]')
+        ?.textContent?.trim() === title,
+  );
+  if (!found) throw new Error(`没有找到「${title}」对话框`);
+  return found;
+}
+
 /** 名单里标题是这个名字的那几行（日程卡片里，通知和安排里可能各有一行）。 */
 export function rows(host: HTMLElement, title: string): HTMLElement[] {
   return [...host.querySelectorAll<HTMLElement>("li")].filter(

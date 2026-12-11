@@ -3,8 +3,15 @@ import type {
   SystemNotificationRead,
   SystemNotifications,
 } from "@assemble/ui/lib/system-notifications";
+import { useSidebar } from "@assemble/ui/sidebar";
 import { SystemNotificationCenter } from "@assemble/ui/system-notifications";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import type { Bridge } from "@/lib/bridge";
 
 export function DesktopSystemNotifications({
@@ -12,11 +19,13 @@ export function DesktopSystemNotifications({
   view,
   onNavigate,
   canNavigate,
+  triggerContainer,
 }: {
   source: Bridge;
   view?: SystemNotifications;
   onNavigate: (item: SystemNotification) => void;
   canNavigate?: (item: SystemNotification) => boolean;
+  triggerContainer?: HTMLElement | null;
 }) {
   const [readError, setReadError] = useState(false);
   const [error, setError] = useState(false);
@@ -83,6 +92,30 @@ export function DesktopSystemNotifications({
       onRead={read}
       onNavigate={onNavigate}
       canNavigate={canNavigate}
+      triggerContainer={triggerContainer}
+    />
+  );
+}
+
+export function DesktopNotificationPlacement({
+  headerHost,
+  sidebarHost,
+  canCollapse,
+  ...props
+}: Omit<
+  ComponentProps<typeof DesktopSystemNotifications>,
+  "triggerContainer"
+> & {
+  headerHost: HTMLElement | null;
+  sidebarHost: HTMLElement | null;
+  canCollapse: boolean;
+}) {
+  const { isMobile, open } = useSidebar();
+  const inSidebar = !isMobile && (!canCollapse || open);
+  return (
+    <DesktopSystemNotifications
+      {...props}
+      triggerContainer={inSidebar ? sidebarHost : headerHost}
     />
   );
 }

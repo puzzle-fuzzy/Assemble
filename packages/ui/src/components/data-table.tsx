@@ -24,7 +24,9 @@ import {
   MoreVerticalIcon,
 } from "lucide-react";
 import {
+  createContext,
   type ReactNode,
+  useContext,
   useEffect,
   useId,
   useMemo,
@@ -70,6 +72,23 @@ const features = tableFeatures({
   rowPaginationFeature,
   paginatedRowModel: createPaginatedRowModel(),
 });
+
+const ReorderColumnContext = createContext(true);
+
+/** 应用级布局开关，嵌套表格与 Portal 弹窗继承同一设置。 */
+export function DataTableProvider({
+  children,
+  showReorderColumn = true,
+}: {
+  children: ReactNode;
+  showReorderColumn?: boolean;
+}) {
+  return (
+    <ReorderColumnContext value={showReorderColumn}>
+      {children}
+    </ReorderColumnContext>
+  );
+}
 
 export interface DataTableColumn<T> {
   id: string;
@@ -127,7 +146,7 @@ export interface DataTableProps<T extends { id: string }> {
   actions?: ReactNode;
   rowActions?: (item: T) => DataTableAction[];
   emptyState?: ReactNode;
-  /** 控件列始终保留；禁用只影响功能，不能从布局移除。 */
+  /** 多选列始终保留；拖拽列是否显示由应用级 DataTableProvider 决定。 */
   selectable?: boolean | ((item: T) => boolean);
   reorderable?: boolean | ((item: T) => boolean);
   /** 顺序由调用方保存；没有真实顺序写入时，拖拽柄保持禁用。 */
@@ -192,6 +211,7 @@ export function DataTable<T extends { id: string }>({
   onReorder,
   paginate = true,
 }: DataTableProps<T>) {
+  const showReorderColumn = useContext(ReorderColumnContext);
   const { t } = useUiTranslation();
   const management = variant === "management";
   const pageSizeId = useId();
@@ -271,7 +291,16 @@ export function DataTable<T extends { id: string }>({
   }
   const columns = useMemo<ColumnDef<typeof features, T>[]>(
     () => [
-      { id: "drag", header: () => null, cell: () => null, enableHiding: false },
+      ...(showReorderColumn
+        ? [
+            {
+              id: "drag",
+              header: () => null,
+              cell: () => null,
+              enableHiding: false,
+            },
+          ]
+        : []),
       {
         id: "select",
         header: () => null,
@@ -338,7 +367,7 @@ export function DataTable<T extends { id: string }>({
           ]
         : []),
     ],
-    [definitions, getRowLabel, management, rowActions, t],
+    [definitions, getRowLabel, management, rowActions, showReorderColumn, t],
   );
   function updatePage(updater: Updater<PaginationState>) {
     const next = typeof updater === "function" ? updater(pageState) : updater;
@@ -366,12 +395,13 @@ export function DataTable<T extends { id: string }>({
   });
   const visibleRows = table.getRowModel().rows;
   const canReorder = (item: T) =>
+    showReorderColumn &&
     Boolean(onReorder) &&
     !pagination?.pending &&
     (typeof reorderable === "function" ? reorderable(item) : reorderable) &&
     visibleRows.length > 1;
   const reorder = useTableReorder({
-    ids: visibleRows.map((row) => row.id),
+    ids: showReorderColumn ? visibleRows.map((row) => row.id) : [],
     dataIdentity: data,
     onMove: (id, targetId) => {
       const from = data.findIndex((item) => item.id === id);
@@ -592,9 +622,11 @@ export function DataTable<T extends { id: string }>({
           </TableBody>
         </Table>
       </section>
-      <p role="status" aria-atomic="true" className="sr-only">
-        {reorder.message}
-      </p>
+      {showReorderColumn && (
+        <p role="status" aria-atomic="true" className="sr-only">
+          {reorder.message}
+        </p>
+      )}
       {(paginate || selectedCount > 0) && (
         <div className="flex flex-wrap items-center justify-end gap-3 px-4">
           {selectable !== false && (!management || selectedCount > 0) && (

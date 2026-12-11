@@ -1,11 +1,19 @@
-import { displayPreferencesPlugin } from "@assemble/display/vite";
+import {
+  appIconsPlugin,
+  displayPreferencesPlugin,
+} from "@assemble/display/vite";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
 export default defineConfig({
   base: "/download/",
-  plugins: [displayPreferencesPlugin(), react(), tailwindcss()],
+  plugins: [
+    appIconsPlugin(),
+    displayPreferencesPlugin(),
+    react(),
+    tailwindcss(),
+  ],
   clearScreen: false,
   server: {
     host: "127.0.0.1",

@@ -50,9 +50,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     // 不给 builder 标 mut：只有 macOS 上会再赋一次值，别的平台上那个标记用不到，
     // 静态检查会报"不需要可变"。按平台多出来的一步用遮蔽接上去。
     let builder = TrayIconBuilder::with_id("main")
-        .icon(tauri::image::Image::from_bytes(include_bytes!(
-            "../icons/tray-icon.png"
-        ))?)
+        .icon(crate::icons::tray()?)
         .tooltip("Assemble")
         .menu(&menu)
         .show_menu_on_left_click(false)
@@ -102,9 +100,9 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
                 _ => {}
             }
         });
-    // macOS 菜单栏图标使用模板图：系统按深浅外观自动着色。
+    // 正式版保留系统模板适配；开发版必须显示红色，不能被模板着色抹掉。
     #[cfg(target_os = "macos")]
-    let builder = builder.icon_as_template(true);
+    let builder = builder.icon_as_template(!cfg!(debug_assertions));
     builder.build(app)?;
 
     app.manage(TrayMenu { launch, update });

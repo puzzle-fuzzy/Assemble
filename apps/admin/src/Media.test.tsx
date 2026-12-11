@@ -13,6 +13,7 @@ import { MediaImport } from "@assemble/media/components/import";
 import { MediaDetails } from "@assemble/media/components/media-details";
 import { MediaWorkspace } from "@assemble/media/components/workspace";
 import type { MediaEntry, MediaJob, MediaList } from "@assemble/media/model";
+import { DataTableProvider } from "@assemble/ui/data-table";
 import { act, useState } from "react";
 import {
   chooseSelect,
@@ -752,7 +753,7 @@ describe("影视业务界面与权限", () => {
     expect(body?.querySelector("svg")).toBeNull();
   });
 
-  test("详情中的刷新返回最新列表，不保留已过期的详情版本", async () => {
+  test("详情自动同步最新版本并保留当前详情，不需要刷新入口", async () => {
     const client = createBrowserMediaClient("shared", { readMode: "admin" });
     const host = await render(
       <MediaWorkspace
@@ -767,8 +768,19 @@ describe("影视业务界面与权限", () => {
     handle = (path) =>
       path.startsWith("/v1/admin/media/entries?")
         ? json(list([{ ...entry, title: "更新后片名", version: 4 }]))
-        : response(path);
-    await click(button(host, "刷新"));
+        : path === `/v1/admin/media/entries/${entry.id}`
+          ? json({
+              item: {
+                ...entry,
+                title: "更新后片名",
+                overview: "最新简介",
+                version: 4,
+              },
+            })
+          : response(path);
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
     expect(host.textContent).not.toContain("服务端简介");
     expect(host.textContent).toContain("更新后片名");
   });
@@ -823,7 +835,9 @@ describe("影视业务界面与权限", () => {
       path.startsWith("/v1/admin/media/entries?")
         ? json({ code: "HTTP_401", message: "secret diagnostics" }, 401)
         : response(path);
-    await click(button(host, "刷新"));
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
     expect(host.textContent).toContain("登录管理控制台");
     expect(host.textContent).not.toContain(entry.title);
     expect(host.textContent).not.toContain("secret diagnostics");
@@ -953,82 +967,97 @@ describe("影视业务界面与权限", () => {
     expect(host.textContent).toContain(entry.title);
     expect(document.body.querySelector('[role="dialog"]')).toBeNull();
   });
-  test("合集从共享库选择并维护实际顺序，保存只提交成员标识", async () => {
-    const second = { ...entry, id: "film-2", title: "第二部" };
-    handle = (path, init) =>
-      path.startsWith("/v1/admin/media/entries?")
-        ? json(list([entry, second]))
-        : path === "/v1/admin/media/collections" && init?.method === "POST"
-          ? json({
-              item: {
-                id: "collection-1",
-                version: 1,
-                title: "新合集",
-                description: "",
-                poster: null,
-                items: [second, entry],
-                createdAt: entry.createdAt,
-                updatedAt: entry.updatedAt,
-              },
-            })
-          : response(path);
-    const options = { csrfToken: () => session.csrfToken };
-    const host = await render(
-      <MediaCollectionsManager
-        client={createBrowserMediaCollectionsClient(options)}
-        libraryClient={createBrowserMediaClient("shared", {
-          ...options,
-          readMode: "admin",
-        })}
-        imageLoader={browserImageLoader}
-        accountKey="admin"
-      />,
-    );
-    await click(button(host, "新建合集"));
-    const dialog = document.body.querySelector<HTMLElement>('[role="dialog"]');
-    if (!dialog) throw new Error("missing collection dialog");
-    await change(field(document.body, "合集名称"), "新合集");
-    const forms = dialog.querySelectorAll<HTMLFormElement>("form");
-    await submit(forms[1]);
-    const add = [
-      ...dialog.querySelectorAll<HTMLButtonElement>("button"),
-    ].filter((item) => item.textContent === "添加");
-    await click(add[0]);
-    await click(add[1]);
-    const dragHandle = button(dialog, "调整 第二部 的顺序");
-    if (!dragHandle) throw new Error("missing collection member drag handle");
-    await act(async () => {
-      dragHandle.focus();
-      dragHandle.dispatchEvent(
-        new KeyboardEvent("keydown", {
-          key: "ArrowUp",
-          altKey: true,
-          bubbles: true,
-        }),
+  test.each([true, false])(
+    "合集从共享库选择并维护实际顺序，保存只提交成员标识（拖拽列：%s）",
+    async (showReorderColumn) => {
+      const second = { ...entry, id: "film-2", title: "第二部" };
+      handle = (path, init) =>
+        path.startsWith("/v1/admin/media/entries?")
+          ? json(list([entry, second]))
+          : path === "/v1/admin/media/collections" && init?.method === "POST"
+            ? json({
+                item: {
+                  id: "collection-1",
+                  version: 1,
+                  title: "新合集",
+                  description: "",
+                  poster: null,
+                  items: [second, entry],
+                  createdAt: entry.createdAt,
+                  updatedAt: entry.updatedAt,
+                },
+              })
+            : response(path);
+      const options = { csrfToken: () => session.csrfToken };
+      const host = await render(
+        <DataTableProvider showReorderColumn={showReorderColumn}>
+          <MediaCollectionsManager
+            client={createBrowserMediaCollectionsClient(options)}
+            libraryClient={createBrowserMediaClient("shared", {
+              ...options,
+              readMode: "admin",
+            })}
+            imageLoader={browserImageLoader}
+            accountKey="admin"
+          />
+        </DataTableProvider>,
       );
-    });
-    expect(
-      [
-        ...dialog.querySelectorAll<HTMLTableRowElement>(
-          "tbody tr[data-table-row]",
-        ),
-      ].map((row) => row.dataset.tableRow),
-    ).toEqual(["film-2", "film-1"]);
-    expect(document.activeElement).toBe(dragHandle);
-    await click(button(dialog, "下移：第二部"));
-    await click(button(dialog, "上移：第二部"));
-    await submit(forms[0]);
-    const save = requests.find(
-      (item) =>
-        item.path === "/v1/admin/media/collections" &&
-        item.init?.method === "POST",
-    );
-    expect(JSON.parse(String(save?.init?.body))).toMatchObject({
-      title: "新合集",
-      entryIds: ["film-2", "film-1"],
-    });
-    expect(String(save?.init?.body)).not.toContain("magnet");
-  });
+      await click(button(host, "新建合集"));
+      const dialog =
+        document.body.querySelector<HTMLElement>('[role="dialog"]');
+      if (!dialog) throw new Error("missing collection dialog");
+      await change(field(document.body, "合集名称"), "新合集");
+      const forms = dialog.querySelectorAll<HTMLFormElement>("form");
+      await submit(forms[1]);
+      const add = [
+        ...dialog.querySelectorAll<HTMLButtonElement>("button"),
+      ].filter((item) => item.textContent === "添加");
+      await click(add[0]);
+      await click(add[1]);
+      const dragHandle = showReorderColumn
+        ? button(dialog, "调整 第二部 的顺序")
+        : null;
+      if (dragHandle) {
+        await act(async () => {
+          dragHandle.focus();
+          dragHandle.dispatchEvent(
+            new KeyboardEvent("keydown", {
+              key: "ArrowUp",
+              altKey: true,
+              bubbles: true,
+            }),
+          );
+        });
+      } else {
+        expect(dialog.querySelector('[data-table-column="drag"]')).toBeNull();
+        expect(dialog.querySelector("[data-table-drag-handle]")).toBeNull();
+        await click(button(dialog, "上移：第二部"));
+      }
+      expect(
+        [
+          ...dialog.querySelectorAll<HTMLTableRowElement>(
+            "tbody tr[data-table-row]",
+          ),
+        ].map((row) => row.dataset.tableRow),
+      ).toEqual(["film-2", "film-1"]);
+      expect(document.activeElement).toBe(
+        dragHandle ?? button(dialog, "下移：第二部"),
+      );
+      await click(button(dialog, "下移：第二部"));
+      await click(button(dialog, "上移：第二部"));
+      await submit(forms[0]);
+      const save = requests.find(
+        (item) =>
+          item.path === "/v1/admin/media/collections" &&
+          item.init?.method === "POST",
+      );
+      expect(JSON.parse(String(save?.init?.body))).toMatchObject({
+        title: "新合集",
+        entryIds: ["film-2", "film-1"],
+      });
+      expect(String(save?.init?.body)).not.toContain("magnet");
+    },
+  );
   test("所有统计表保留两列，汇总数据的拖拽和多选同时禁用", async () => {
     handle = (path) =>
       path === "/v1/admin/media/statistics"

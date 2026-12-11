@@ -4,6 +4,17 @@ export interface MemoContent {
   text: string;
 }
 
+// 对话输入只填写正文；旧记录编辑时继续使用原有标题。
+export function memoContentFromText(text: string, title?: string): MemoContent {
+  const firstLine = text.split(/[\r\n]/).find((line) => line.trim()) ?? "";
+  let generated = "";
+  for (const character of firstLine.trim().replace(/\s+/g, " ")) {
+    if (generated.length + character.length > 200) break;
+    generated += character;
+  }
+  return { title: title ?? generated, text };
+}
+
 export function validMemoContent(content: MemoContent): boolean {
   const control = (character: string) => {
     const code = character.codePointAt(0) ?? 0;

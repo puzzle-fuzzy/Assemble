@@ -65,47 +65,51 @@ test("日期索引在查看设备时区改变后仍只属于原日期", () => {
   expect(days.map((day) => day?.date)).toEqual(["2026-10-02"]);
 });
 
-test("清空既有日程的具体时间后，不保留旧时刻及提醒", async () => {
-  let saved: Draft | undefined;
-  const startAt = new Date(2026, 9, 2, 19, 30, 45).toISOString();
-  const { host } = await render(
-    <PlannerForm
-      form={{
-        kind: "schedule",
-        original: {
-          id: "existing",
-          version: 2,
-          status: "upcoming",
-          createdBy: "fixture",
-          title: "待确定时刻的出行",
-          startAt,
-          endAt: new Date(2026, 9, 2, 21).toISOString(),
-          repeat: "none",
-          repeatUntil: null,
-          remindBefore: 30,
-          location: null,
-          notes: null,
-          occurrences: [startAt],
-        },
-      }}
-      pending={false}
-      onSave={async (value) => {
-        saved = value;
-      }}
-      onClose={() => {}}
-      onRemove={null}
-    />,
-  );
-  await click(
-    host.querySelector<HTMLElement>('[role="checkbox"]') ?? undefined,
-  );
-  await click(button(host, "保存"));
-  expect(saved).toMatchObject({
-    start: "2026-10-02",
-    end: null,
-    remindBefore: null,
-  });
-});
+test.each([false, true])(
+  "清空既有日程的具体时间后，不保留旧时刻及提醒（compact=%s）",
+  async (compact) => {
+    let saved: Draft | undefined;
+    const startAt = new Date(2026, 9, 2, 19, 30, 45).toISOString();
+    const { host } = await render(
+      <PlannerForm
+        compact={compact}
+        form={{
+          kind: "schedule",
+          original: {
+            id: "existing",
+            version: 2,
+            status: "upcoming",
+            createdBy: "fixture",
+            title: "待确定时刻的出行",
+            startAt,
+            endAt: new Date(2026, 9, 2, 21).toISOString(),
+            repeat: "none",
+            repeatUntil: null,
+            remindBefore: 30,
+            location: null,
+            notes: null,
+            occurrences: [startAt],
+          },
+        }}
+        pending={false}
+        onSave={async (value) => {
+          saved = value;
+        }}
+        onClose={() => {}}
+        onRemove={null}
+      />,
+    );
+    await click(
+      host.querySelector<HTMLElement>('[role="checkbox"]') ?? undefined,
+    );
+    await click(button(host, "保存"));
+    expect(saved).toMatchObject({
+      start: "2026-10-02",
+      end: null,
+      remindBefore: null,
+    });
+  },
+);
 
 test("切换时间选项后恢复原有时刻，不悄悄改成默认时刻", async () => {
   let saved: Draft | undefined;

@@ -7,6 +7,7 @@ import {
   DriveTreeBrowser,
   type DriveTreeLocation,
 } from "@assemble/ui/drive-tree-browser";
+import { useAutoRefresh } from "@assemble/ui/hooks/use-auto-refresh";
 import { useTrashTranslation } from "@assemble/ui/lib/drive-trash-i18n";
 import type { DriveEntry } from "@assemble/ui/lib/drive-tree";
 import {
@@ -33,17 +34,21 @@ import type { Snapshot } from "./lib/types";
 
 /** 只有新根入口明确不存在才回退平铺；其它错误不能当成旧服务。 */
 export function DriveWorkspace({
+  active = true,
   source,
   snapshot,
   legacy,
   onLocationChange,
   progress,
+  toolbarActions,
 }: {
+  active?: boolean;
   source: Bridge;
   snapshot: Snapshot | null;
   legacy: ReactNode;
   onLocationChange: (location: DriveTreeLocation | null) => void;
   progress?: ReactNode;
+  toolbarActions?: ReactNode;
 }) {
   const { t } = useDriveTreeTranslation();
   const { t: trashText } = useTrashTranslation();
@@ -78,6 +83,23 @@ export function DriveWorkspace({
       );
     return () => cancel.abort();
   }, [account, source, revision]);
+  useAutoRefresh(
+    async (signal) => {
+      try {
+        await source.driveTree.list(
+          { parentId: "root", q: "", page: 1, pageSize: 10 },
+          signal,
+        );
+        if (!signal.aborted) setMode("tree");
+      } catch {
+        // 维持当前错误提示，由下一次自动对账恢复。
+      }
+    },
+    {
+      enabled: active && Boolean(account) && mode === "failed",
+      identity: source,
+    },
+  );
   if (!account) return null;
   if (mode === "legacy")
     return (
@@ -88,10 +110,21 @@ export function DriveWorkspace({
         </p>
       </>
     );
-  if (mode === "checking") return <LoadingState label={t("loading")} />;
+  if (mode === "checking")
+    return (
+      <div className="flex flex-col gap-3">
+        {toolbarActions && (
+          <div className="flex justify-end">{toolbarActions}</div>
+        )}
+        <LoadingState label={t("loading")} />
+      </div>
+    );
   if (mode === "failed")
     return (
       <div className="flex flex-col items-start gap-2">
+        {toolbarActions && (
+          <div className="flex w-full justify-end">{toolbarActions}</div>
+        )}
         <ErrorToast message={t("loadFailed")} />
         <Button
           variant="outline"
@@ -103,24 +136,30 @@ export function DriveWorkspace({
     );
   return (
     <DriveFilesAndTrash
+      active={active}
       source={source}
       snapshot={snapshot}
       onLocationChange={onLocationChange}
       progress={progress}
+      toolbarActions={toolbarActions}
     />
   );
 }
 
 function DriveFilesAndTrash({
+  active,
   source,
   snapshot,
   onLocationChange,
   progress,
+  toolbarActions,
 }: {
+  active: boolean;
   source: Bridge;
   snapshot: Snapshot | null;
   onLocationChange: (location: DriveTreeLocation | null) => void;
   progress?: ReactNode;
+  toolbarActions?: ReactNode;
 }) {
   const { t } = useDriveTreeTranslation();
   const { t: trashText } = useTrashTranslation();
@@ -177,6 +216,17 @@ function DriveFilesAndTrash({
     );
     return () => cancel.abort();
   }, [source, probe]);
+  useAutoRefresh(
+    async (signal) => {
+      try {
+        await source.driveTrash.list("", 1, 10, signal);
+        if (!signal.aborted) setCapability("ready");
+      } catch {
+        // 失败后继续自动探测，不影响文件浏览。
+      }
+    },
+    { enabled: active && capability === "failed", identity: source },
+  );
   useEffect(() => {
     onLocationChange(tab === "files" ? fileLocation : trashLocation);
   }, [tab, fileLocation, trashLocation, onLocationChange]);
@@ -200,15 +250,19 @@ function DriveFilesAndTrash({
     <div className="flex min-w-0 flex-col gap-3">
       {progress}
       <Tabs value={tab} onValueChange={setTab}>
-        <TabsList>
-          <TabsTrigger value="files">{trashText("files")}</TabsTrigger>
-          <TabsTrigger value="trash" disabled={capability !== "ready"}>
-            {trashText("trash")}
-          </TabsTrigger>
-        </TabsList>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <TabsList>
+            <TabsTrigger value="files">{trashText("files")}</TabsTrigger>
+            <TabsTrigger value="trash" disabled={capability !== "ready"}>
+              {trashText("trash")}
+            </TabsTrigger>
+          </TabsList>
+          {toolbarActions}
+        </div>
         <TabsContent value="files" forceMount hidden={tab !== "files"}>
           <div ref={filesPane} tabIndex={-1} className="outline-none">
             <DriveTreeBrowser
+              active={active && tab === "files"}
               key={initialParent.generation}
               initialParentId={initialParent.id}
               renderCapacity={(data) => (
@@ -271,6 +325,7 @@ function DriveFilesAndTrash({
         <TabsContent value="trash" forceMount hidden={tab !== "trash"}>
           {capability === "ready" ? (
             <DriveTrashBrowser
+              active={active && tab === "trash"}
               source={source.driveTrash}
               formatSize={formatSize}
               formatDate={formatStoredDate}

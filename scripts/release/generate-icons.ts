@@ -1,41 +1,56 @@
-// 生成应用图标的占位图：一个 7×7 的字母点阵。
+// 用户 2026-12-11 选定的应用图标：5×5 去四角，共 21 个全亮圆点。
 //
-// 这是占位用的中性图形，不是品牌设计。换成正式图标时，直接覆盖
-// `apps/desktop/src-tauri/icons/` 里的文件、换掉手机那一份，并删除本脚本即可。
+// SVG 是可缩放原稿；桌面尺寸交给现有 Tauri CLI，托盘与手机复用同一几何。
+// 正式版白色、开发版红色；桌面透明，手机沿用不透明底图。
 //
-//   bun run icons          生成 source.png 与 tray-icon.png，再交给 Tauri CLI 产出各平台尺寸；
-//                          顺带生成手机上那一份（`apps/ios/App/Assets.xcassets`）
+//   bun run icons          更新桌面、托盘与手机图标，不替换已安装的应用。
 //
 // 仅依赖 Bun 与 Node 内置模块，不需要图像库。
 
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
+import {
+  appIconSvg,
+  ICON_FIRST_CENTER,
+  ICON_GRID,
+  ICON_PITCH,
+  ICON_RADIUS,
+  ICON_VARIANTS,
+  ICON_VIEW_SIZE,
+  type IconVariant,
+} from "../../packages/display/src/brand.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
+const root = join(here, "../..");
 const iconDir = join(here, "../../apps/desktop/src-tauri/icons");
-const phoneIcon = join(
-  here,
-  "../../apps/ios/App/Assets.xcassets/AppIcon.appiconset/icon.png",
-);
-
-const GLYPH = [
-  "..###..",
-  ".#...#.",
-  "#.....#",
-  "#.....#",
-  "#######",
-  "#.....#",
-  "#.....#",
-];
+const phoneIcons = join(root, "apps/ios/App/Assets.xcassets");
 
 const SOURCE_SIZE = 1024;
 const TRAY_SIZE = 44;
 
-// 应用图标的底色与字色。中性深色，方便在浅色与深色桌面上都看得清。
-const BACKGROUND = [15, 23, 42] as const;
-const FOREGROUND = [248, 250, 252] as const;
+// 圆点按参考图保持直径/间距比例，不能因缩放变成方形像素。
+const BACKGROUND = [11, 11, 11] as const;
+const DESKTOP_ICONS = [
+  "32x32.png",
+  "64x64.png",
+  "128x128.png",
+  "128x128@2x.png",
+  "icon.png",
+  "icon.ico",
+  "icon.icns",
+  "StoreLogo.png",
+  "Square30x30Logo.png",
+  "Square44x44Logo.png",
+  "Square71x71Logo.png",
+  "Square89x89Logo.png",
+  "Square107x107Logo.png",
+  "Square142x142Logo.png",
+  "Square150x150Logo.png",
+  "Square284x284Logo.png",
+  "Square310x310Logo.png",
+];
 
 type Rgba = readonly [number, number, number, number];
 type Pixel = (x: number, y: number) => Rgba;
@@ -105,81 +120,33 @@ function coverage(
   return hits / (samples * samples);
 }
 
-function inGlyph(
-  px: number,
-  py: number,
-  origin: number,
-  cell: number,
-): boolean {
-  const column = Math.floor((px - origin) / cell);
-  const row = Math.floor((py - origin) / cell);
+function inDots(px: number, py: number, size: number): boolean {
+  const x = (px / size) * ICON_VIEW_SIZE;
+  const y = (py / size) * ICON_VIEW_SIZE;
+  const column = Math.round((x - ICON_FIRST_CENTER) / ICON_PITCH);
+  const row = Math.round((y - ICON_FIRST_CENTER) / ICON_PITCH);
   if (
     row < 0 ||
-    row >= GLYPH.length ||
+    row >= ICON_GRID.length ||
     column < 0 ||
-    column >= GLYPH[row]?.length
+    column >= ICON_GRID[row]?.length
   ) {
     return false;
   }
-  return GLYPH[row]?.[column] === "#";
+  if (ICON_GRID[row]?.[column] !== "#") return false;
+  const dx = x - (ICON_FIRST_CENTER + column * ICON_PITCH);
+  const dy = y - (ICON_FIRST_CENTER + row * ICON_PITCH);
+  return dx * dx + dy * dy <= ICON_RADIUS * ICON_RADIUS;
 }
 
-function inRoundedSquare(
-  px: number,
-  py: number,
-  size: number,
-  radius: number,
-): boolean {
-  if (px < 0 || py < 0 || px >= size || py >= size) return false;
-  const corners = [
-    [radius, radius],
-    [size - radius, radius],
-    [radius, size - radius],
-    [size - radius, size - radius],
-  ];
-  for (const [cx, cy] of corners) {
-    // 只在圆心所在的那个角落附近才需要判断是否落在圆外。
-    const nearCorner =
-      px < cx === (cx === radius) && py < cy === (cy === radius);
-    if (nearCorner && (px - cx) ** 2 + (py - cy) ** 2 > radius ** 2)
-      return false;
-  }
-  return true;
-}
-
-function sourceIcon(): Buffer {
+// 手机沿用不透明画布；圆点的几何与桌面一致，圆角交给系统。
+function phoneIconImage(variant: IconVariant): Buffer {
   const size = SOURCE_SIZE;
-  const cell = Math.round((size * 0.56) / GLYPH.length);
-  const origin = Math.round((size - cell * GLYPH.length) / 2);
-  const radius = Math.round(size * 0.22);
-  return encodePng(size, (x, y) => {
-    const plate = coverage(x, y, (px, py) =>
-      inRoundedSquare(px, py, size, radius),
-    );
-    const mark = coverage(x, y, (px, py) => inGlyph(px, py, origin, cell));
-    const blend = FOREGROUND.map(
-      (channel, index) => channel * mark + BACKGROUND[index] * (1 - mark),
-    );
-    return [
-      Math.round(blend[0] ?? 0),
-      Math.round(blend[1] ?? 0),
-      Math.round(blend[2] ?? 0),
-      Math.round(plate * 255),
-    ];
-  });
-}
-
-// 手机上的那一份：同一条字母点阵，铺满整个正方形。iOS 自己给图标切圆角，
-// 所以这里不做圆角，也不留透明通道（App Store 的要求）。
-function phoneIconImage(): Buffer {
-  const size = SOURCE_SIZE;
-  const cell = Math.round((size * 0.56) / GLYPH.length);
-  const origin = Math.round((size - cell * GLYPH.length) / 2);
   return encodePng(
     size,
     (x, y) => {
-      const mark = coverage(x, y, (px, py) => inGlyph(px, py, origin, cell));
-      const blend = FOREGROUND.map(
+      const mark = coverage(x, y, (px, py) => inDots(px, py, size));
+      const blend = ICON_VARIANTS[variant].rgb.map(
         (channel, index) => channel * mark + BACKGROUND[index] * (1 - mark),
       );
       return [
@@ -193,33 +160,63 @@ function phoneIconImage(): Buffer {
   );
 }
 
-// 菜单栏模板图：纯黑加透明度，由系统按深浅外观着色。
-function trayIcon(): Buffer {
-  const cell = 6;
-  const origin = Math.round((TRAY_SIZE - cell * GLYPH.length) / 2);
+// Windows 保留环境颜色；macOS 正式模板图按 Alpha 由系统适配深浅外观。
+function trayIcon(variant: IconVariant): Buffer {
   return encodePng(TRAY_SIZE, (x, y) => [
-    0,
-    0,
-    0,
-    Math.round(255 * coverage(x, y, (px, py) => inGlyph(px, py, origin, cell))),
+    ...ICON_VARIANTS[variant].rgb,
+    Math.round(255 * coverage(x, y, (px, py) => inDots(px, py, TRAY_SIZE))),
   ]);
 }
 
 function main(): void {
-  mkdirSync(iconDir, { recursive: true });
-  writeFileSync(join(iconDir, "source.png"), sourceIcon());
-  writeFileSync(join(iconDir, "tray-icon.png"), trayIcon());
-  mkdirSync(dirname(phoneIcon), { recursive: true });
-  writeFileSync(phoneIcon, phoneIconImage());
-  console.log(
-    `已生成 ${join(iconDir, "source.png")}、tray-icon.png 与手机上的图标`,
+  for (const variant of ["production", "development"] as const)
+    generateVariant(variant);
+  // 保留旧影视站 favicon 地址，避免缓存的 HTML 继续显示旧图标。
+  writeFileSync(
+    join(root, "apps/media-web/public/favicon.svg"),
+    appIconSvg("production"),
+  );
+  console.log("已更新正式白色、开发红色的桌面、托盘、网页与手机图标");
+}
+
+function generateVariant(variant: IconVariant): void {
+  const destination =
+    variant === "production" ? iconDir : join(iconDir, "development");
+  mkdirSync(destination, { recursive: true });
+  const source = join(destination, "icon.svg");
+  const generated = join(root, ".artifacts", "app-icons", variant);
+  mkdirSync(generated, { recursive: true });
+  writeFileSync(source, appIconSvg(variant));
+  const result = Bun.spawnSync(
+    [
+      process.execPath,
+      "run",
+      "--filter",
+      "@assemble/desktop",
+      "tauri",
+      "icon",
+      source,
+      "--output",
+      generated,
+    ],
+    { cwd: root, stdout: "inherit", stderr: "inherit" },
+  );
+  if (result.exitCode !== 0) throw new Error("ICON_GENERATION_FAILED");
+  for (const file of DESKTOP_ICONS)
+    copyFileSync(join(generated, file), join(destination, file));
+  writeFileSync(join(destination, "tray-icon.png"), trayIcon(variant));
+  const phoneSet = join(
+    phoneIcons,
+    variant === "production" ? "AppIcon.appiconset" : "AppIconDev.appiconset",
+  );
+  mkdirSync(phoneSet, { recursive: true });
+  writeFileSync(join(phoneSet, "icon.png"), phoneIconImage(variant));
+  writeFileSync(
+    join(phoneSet, "Contents.json"),
+    `${JSON.stringify({ images: [{ filename: "icon.png", idiom: "universal", platform: "ios", size: "1024x1024" }], info: { author: "xcode", version: 1 } }, null, 2)}\n`,
   );
 }
 
 if (import.meta.main) {
   main();
-  // 保留给后续用 Tauri CLI 生成各平台尺寸的入口；source.png 用完即可删除。
-  if (process.argv.includes("--clean-source")) {
-    rmSync(join(iconDir, "source.png"), { force: true });
-  }
 }

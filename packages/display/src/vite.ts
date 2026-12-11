@@ -1,6 +1,8 @@
 import type { Plugin } from "vite";
 import { bootstrapDisplay, DISPLAY_STORAGE_KEY } from "./bootstrap.ts";
 
+export { appIconsPlugin } from "./app-icons-vite.ts";
+
 // 管理端 CSP 只允许同源脚本；用阻塞的外部脚本在 CSS 绘制前恢复外观。
 export function displayPreferencesPlugin(): Plugin {
   const filename = "display-preferences.js";
