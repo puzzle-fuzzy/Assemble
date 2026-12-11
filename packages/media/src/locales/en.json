@@ -57,7 +57,8 @@
     "reset": "Clear filters",
     "count": "{{status}} {{count}}",
     "showing": "Library entries",
-    "all": "All"
+    "all": "All",
+    "loadMore": "Load more"
   },
   "entry": {
     "title": "Title",

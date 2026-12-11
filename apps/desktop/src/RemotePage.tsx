@@ -9,6 +9,14 @@ import {
 } from "@assemble/ui/field";
 import { Input } from "@assemble/ui/input";
 import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemMedia,
+  ItemTitle,
+} from "@assemble/ui/item";
+import {
   Select,
   SelectContent,
   SelectGroup,
@@ -215,7 +223,7 @@ export function RemotePage({
       d.id !== ownId && (d.platform === "windows" || d.platform === "macos"),
   );
   return (
-    <div className="flex min-w-0 flex-col gap-4">
+    <div className="flex w-full max-w-3xl min-w-0 flex-col gap-4">
       <ErrorToast message={feedback?.failed ? feedback.message : null} />
       {feedback && !feedback.failed ? (
         <Alert role="status">
@@ -223,30 +231,35 @@ export function RemotePage({
         </Alert>
       ) : null}
       {peers.length ? (
-        <ul className="divide-y rounded-lg border">
+        <ul className="flex flex-col gap-2">
           {peers.map((d) => (
-            <li key={d.id} className="flex min-w-0 items-center gap-3 p-4">
-              <Monitor
-                aria-hidden="true"
-                className="size-5 shrink-0 text-muted-foreground"
-              />
-              <div className="min-w-0 flex-1">
-                <div className="truncate font-medium">{d.name}</div>
-                <div className="text-sm text-muted-foreground">
-                  {d.platform === "macos" ? "macOS" : "Windows"}
-                  {!d.online ? ` · ${t("offline")}` : ""}
-                </div>
-              </div>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={!d.online || pending || view.sessions.length > 0}
-                onClick={() => void connect(d.id)}
-                aria-label={`${t("connect")} ${d.name}`}
-              >
-                {t("connect")}
-              </Button>
-            </li>
+            <Item key={d.id} variant="outline" asChild>
+              <li>
+                <ItemMedia variant="icon">
+                  <Monitor aria-hidden="true" />
+                </ItemMedia>
+                <ItemContent className="min-w-0 basis-40">
+                  <ItemTitle className="line-clamp-none wrap-anywhere">
+                    {d.name}
+                  </ItemTitle>
+                  <ItemDescription>
+                    {d.platform === "macos" ? "macOS" : "Windows"}
+                    {!d.online ? ` · ${t("offline")}` : ""}
+                  </ItemDescription>
+                </ItemContent>
+                <ItemActions className="ms-auto">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={!d.online || pending || view.sessions.length > 0}
+                    onClick={() => void connect(d.id)}
+                    aria-label={`${t("connect")} ${d.name}`}
+                  >
+                    {t("connect")}
+                  </Button>
+                </ItemActions>
+              </li>
+            </Item>
           ))}
         </ul>
       ) : (

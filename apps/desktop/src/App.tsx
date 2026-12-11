@@ -6,7 +6,24 @@ import { useDisplayPreferences } from "@assemble/display";
 import type { MediaPageLocation } from "@assemble/media/components/workspace";
 import { Alert, AlertAction, AlertDescription } from "@assemble/ui/alert";
 import type { DriveTreeLocation } from "@assemble/ui/drive-tree-browser";
-import { FieldError } from "@assemble/ui/field";
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+  FieldSeparator,
+  FieldTitle,
+} from "@assemble/ui/field";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemMedia,
+  ItemTitle,
+} from "@assemble/ui/item";
 import { LoadingState } from "@assemble/ui/loading-state";
 import { PageBreadcrumbs } from "@assemble/ui/page-breadcrumbs";
 import { ArrowDownToLine, ArrowUpToLine } from "lucide-react";
@@ -16,6 +33,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -619,7 +637,7 @@ export function App({
                 aria-label={uiText("deviceSettings")}
                 hidden={section !== "settings"}
               >
-                <div className="flex flex-col gap-3">
+                <div className="flex w-full max-w-3xl flex-col gap-3">
                   <Button
                     className="self-end"
                     variant="outline"
@@ -712,7 +730,7 @@ export function App({
               >
                 <div
                   key={accountId ?? "signedOut"}
-                  className="flex flex-col gap-4"
+                  className="flex w-full max-w-3xl flex-col gap-4"
                 >
                   <SessionCard
                     source={source}
@@ -899,27 +917,42 @@ function SessionCard({
     <Card>
       <CardHeader>
         <CardTitle>{uiText("account")}</CardTitle>
-        <CardDescription>{describe(session, unreachable)}</CardDescription>
-        <CardAction>{action}</CardAction>
+        {session?.phase !== "signedIn" ? (
+          <CardDescription>{describe(session, unreachable)}</CardDescription>
+        ) : null}
+        {session?.phase !== "signedIn" ? (
+          <CardAction>{action}</CardAction>
+        ) : null}
       </CardHeader>
       {session?.phase === "signedIn" ? (
-        <CardContent className="flex items-center gap-3">
-          <Avatar>
-            {session.account.avatarUrl ? (
-              <AvatarImage
-                src={session.account.avatarUrl}
-                alt=""
-                referrerPolicy="no-referrer"
-              />
-            ) : null}
-            <AvatarFallback>
-              {Array.from(session.account.displayName)[0]?.toUpperCase() || "A"}
-            </AvatarFallback>
-          </Avatar>
-          <p className="text-sm text-muted-foreground">
-            {uiText("thisDevice")}
-            {session.device.name}
-          </p>
+        <CardContent>
+          <Item className="px-0">
+            <ItemMedia>
+              <Avatar>
+                {session.account.avatarUrl ? (
+                  <AvatarImage
+                    src={session.account.avatarUrl}
+                    alt=""
+                    referrerPolicy="no-referrer"
+                  />
+                ) : null}
+                <AvatarFallback>
+                  {Array.from(session.account.displayName)[0]?.toUpperCase() ||
+                    "A"}
+                </AvatarFallback>
+              </Avatar>
+            </ItemMedia>
+            <ItemContent className="min-w-0">
+              <ItemTitle className="line-clamp-none wrap-anywhere">
+                {describe(session, unreachable)}
+              </ItemTitle>
+              <ItemDescription className="line-clamp-none wrap-anywhere">
+                {uiText("thisDevice")}
+                {session.device.name}
+              </ItemDescription>
+            </ItemContent>
+            <ItemActions className="ms-auto">{action}</ItemActions>
+          </Item>
         </CardContent>
       ) : null}
     </Card>
@@ -961,7 +994,7 @@ function DevicesCard({ source, snapshot, onError }: CardProps) {
       <CardHeader>
         <CardTitle>{uiText("devices")}</CardTitle>
       </CardHeader>
-      <CardContent className="flex flex-col">
+      <CardContent className="@container/device-list flex flex-col">
         {snapshot.devices.map((device, index) => (
           <Fragment key={device.id}>
             {index > 0 ? <Separator /> : null}
@@ -1025,8 +1058,8 @@ function DeviceRow({
   }
 
   return (
-    <div className="py-3">
-      <div className="flex flex-wrap items-center gap-3">
+    <Item className="px-0 py-3">
+      <ItemMedia>
         <span
           aria-hidden
           className={
@@ -1035,104 +1068,104 @@ function DeviceRow({
               : "size-2 shrink-0 rounded-full bg-muted-foreground/40"
           }
         />
-        <div className="min-w-0 flex-1">
-          {editing ? (
-            <Input
-              aria-label={uiText("newNameFor", { value0: device.name })}
-              value={draft}
-              maxLength={DEVICE_NAME_MAX}
-              autoFocus
-              disabled={pending}
-              onChange={(event) => setDraft(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") save();
-                if (event.key === "Escape") {
+      </ItemMedia>
+      <ItemContent className="min-w-0 basis-40">
+        {editing ? (
+          <Input
+            aria-label={uiText("newNameFor", { value0: device.name })}
+            value={draft}
+            maxLength={DEVICE_NAME_MAX}
+            autoFocus
+            disabled={pending}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") save();
+              if (event.key === "Escape") {
+                setEditing(false);
+                setDraft(device.name);
+              }
+            }}
+          />
+        ) : (
+          <ItemTitle className="line-clamp-none flex-wrap wrap-anywhere">
+            {device.name}
+            {isThisDevice ? (
+              <Badge className="ml-2" variant="secondary">
+                {uiText("thisDevice2")}
+              </Badge>
+            ) : null}
+          </ItemTitle>
+        )}
+        <ItemDescription>
+          {platformName(device.platform)} ·{" "}
+          {device.online ? uiText("online") : uiText("offline")}
+        </ItemDescription>
+      </ItemContent>
+      {isThisDevice ? null : (
+        <ItemActions className="ms-auto max-w-full flex-wrap">
+          {confirming ? (
+            <>
+              <Button
+                size="default"
+                variant="destructive"
+                disabled={pending}
+                onClick={() =>
+                  void perform(() => source.removeDevice(device.id))
+                }
+              >
+                {uiText("confirmRemoval")}
+              </Button>
+              <Button
+                size="default"
+                variant="outline"
+                disabled={pending}
+                onClick={() => setConfirming(false)}
+              >
+                {uiText("cancel")}
+              </Button>
+            </>
+          ) : editing ? (
+            <>
+              <Button size="default" disabled={pending} onClick={save}>
+                {uiText("save")}
+              </Button>
+              <Button
+                size="default"
+                variant="outline"
+                disabled={pending}
+                onClick={() => {
                   setEditing(false);
                   setDraft(device.name);
-                }
-              }}
-            />
+                }}
+              >
+                {uiText("cancel")}
+              </Button>
+            </>
           ) : (
-            <p className="truncate text-sm font-medium">
-              {device.name}
-              {isThisDevice ? (
-                <Badge className="ml-2" variant="secondary">
-                  {uiText("thisDevice2")}
-                </Badge>
-              ) : null}
-            </p>
+            <>
+              <Button
+                size="default"
+                variant="outline"
+                onClick={() => {
+                  setDraft(device.name);
+                  setEditing(true);
+                }}
+              >
+                {uiText("rename")}
+              </Button>
+              <Button
+                size="default"
+                variant="outline"
+                onClick={() => setConfirming(true)}
+              >
+                {uiText("remove")}
+              </Button>
+            </>
           )}
-          <p className="text-xs text-muted-foreground">
-            {platformName(device.platform)} ·{" "}
-            {device.online ? uiText("online") : uiText("offline")}
-          </p>
-        </div>
-        {isThisDevice ? null : (
-          <div className="flex max-w-full shrink-0 flex-wrap gap-2">
-            {confirming ? (
-              <>
-                <Button
-                  size="default"
-                  variant="destructive"
-                  disabled={pending}
-                  onClick={() =>
-                    void perform(() => source.removeDevice(device.id))
-                  }
-                >
-                  {uiText("confirmRemoval")}
-                </Button>
-                <Button
-                  size="default"
-                  variant="outline"
-                  disabled={pending}
-                  onClick={() => setConfirming(false)}
-                >
-                  {uiText("cancel")}
-                </Button>
-              </>
-            ) : editing ? (
-              <>
-                <Button size="default" disabled={pending} onClick={save}>
-                  {uiText("save")}
-                </Button>
-                <Button
-                  size="default"
-                  variant="outline"
-                  disabled={pending}
-                  onClick={() => {
-                    setEditing(false);
-                    setDraft(device.name);
-                  }}
-                >
-                  {uiText("cancel")}
-                </Button>
-              </>
-            ) : (
-              <>
-                <Button
-                  size="default"
-                  variant="outline"
-                  onClick={() => {
-                    setDraft(device.name);
-                    setEditing(true);
-                  }}
-                >
-                  {uiText("rename")}
-                </Button>
-                <Button
-                  size="default"
-                  variant="outline"
-                  onClick={() => setConfirming(true)}
-                >
-                  {uiText("remove")}
-                </Button>
-              </>
-            )}
-          </div>
-        )}
-      </div>
+        </ItemActions>
+      )}
       {problem === "INVALID_INPUT" ? (
-        <FieldError className="mt-1">
+        <FieldError className="w-full">
           {messageFor(toBridgeError({ code: problem }))}
         </FieldError>
       ) : (
@@ -1142,7 +1175,7 @@ function DeviceRow({
           }
         />
       )}
-    </div>
+    </Item>
   );
 }
 
@@ -1661,6 +1694,7 @@ const launchHints = (): Record<LaunchState, string | null> => ({
 /** 默认的接收位置。它是一个固定的系统位置，不是哪个具体文件夹的路径。 */
 
 function LaunchCard({ source, snapshot, onError }: CardProps) {
+  const id = useId();
   const [pending, setPending] = useState(false);
   const state: LaunchState = snapshot?.launchAtLogin ?? "unknown";
   const hint = launchHints()[state];
@@ -1699,105 +1733,124 @@ function LaunchCard({ source, snapshot, onError }: CardProps) {
     <Card>
       <CardHeader>
         <CardTitle className="sr-only">{uiText("thisDevice2")}</CardTitle>
-        <CardDescription>{uiText("launchAtSignIn")}</CardDescription>
-        <CardAction>
-          <Switch
-            aria-label={uiText("launchAtSignIn")}
-            checked={state === "enabled"}
-            disabled={pending || state === "unsupported"}
-            onCheckedChange={(checked) =>
-              void flip(() => source.setLaunchAtLogin(checked))
-            }
-          />
-        </CardAction>
       </CardHeader>
-      <CardContent className="flex flex-col gap-3">
-        {hint ? <p className="text-sm text-muted-foreground">{hint}</p> : null}
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-3">
-          <div className="min-w-0">
-            <p className="text-sm font-medium">{uiText("downloadLocation")}</p>
-            <p
-              className={cn(
-                "text-sm text-muted-foreground",
-                receivePath === null ? "truncate" : "break-all select-text",
-              )}
-            >
-              {receivePath ??
-                (customFolder === null
-                  ? uiText("downloadsAssemble")
-                  : uiText("folder", { value0: customFolder }))}
-            </p>
-          </div>
-          <div className="flex max-w-full shrink-0 flex-wrap gap-2">
-            <Button
-              size="default"
-              variant="outline"
-              disabled={pending}
-              onClick={() => void locate(() => source.chooseReceiveFolder())}
-            >
-              {uiText("change")}
-            </Button>
-            {customFolder !== null ? (
+      <CardContent>
+        <FieldGroup>
+          <Field orientation="horizontal">
+            <FieldContent className="min-w-0">
+              <FieldLabel htmlFor={`${id}-launch`}>
+                {uiText("launchAtSignIn")}
+              </FieldLabel>
+              {hint ? (
+                <FieldDescription id={`${id}-launch-hint`}>
+                  {hint}
+                </FieldDescription>
+              ) : null}
+            </FieldContent>
+            <Switch
+              id={`${id}-launch`}
+              aria-label={uiText("launchAtSignIn")}
+              aria-describedby={hint ? `${id}-launch-hint` : undefined}
+              checked={state === "enabled"}
+              disabled={pending || state === "unsupported"}
+              onCheckedChange={(checked) =>
+                void flip(() => source.setLaunchAtLogin(checked))
+              }
+            />
+          </Field>
+          <FieldSeparator />
+          <Field orientation="responsive">
+            <FieldContent className="min-w-0">
+              <FieldTitle>{uiText("downloadLocation")}</FieldTitle>
+              <FieldDescription
+                className={cn(
+                  "wrap-anywhere",
+                  receivePath !== null && "select-text",
+                )}
+              >
+                {receivePath ??
+                  (customFolder === null
+                    ? uiText("downloadsAssemble")
+                    : uiText("folder", { value0: customFolder }))}
+              </FieldDescription>
+            </FieldContent>
+            <div className="flex max-w-full shrink-0 flex-wrap gap-2">
               <Button
                 size="default"
                 variant="outline"
                 disabled={pending}
-                onClick={() => void locate(() => source.resetReceiveFolder())}
+                onClick={() => void locate(() => source.chooseReceiveFolder())}
               >
-                {uiText("restoreDefault")}
+                {uiText("change")}
               </Button>
-            ) : null}
-          </div>
-        </div>
-        {snapshot?.downloads ? (
-          <AssistantDownloadsSetting
-            source={source}
-            enabled={snapshot.downloads.assistantAllowed}
-          />
-        ) : null}
-        {/* 提醒有没有用，要看登录没登录：没登录就收不到，这一项也不必摆出来。 */}
-        {snapshot?.session.phase === "signedIn" ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-3">
-            <div className="min-w-0">
-              <p className="text-sm font-medium">
-                {uiText("reminderNotifications")}
-              </p>
+              {customFolder !== null ? (
+                <Button
+                  size="default"
+                  variant="outline"
+                  disabled={pending}
+                  onClick={() => void locate(() => source.resetReceiveFolder())}
+                >
+                  {uiText("restoreDefault")}
+                </Button>
+              ) : null}
             </div>
-            <Switch
-              aria-label={uiText("notifyWhenDue")}
-              checked={!snapshot.plannerMuted}
-              disabled={pending}
-              onCheckedChange={(checked) =>
-                void flip(() => source.setPlannerMuted(!checked))
-              }
+          </Field>
+          <FieldSeparator />
+          {snapshot?.downloads ? (
+            <AssistantDownloadsSetting
+              source={source}
+              enabled={snapshot.downloads.assistantAllowed}
             />
-          </div>
-        ) : null}
-        {sendMenu === "unsupported" ? null : (
-          <div className="flex flex-col gap-3">
-            <Separator />
-            <div className="flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-sm font-medium">
-                  {uiText("fileContextMenu")}
-                </p>
-                {sendMenu === "enabled" ? (
-                  <p className="text-sm text-muted-foreground">
-                    {uiText("rightClickAFileAndChooseSendWithAssemble")}
-                  </p>
-                ) : null}
-              </div>
+          ) : null}
+          {/* 提醒有没有用，要看登录没登录：没登录就收不到，这一项也不必摆出来。 */}
+          {snapshot?.session.phase === "signedIn" ? (
+            <Field orientation="horizontal">
+              <FieldContent className="min-w-0">
+                <FieldLabel htmlFor={`${id}-notifications`}>
+                  {uiText("reminderNotifications")}
+                </FieldLabel>
+              </FieldContent>
               <Switch
-                aria-label={uiText("sendWithAssembleInTheFileContextMenu")}
-                checked={sendMenu === "enabled"}
+                id={`${id}-notifications`}
+                aria-label={uiText("notifyWhenDue")}
+                checked={!snapshot.plannerMuted}
                 disabled={pending}
                 onCheckedChange={(checked) =>
-                  void flip(() => source.setSendMenu(checked))
+                  void flip(() => source.setPlannerMuted(!checked))
                 }
               />
-            </div>
-          </div>
-        )}
+            </Field>
+          ) : null}
+          {sendMenu === "unsupported" ? null : (
+            <>
+              <FieldSeparator />
+              <Field orientation="horizontal">
+                <FieldContent className="min-w-0">
+                  <FieldLabel htmlFor={`${id}-send-menu`}>
+                    {uiText("fileContextMenu")}
+                  </FieldLabel>
+                  {sendMenu === "enabled" ? (
+                    <FieldDescription id={`${id}-send-menu-hint`}>
+                      {uiText("rightClickAFileAndChooseSendWithAssemble")}
+                    </FieldDescription>
+                  ) : null}
+                </FieldContent>
+                <Switch
+                  id={`${id}-send-menu`}
+                  aria-label={uiText("sendWithAssembleInTheFileContextMenu")}
+                  aria-describedby={
+                    sendMenu === "enabled" ? `${id}-send-menu-hint` : undefined
+                  }
+                  checked={sendMenu === "enabled"}
+                  disabled={pending}
+                  onCheckedChange={(checked) =>
+                    void flip(() => source.setSendMenu(checked))
+                  }
+                />
+              </Field>
+            </>
+          )}
+        </FieldGroup>
       </CardContent>
     </Card>
   );

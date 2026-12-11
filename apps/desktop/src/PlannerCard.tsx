@@ -5,6 +5,7 @@
 // 表单交给 Rust 的只有标题、时间与几句备注，没有这台电脑上的任何位置。
 
 import { LoadingState } from "@assemble/ui/loading-state";
+import { ToggleGroup, ToggleGroupItem } from "@assemble/ui/toggle-group";
 import { CalendarClock } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -424,28 +425,35 @@ export function PlannerCard({
         </Button>
       </div>
       {!editing && mode === "schedule" ? (
-        <fieldset
-          className="flex flex-wrap gap-2 px-6 pb-4"
-          aria-label={uiText("schedule")}
-        >
-          {(["calendar", "recent", "year"] as const).map((view) => (
-            <Button
-              key={view}
-              variant={tab === view ? "default" : "outline"}
-              size="sm"
-              aria-pressed={tab === view}
-              onClick={() => setTab(view)}
-            >
-              {uiText(
-                view === "recent"
-                  ? "plannerRecent"
-                  : view === "calendar"
-                    ? "plannerCalendar"
-                    : "plannerYear",
-              )}
-            </Button>
-          ))}
-        </fieldset>
+        <div className="px-6 pb-4">
+          <ToggleGroup
+            type="single"
+            variant="segmented"
+            spacing={1}
+            value={tab}
+            onValueChange={(value) => {
+              if (
+                value === "calendar" ||
+                value === "recent" ||
+                value === "year"
+              )
+                setTab(value);
+            }}
+            aria-label={uiText("schedule")}
+          >
+            {(["calendar", "recent", "year"] as const).map((view) => (
+              <ToggleGroupItem key={view} value={view}>
+                {uiText(
+                  view === "recent"
+                    ? "plannerRecent"
+                    : view === "calendar"
+                      ? "plannerCalendar"
+                      : "plannerYear",
+                )}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        </div>
       ) : null}
       {active && detail?.identity === signedInAs && detail.mode === mode ? (
         <PlannerScheduleDetail

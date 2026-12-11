@@ -1169,6 +1169,19 @@ describe("影视具名桥接", () => {
         perform: () => client.list({ status: "watching" }),
       },
       {
+        command: "media_cached_list",
+        args: { scope: "private", query: { status: "watching" } },
+        value: mediaSamples.listing,
+        perform: () =>
+          client.cachedList?.({ status: "watching" }) ?? Promise.resolve(null),
+      },
+      {
+        command: "media_cached_list",
+        args: { scope: "private", query: {} },
+        value: null,
+        perform: () => client.cachedList?.({}) ?? Promise.resolve(null),
+      },
+      {
         command: "media_get",
         args: { scope: "private", id: "entry-1" },
         value: mediaSamples.entries[0],

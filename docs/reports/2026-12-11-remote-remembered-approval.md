@@ -24,3 +24,16 @@
 - 完整 `bun run verify` 在首步被并行开发的 `apps/quick-transfer-web` 格式与 lint 问题阻塞，后续步骤未执行。含依赖的 Clippy 另遇到并行新增 `quick_transfer::Side::other` 缺少 `must_use`；桌面再次检查/启动期间又遇到尚未写完的 Bilibili 下载模块。没有替其他正在进行的任务改写这些文件，不能报告全仓验证通过。
 
 本地证据保存在 `.artifacts/remote-*.log`，不入库。CodeGraph 在导航时连接已关闭，本轮以源码、调用点和实际测试确认影响范围。Windows 双机真实画面与自动批准、Mac 钥匙串/权限与原生采集，以及正式安装包仍待验收。
+
+## 整合后的本地启动复核
+
+2026-12-11 用户继续要求解除 Bilibili 编译阻塞并打开本地桌面版。复核时，整合提交 `6c47ae9` 已补齐 `bilibili.rs`、下载管理器的两个 `Bilibili` 分支，以及界面测试的桥接调用；此前的缺失模块、分支不完整和 `downloadStarted` 类型错误不再出现，无需重复改写这些实现。
+
+- `cargo check -p assemble-desktop --all-targets` 通过。
+- `cargo test -p assemble-download --lib bilibili::`：5 项通过。
+- `bun test apps/desktop/src/DownloadsPage.test.tsx`：15 项通过。
+- 桌面 TypeScript 类型检查通过。
+- `cargo clippy -p assemble-download -p assemble-desktop --all-targets --no-deps -- -D warnings` 通过。
+- Tauri 开发版重新构建成功并持续运行，原生程序为 `E:\Github\Assemble\target\debug\assemble-desktop.exe`。使用独立的 `com.puzzlefuzzy.assemble.localdev` 标识，前端 `127.0.0.1:1430`，服务端 `127.0.0.1:8787`；本地服务健康检查返回 200。Windows 返回有效的 `Assemble` 主窗口句柄且进程响应正常。没有替换已安装版本。
+
+本轮界面检查工具连接断开，未取得原生窗口截图或进行登录后的点击验收；主窗口存在、进程响应、原生启动日志及实际服务连接已核对。启动后尝试通过单实例入口再次将窗口置前，被自动审批按策略拦截，未执行该操作；开发版已在此前成功启动。这次没有重跑整仓 `bun run verify`，不能将上述针对性检查等同于完整验证。证据保存于 `.artifacts/bilibili-*.log`。

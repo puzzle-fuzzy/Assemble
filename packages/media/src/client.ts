@@ -23,6 +23,10 @@ export interface MediaClient {
   readonly scope: MediaScope;
   capabilities(signal?: AbortSignal): Promise<MediaCapabilities>;
   list(query?: MediaQuery, signal?: AbortSignal): Promise<MediaList>;
+  cachedList?(
+    query: MediaQuery,
+    signal?: AbortSignal,
+  ): Promise<MediaList | null>;
   get(id: string, signal?: AbortSignal): Promise<MediaEntry>;
   create(
     content: MediaContent,

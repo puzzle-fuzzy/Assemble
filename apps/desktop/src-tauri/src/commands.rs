@@ -2273,13 +2273,60 @@ pub async fn media_list(
 ) -> Result<MediaList, CommandError> {
     let state = app.state::<AppState>();
     let call = MediaCall::new(&state);
-    call.finish(
+    let cache = media_cache(&app, &state);
+    let key = serde_json::to_string(&(scope, &query)).map_err(|_| {
+        CommandError::local("INVALID_REQUEST", "the media query could not be encoded")
+    })?;
+    let result = call.finish(
         &state,
         state
             .client
             .media_list(scope, &query, &RequestOptions::new(&call.cancel))
             .await,
-    )
+    )?;
+    if let Some(cache) = cache {
+        let saved = result.clone();
+        let _ = tokio::task::spawn_blocking(move || cache.save(&["list", &key], &saved)).await;
+    }
+    call.finish(&state, Ok(result))
+}
+
+fn media_cache<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    state: &AppState<R>,
+) -> Option<assemble_store::media_cache::MediaCache> {
+    if !state.client.has_bearer() {
+        return None;
+    }
+    let account = state.account_id()?;
+    Some(assemble_store::media_cache::MediaCache::new(
+        &app.path().app_cache_dir().ok()?,
+        state.client.origin().as_str(),
+        &account,
+    ))
+}
+
+#[tauri::command]
+pub async fn media_cached_list(
+    app: AppHandle,
+    scope: MediaScope,
+    query: MediaQuery,
+) -> Result<Option<MediaList>, CommandError> {
+    let state = app.state::<AppState>();
+    let call = memo_call(&state)?;
+    let key = serde_json::to_string(&(scope, &query)).map_err(|_| {
+        CommandError::local("INVALID_REQUEST", "the media query could not be encoded")
+    })?;
+    let value = if let Some(cache) = media_cache(&app, &state) {
+        tokio::task::spawn_blocking(move || {
+            cache.load(&["list", &key], std::time::Duration::from_secs(7 * 86400))
+        })
+        .await
+        .unwrap_or(None)
+    } else {
+        None
+    };
+    call.finish(&state, Ok(value))
 }
 #[tauri::command]
 pub async fn media_get(
@@ -2503,6 +2550,27 @@ pub async fn media_image(
     use base64::Engine;
     let state = app.state::<AppState>();
     let call = MediaCall::new(&state);
+    let cache = media_cache(&app, &state).filter(|_| variant != "original");
+    if let Some(cache) = cache.clone() {
+        let image_id = asset_id.clone();
+        let image_variant = variant.clone();
+        let cached = tokio::task::spawn_blocking(move || {
+            cache.load::<String>(
+                &["image", &image_id, &image_variant],
+                std::time::Duration::from_secs(30 * 86400),
+            )
+        })
+        .await
+        .unwrap_or(None);
+        if let Some(value) = cached {
+            return call.finish(&state, Ok(value));
+        }
+    }
+    static READS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(6);
+    let _permit = tokio::select! {
+        () = call.cancel.cancelled() => return call.finish::<String, _>(&state, Err(assemble_client::ClientError::Cancelled)),
+        permit = READS.acquire() => permit.map_err(|_| CommandError::local("CANCELLED", "the image reader stopped"))?,
+    };
     let asset = call.finish(
         &state,
         state
@@ -2519,11 +2587,19 @@ pub async fn media_image(
             "the media asset is not an image",
         ));
     }
-    Ok(format!(
+    let data = format!(
         "data:{};base64,{}",
         asset.content_type,
         base64::engine::general_purpose::STANDARD.encode(asset.bytes)
-    ))
+    );
+    if let Some(cache) = cache {
+        let saved = data.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            cache.save(&["image", &asset_id, &variant], &saved)
+        })
+        .await;
+    }
+    call.finish(&state, Ok(data))
 }
 #[tauri::command]
 pub async fn media_copy_magnet(

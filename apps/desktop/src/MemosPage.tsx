@@ -33,6 +33,12 @@ import {
   FieldLabel,
 } from "@assemble/ui/field";
 import { Input } from "@assemble/ui/input";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from "@assemble/ui/input-group";
 import { LoadingState } from "@assemble/ui/loading-state";
 import { ErrorToast } from "@assemble/ui/sonner";
 import { Textarea } from "@assemble/ui/textarea";
@@ -280,39 +286,41 @@ function MemosContent({
           },
         ]}
         toolbar={
-          <form
-            className="w-full max-w-80"
-            aria-label={t("searchLabel")}
-            onSubmit={(event) => {
-              event.preventDefault();
-              setQuery((previous) => ({
-                ...previous,
-                q: draft.trim(),
-                page: 1,
-              }));
-            }}
-          >
-            <FieldGroup>
-              <Field>
-                <FieldLabel className="sr-only" htmlFor={`${prefix}-search`}>
-                  {t("searchLabel")}
-                </FieldLabel>
-                <div className="flex items-center gap-2">
-                  <Input
-                    id={`${prefix}-search`}
-                    type="search"
-                    maxLength={200}
-                    value={draft}
-                    placeholder={t("searchPlaceholder")}
-                    onChange={(event) => setDraft(event.target.value)}
-                  />
-                  <Button variant="outline" size="default" type="submit">
-                    {t("search")}
-                  </Button>
-                </div>
-              </Field>
-            </FieldGroup>
-          </form>
+          <search className="w-full max-w-80" aria-label={t("searchLabel")}>
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                setQuery((previous) => ({
+                  ...previous,
+                  q: draft.trim(),
+                  page: 1,
+                }));
+              }}
+            >
+              <FieldGroup>
+                <Field>
+                  <FieldLabel className="sr-only" htmlFor={`${prefix}-search`}>
+                    {t("searchLabel")}
+                  </FieldLabel>
+                  <InputGroup>
+                    <InputGroupInput
+                      id={`${prefix}-search`}
+                      type="search"
+                      maxLength={200}
+                      value={draft}
+                      placeholder={t("searchPlaceholder")}
+                      onChange={(event) => setDraft(event.target.value)}
+                    />
+                    <InputGroupAddon align="inline-end">
+                      <InputGroupButton type="submit" size="xs">
+                        {t("search")}
+                      </InputGroupButton>
+                    </InputGroupAddon>
+                  </InputGroup>
+                </Field>
+              </FieldGroup>
+            </form>
+          </search>
         }
         actions={
           <>

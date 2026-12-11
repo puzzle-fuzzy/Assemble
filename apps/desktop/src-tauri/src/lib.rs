@@ -235,6 +235,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync +
         commands::memo_copy,
         commands::media_capabilities,
         commands::media_list,
+        commands::media_cached_list,
         commands::media_get,
         commands::media_create,
         commands::media_update,

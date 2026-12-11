@@ -139,7 +139,7 @@ test("登录后直接维护共享记录，浏览全站调用固定入口", async
   expect(media.calls.some((path) => path.includes("/private/"))).toBe(false);
 });
 
-test("影视详情通过顶部面包屑返回原查询和页码，没有重复返回按钮，切换账户清除旧片名", async () => {
+test("影视详情通过顶部面包屑返回原查询和滚动名单，没有翻页按钮，切换账户清除旧片名", async () => {
   const auth = new FakeBridge(snapshot({ phase: "signedIn" }));
   const media = fakeMedia();
   const source: MediaBridge = {
@@ -150,7 +150,7 @@ test("影视详情通过顶部面包屑返回原查询和页码，没有重复�
         ...client,
         list: async (query, signal) => ({
           ...(await client.list(query, signal)),
-          total: 21,
+          total: 60,
           page: query?.page ?? 1,
           pageSize: query?.pageSize ?? 10,
         }),
@@ -164,7 +164,8 @@ test("影视详情通过顶部面包屑返回原查询和页码，没有重复�
   if (!region) throw new Error("MISSING_MEDIA_REGION");
   await typeInto(region, "私人");
   await click(button(region, "搜索"));
-  await click(button(region, "下一页"));
+  expect(button(region, "下一页")).toBeUndefined();
+  await click(button(region, "加载更多"));
   const listReads = media.calls.filter((path) =>
     path.includes("/entries?"),
   ).length;
@@ -198,7 +199,8 @@ test("影视详情通过顶部面包屑返回原查询和页码，没有重复�
   expect(
     region.querySelector<HTMLInputElement>('input[type="search"]')?.value,
   ).toBe("私人");
-  expect(region.textContent).toContain("Page 2 of 3");
+  expect(button(region, "Load more")).toBeDefined();
+  expect(region.textContent).not.toContain("Page 2 of 3");
   expect(media.calls.filter((path) => path.includes("/entries?")).length).toBe(
     listReads,
   );

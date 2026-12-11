@@ -762,6 +762,14 @@ export const mediaBridge: MediaBridge = {
       mediaInvoke("media_capabilities", {}, isMediaCapabilities, signal),
     list: (query = {}, signal) =>
       mediaInvoke("media_list", { scope, query }, isMediaList, signal),
+    cachedList: (query, signal) =>
+      mediaInvoke(
+        "media_cached_list",
+        { scope, query },
+        (value): value is import("@assemble/media").MediaList | null =>
+          value === null || isMediaList(value),
+        signal,
+      ),
     get: (id, signal) =>
       mediaInvoke("media_get", { scope, id }, isMediaEntry, signal),
     create: (content, requestId, signal) => {

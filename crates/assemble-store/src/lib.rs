@@ -12,6 +12,7 @@
 
 pub mod json;
 pub mod logfile;
+pub mod media_cache;
 pub mod notifications;
 pub mod remote;
 pub mod scope;

@@ -58,6 +58,8 @@ import {
 } from "react";
 import type { MediaClient } from "../client";
 import { mediaQueryCodec } from "../hooks/list-location";
+import { observeNearViewport } from "../hooks/near-viewport";
+import { useMediaFeed } from "../hooks/use-media-feed";
 import { type MediaAccessFailure, useMediaTask } from "../hooks/use-media-task";
 import { useMediaTranslation } from "../i18n";
 import type {
@@ -130,7 +132,8 @@ function WorkspaceContent({
   const { t } = useMediaTranslation();
   const prefix = useId();
   const searchInput = useRef<HTMLInputElement>(null);
-  const defaultPageSize = presentation === "management" ? 20 : 10;
+  const defaultPageSize =
+    presentation === "grid" ? 24 : presentation === "management" ? 20 : 10;
   const codec = useMemo(
     () => mediaQueryCodec(defaultPageSize),
     [defaultPageSize],
@@ -138,13 +141,13 @@ function WorkspaceContent({
   const [query, setQuery] = useUrlState(codec, listLocation);
   const [q, setQ] = useState(query.q ?? "");
   useEffect(() => setQ(query.q ?? ""), [query.q]);
-  const [list, setList] = useState<MediaList | null>(null);
+  const [pagedList, setList] = useState<MediaList | null>(null);
   const correctPage = useCallback(
     (page: number, pageSize: number) =>
       setQuery((previous) => ({ ...previous, page, pageSize }), true),
     [setQuery],
   );
-  usePageCorrection(list, correctPage);
+  usePageCorrection(presentation === "grid" ? null : pagedList, correctPage);
   const [capabilities, setCapabilities] = useState<MediaCapabilities | null>(
     null,
   );
@@ -162,6 +165,39 @@ function WorkspaceContent({
   } | null>(null);
   const [credits, setCredits] = useState<MediaActorCredits | null>(null);
   const [revision, setRevision] = useState(0);
+  const feed = useMediaFeed(
+    client,
+    query,
+    revision,
+    presentation === "grid",
+    onAccessFailure,
+  );
+  const list = presentation === "grid" ? feed.list : pagedList;
+  const sentinel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (
+      presentation !== "grid" ||
+      selected ||
+      !feed.list ||
+      !feed.hasMore ||
+      feed.pending ||
+      feed.error ||
+      !sentinel.current
+    )
+      return;
+    return (
+      observeNearViewport(sentinel.current, feed.loadMore, "600px 0px") ??
+      undefined
+    );
+  }, [
+    presentation,
+    selected,
+    feed.list,
+    feed.hasMore,
+    feed.pending,
+    feed.error,
+    feed.loadMore,
+  ]);
   const listTask = useMediaTask(onAccessFailure);
   const detailTask = useMediaTask(onAccessFailure);
   const actorTask = useMediaTask(onAccessFailure);
@@ -191,6 +227,7 @@ function WorkspaceContent({
     void query;
   }, [query, detailTask.cancel]);
   useEffect(() => {
+    if (presentation === "grid") return;
     void revision;
     detailTask.cancel();
     setList(null);
@@ -205,8 +242,13 @@ function WorkspaceContent({
         setCapabilities(caps);
       },
     );
-  }, [client, query, revision, listTask.run, detailTask.cancel]);
-  const allowed = canEdit && Boolean(capabilities?.canMaintainShared);
+  }, [client, query, revision, listTask.run, detailTask.cancel, presentation]);
+  const allowed =
+    canEdit &&
+    Boolean(
+      (presentation === "grid" ? feed.capabilities : capabilities)
+        ?.canMaintainShared,
+    );
   function saved(entry: MediaEntry) {
     if (presentation === "management") setDetailsOpen(false);
     setSelected(entry);
@@ -391,7 +433,8 @@ function WorkspaceContent({
   ];
   const pending = listTask.pending || detailTask.pending;
   const items =
-    listTask.pending || (detailTask.pending && presentation !== "management")
+    presentation !== "grid" &&
+    (listTask.pending || (detailTask.pending && presentation !== "management"))
       ? EMPTY_ENTRIES
       : (list?.items ?? EMPTY_ENTRIES);
   const pagination = {
@@ -495,7 +538,7 @@ function WorkspaceContent({
       <Button
         variant="outline"
         size="default"
-        disabled={listTask.pending}
+        disabled={presentation === "grid" ? feed.pending : listTask.pending}
         onClick={() => {
           detailTask.cancel();
           setSelected(null);
@@ -529,13 +572,19 @@ function WorkspaceContent({
       )}
     </>
   );
+  const listError = presentation === "grid" ? feed.error : listTask.error;
   const emptyState =
-    listTask.pending || detailTask.pending ? (
+    (presentation === "grid" ? feed.pending : listTask.pending) ||
+    detailTask.pending ? (
       <MediaLoading />
-    ) : listTask.error ? (
+    ) : listError ? (
       <MediaError
-        error={listTask.error}
-        retry={() => setRevision((value) => value + 1)}
+        error={listError}
+        retry={
+          presentation === "grid"
+            ? feed.loadMore
+            : () => setRevision((value) => value + 1)
+        }
       />
     ) : (
       <p className="text-sm text-muted-foreground">
@@ -637,13 +686,15 @@ function WorkspaceContent({
               aria-label={t("list.showing")}
               className="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,8.5rem),1fr))] gap-x-4 gap-y-5"
             >
-              {items.map((entry) => (
+              {items.map((entry, index) => (
                 <li key={entry.id} className="relative min-w-0">
                   <MediaImage
                     image={entry.poster}
                     imageLoader={imageLoader}
                     alt={entry.title}
                     compact
+                    variant="360"
+                    priority={index === 0}
                     className="rounded-lg [&_.media-image-retry]:relative [&_.media-image-retry]:z-10"
                   />
                   <button
@@ -661,14 +712,23 @@ function WorkspaceContent({
           ) : (
             <div className="grid min-h-24 place-items-center">{emptyState}</div>
           )}
-          <MediaPagination
-            page={pagination.page}
-            pageSize={pagination.pageSize}
-            total={pagination.total}
-            pending={pagination.pending}
-            onPage={(page) => pagination.onChange(page, pagination.pageSize)}
-            onPageSizeChange={(pageSize) => pagination.onChange(1, pageSize)}
-          />
+          {items.length > 0 && (
+            <div
+              ref={sentinel}
+              className="flex min-h-12 items-center justify-center"
+              aria-live="polite"
+            >
+              {feed.error ? (
+                <MediaError error={feed.error} retry={feed.loadMore} />
+              ) : feed.pending ? (
+                <MediaLoading />
+              ) : feed.hasMore ? (
+                <Button variant="ghost" onClick={feed.loadMore}>
+                  {t("list.loadMore")}
+                </Button>
+              ) : null}
+            </div>
+          )}
         </>
       ) : (
         <DataTable

@@ -1,6 +1,6 @@
 import { ErrorToast } from "@assemble/ui/sonner";
 import { Switch } from "@assemble/ui/switch";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { type Bridge, toBridgeError } from "@/lib/bridge";
 import {
   downloadError,
@@ -16,6 +16,7 @@ export function AssistantDownloadsSetting({
   enabled: boolean;
 }) {
   useDownloadTranslation();
+  const id = useId();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   async function change(value: boolean) {
@@ -31,17 +32,20 @@ export function AssistantDownloadsSetting({
     }
   }
   return (
-    <div className="flex flex-col gap-2 pt-3">
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-sm font-medium">{t("assistantAllowed")}</p>
-        <Switch
-          aria-label={t("assistantAllowed")}
-          checked={enabled}
-          disabled={pending}
-          onCheckedChange={(checked) => void change(checked)}
-        />
-      </div>
+    <Field orientation="horizontal">
+      <FieldContent className="min-w-0">
+        <FieldLabel htmlFor={id}>{t("assistantAllowed")}</FieldLabel>
+      </FieldContent>
+      <Switch
+        id={id}
+        aria-label={t("assistantAllowed")}
+        checked={enabled}
+        disabled={pending}
+        onCheckedChange={(checked) => void change(checked)}
+      />
       <ErrorToast message={error ? downloadError(error) : null} />
-    </div>
+    </Field>
   );
 }
+
+import { Field, FieldContent, FieldLabel } from "@assemble/ui/field";

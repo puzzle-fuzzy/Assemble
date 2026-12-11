@@ -915,6 +915,14 @@ impl<R: tauri::Runtime> AppState<R> {
             .map(ToOwned::to_owned)
     }
 
+    pub fn account_id(&self) -> Option<String> {
+        let view = self.view.lock().unwrap_or_else(PoisonError::into_inner);
+        match &view.session {
+            SessionView::SignedIn { account, .. } => Some(account.id.clone()),
+            _ => None,
+        }
+    }
+
     // ---- 登录尝试 ----
 
     /// 当前正在进行的登录尝试。

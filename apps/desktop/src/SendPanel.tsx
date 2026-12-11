@@ -4,7 +4,14 @@
 // 文件在哪、怎么上传，都在 Rust 那边。挑文件、选设备、发出去，点三下就结束。
 
 import { DisplayPreferencesMenu } from "@assemble/ui/display-preferences";
-import { Item, ItemContent, ItemTitle } from "@assemble/ui/item";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemMedia,
+  ItemTitle,
+} from "@assemble/ui/item";
 import { ErrorToast, Toaster } from "@assemble/ui/sonner";
 import { ArrowRight, Cloud, File, Monitor } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -248,24 +255,27 @@ export function SendPanel({ bridge: source = bridge }: SendPanelProps) {
             aria-label={uiText("selectedFiles")}
           >
             {draft.files.map((file, index) => (
-              <li
+              <Item
+                asChild
+                size="sm"
+                className="px-0"
                 key={`${draft.id}:${
                   // biome-ignore lint/suspicious/noArrayIndexKey: 每个草稿版本的顺序固定，同名同大小的文件仍可各自显示。
                   index
                 }`}
-                className="flex items-start gap-3 py-1"
               >
-                <File
-                  aria-hidden
-                  className="mt-0.5 size-5 shrink-0 text-muted-foreground"
-                />
-                <div className="flex min-w-0 flex-col gap-1">
-                  <p className="text-sm wrap-anywhere">{file.name}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {formatSize(file.size)}
-                  </p>
-                </div>
-              </li>
+                <li>
+                  <ItemMedia variant="icon">
+                    <File aria-hidden />
+                  </ItemMedia>
+                  <ItemContent className="min-w-0">
+                    <ItemTitle className="line-clamp-none wrap-anywhere">
+                      {file.name}
+                    </ItemTitle>
+                    <ItemDescription>{formatSize(file.size)}</ItemDescription>
+                  </ItemContent>
+                </li>
+              </Item>
             ))}
           </ul>
           <Separator />
@@ -274,41 +284,53 @@ export function SendPanel({ bridge: source = bridge }: SendPanelProps) {
             aria-label={uiText("chooseADestination")}
           >
             <li>
-              <Button
-                type="button"
-                variant="outline"
-                size="default"
-                className="w-full justify-start gap-3 text-left"
-                disabled={pending}
-                onClick={() => void sendTo("drive")}
-              >
-                <Cloud aria-hidden data-icon="inline-start" />
-                <span className="min-w-0 flex-1 wrap-anywhere">
-                  {uiText("uploadToCloudDrive")}
-                </span>
-                <ArrowRight aria-hidden data-icon="inline-end" />
-              </Button>
+              <Item variant="outline" asChild>
+                <button
+                  type="button"
+                  className="text-left enabled:hover:bg-accent/50 disabled:pointer-events-none disabled:opacity-50"
+                  disabled={pending}
+                  onClick={() => void sendTo("drive")}
+                >
+                  <ItemMedia variant="icon">
+                    <Cloud aria-hidden />
+                  </ItemMedia>
+                  <ItemContent className="min-w-0">
+                    <ItemTitle className="line-clamp-none wrap-anywhere">
+                      {uiText("uploadToCloudDrive")}
+                    </ItemTitle>
+                  </ItemContent>
+                  <ItemActions>
+                    <ArrowRight aria-hidden className="size-4" />
+                  </ItemActions>
+                </button>
+              </Item>
             </li>
             {destinations.map((device) => (
               <li key={device.id}>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="default"
-                  className="w-full justify-start gap-3 text-left"
-                  disabled={!device.online || pending}
-                  onClick={() => void sendTo(device.id)}
-                >
-                  <Monitor aria-hidden data-icon="inline-start" />
-                  <span className="min-w-0 flex-1 truncate" title={device.name}>
-                    {uiText("sendToDeviceName", { name: device.name })}
-                  </span>
-                  <span className="shrink-0 text-xs font-normal text-muted-foreground">
-                    {platformName(device.platform)} ·{" "}
-                    {device.online ? uiText("online") : uiText("offline")}
-                  </span>
-                  <ArrowRight aria-hidden data-icon="inline-end" />
-                </Button>
+                <Item variant="outline" asChild>
+                  <button
+                    type="button"
+                    className="text-left enabled:hover:bg-accent/50 disabled:pointer-events-none disabled:opacity-50"
+                    disabled={!device.online || pending}
+                    onClick={() => void sendTo(device.id)}
+                  >
+                    <ItemMedia variant="icon">
+                      <Monitor aria-hidden />
+                    </ItemMedia>
+                    <ItemContent className="min-w-0">
+                      <ItemTitle className="line-clamp-none wrap-anywhere">
+                        {uiText("sendToDeviceName", { name: device.name })}
+                      </ItemTitle>
+                      <ItemDescription>
+                        {platformName(device.platform)} ·{" "}
+                        {device.online ? uiText("online") : uiText("offline")}
+                      </ItemDescription>
+                    </ItemContent>
+                    <ItemActions>
+                      <ArrowRight aria-hidden className="size-4" />
+                    </ItemActions>
+                  </button>
+                </Item>
               </li>
             ))}
           </ul>

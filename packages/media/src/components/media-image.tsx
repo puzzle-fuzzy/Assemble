@@ -2,7 +2,8 @@ import { Button } from "@assemble/ui/button";
 import { cn } from "@assemble/ui/lib/utils";
 import { LoadingState } from "@assemble/ui/loading-state";
 import { ImageOffIcon, RotateCwIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { observeNearViewport } from "../hooks/near-viewport";
 import { useMediaTranslation } from "../i18n";
 import type {
   MediaImage as Image,
@@ -36,6 +37,18 @@ export function MediaImage({
   onStateChange,
 }: MediaImageProps) {
   const { t } = useMediaTranslation();
+  const frame = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(
+    priority ||
+      variant === "original" ||
+      typeof IntersectionObserver === "undefined",
+  );
+  useEffect(() => {
+    if (visible || !frame.current) return;
+    return (
+      observeNearViewport(frame.current, () => setVisible(true)) ?? undefined
+    );
+  }, [visible]);
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<{
     key: string;
@@ -54,7 +67,7 @@ export function MediaImage({
         : "failed";
   useEffect(() => onStateChange?.(phase), [onStateChange, phase]);
   useEffect(() => {
-    if (!image) return;
+    if (!image || (!visible && !priority && variant !== "original")) return;
     const controller = new AbortController();
     void imageLoader(image, variant, controller.signal).then(
       (url) => {
@@ -67,7 +80,7 @@ export function MediaImage({
       },
     );
     return () => controller.abort();
-  }, [image, imageLoader, variant, key]);
+  }, [image, imageLoader, variant, key, visible, priority]);
   const imageElement = image && current?.url && (
     <img
       src={current.url}
@@ -75,6 +88,7 @@ export function MediaImage({
       width={image.width}
       height={image.height}
       loading={priority ? "eager" : "lazy"}
+      fetchPriority={priority ? "high" : undefined}
       decoding="async"
       className={variant === "original" ? className : "media-image-content"}
       onError={() => setResult({ key, loader: imageLoader, url: null })}
@@ -85,6 +99,7 @@ export function MediaImage({
   const label = t(phase === "failed" ? "entry.imageFailed" : "entry.noImage");
   return (
     <div
+      ref={frame}
       className={cn("media-image-frame", className)}
       data-image-state={phase}
       data-compact={compact || undefined}
